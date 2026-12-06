@@ -1,6 +1,50 @@
 # Checker verdict — M1 Domain, primitive registry, command bus, event log
 
-- Commit/tag checked: `331b992` `m1-done` (HEAD `41eb513` = empty merge of the same tree; diff `m1-done..main` is empty)
+## Re-check (2026-12-06) — PASS
+
+- Commit/tag checked: `d062a39` `m1-done` (HEAD `f5cd804` = empty merge; both
+  remediation commits `e1144eb` + `f10ca14` are ancestors of the tag). Tag
+  re-pointed and re-pushed (origin peeled `d062a39`).
+- `task check`: **PASS** (86 files formatted/linted/mypy strict clean; 114 core +
+  14 arch + 2 integration + 4 event-contract tests; 11/11 import-linter).
+- `task arch`: **PASS**.
+- Checker reproduction suite `tests/checker/m1/`: **8/8 pass** (were 8/8 failing).
+- Overall: **PASS**.
+
+Both prior blocking findings are resolved and independently reproduced:
+
+1. **Internal-principal binding (was T7 FAIL) — FIXED.**
+   `primitives.yaml` now binds each internal primitive to its corresponding
+   principal (`session_observer`, `health_monitor` ×2, `usage_meter`,
+   `limit_watcher`, `evaluator_service`, `scheduler`). `core/kernel/registry.py`
+   fails closed at load time if an `internal_only` primitive has no
+   `allowed_service_principals`; `core/kernel/authority.py` fails closed at
+   dispatch time (`service_principal_not_configured`). Verified by hand:
+   `usage_meter` calling `agent.heartbeat` → REJECTED `service_principal_not_allowed`;
+   correct principal → ACCEPTED. `test_internal_principals.py` now covers
+   unrelated + cross-service principals and the fail-closed guard.
+2. **Silent stub fallback (was T4 FAIL) — FIXED.**
+   Generic `primitive.applied` fallback removed (`core/kernel/bus.py`). Un-handled
+   **state-changing** primitives now reply REJECTED with
+   `handler_not_implemented` and a `primitive.rejected` audit event; un-handled
+   **read-only** primitives (all 11 correctly marked `read_only` in `primitives.yaml`)
+   get a snapshot query handler emitting no events. Verified by hand:
+   `run.terminate` → REJECTED; `run.status` → ACCEPTED with no events. Module test
+   `test_unregistered_state_changing_primitive_is_rejected_not_silently_accepted`
+   proves reject + read-only + register-handler-then-succeed.
+
+Per-task (re-check): T1 PASS, T2 PASS, T3 PASS, T4 PASS, T5 PASS, T6 PASS, T7 PASS.
+
+Non-blocking nits unchanged from the first review (version-bump lint is
+test-only; ADR-0003 file-list note in `1193e9b`). Neither blocks the milestone.
+
+**Recommendation to owner:** M1 is genuinely done; advance to M2.
+
+---
+
+## First review (2026-12-06) — FAIL (superseded by re-check above)
+
+- Commit/tag checked: `331b992` `m1-done` (at first review)
 - `task check`: **PASS** (ruff format 83 files, ruff check clean, mypy strict clean 83 files, 105 core + 14 arch + 2 integration + 4 event-contract tests, 11/11 import-linter contracts kept)
 - `task arch`: **PASS** (11 contracts kept; 14 arch tests passed)
 - Overall: **FAIL** (two blocking findings; everything else is solid)

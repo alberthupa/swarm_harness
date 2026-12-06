@@ -93,7 +93,7 @@ blocked. Update the *Status* and *Reviewed by* columns when a milestone closes.
 | Milestone | Status | Code landed | Checker verdict | Notes |
 | --- | --- | --- | --- | --- |
 | M0 — Repo bootstrap & `task check` gate | [x] | [x] | PASS | Reviewed & PASS ([M0-check.md](progress/checks/M0-check.md)); tag `m0-done` |
-| M1 — Domain, registry, command bus, event log | [~] | [x] | — | Blocking findings fixed (repro 8/8 green), tag `m1-done` updated, awaiting re-check (§7) |
+| M1 — Domain, registry, command bus, event log | [x] | [x] | PASS | Re-checked ([M1-check.md](progress/checks/M1-check.md)); both prior findings fixed, repro 8/8 green; tag `m1-done` @ `d062a39` |
 | M2 — Persistence, projections, replay | [ ] | [ ] | — | |
 | M3 — Session port + `hc` adapter + fake harness | [ ] | [ ] | — | |
 | M4 — Execution plane: agents, topology, router, shared state | [ ] | [ ] | — | |
@@ -328,7 +328,7 @@ Status: [x]
 **Goal:** the spine. Primitives are the only write path; the bus validates,
 authorizes, applies, and appends events atomically.
 
-Status: [~]
+Status: [x]
 
 Reference: arch_summary §8 (primitive contract), §3.2 (design rules), §8.5
 (durability), §9 (plugin shape).
@@ -383,7 +383,7 @@ Reference: arch_summary §8 (primitive contract), §3.2 (design rules), §8.5
 - [x] Registry/surface parity guard stub exists (full surfaces arrive in M8).
 - [x] `task check` green; `progress/M1.md` complete; status board updated; tag
   `m1-done` pushed.
-- [ ] Checker re-check after M1 fixes (prior FAIL in [M1-check.md](progress/checks/M1-check.md) resolved; repro 8/8 passing)
+- [x] Checker verdict recorded: PASS — re-check after M1 fixes ([M1-check.md](progress/checks/M1-check.md); repro 8/8 passing)
 
 ---
 
