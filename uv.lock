@@ -685,6 +685,9 @@ wheels = [
 name = "swarm-harness"
 version = "0.1.0"
 source = { editable = "." }
+dependencies = [
+    { name = "pyyaml" },
+]
 
 [package.dev-dependencies]
 dev = [
@@ -697,6 +700,7 @@ dev = [
 ]
 
 [package.metadata]
+requires-dist = [{ name = "pyyaml", specifier = "==6.0.4" }]
 
 [package.metadata.requires-dev]
 dev = [
