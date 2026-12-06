@@ -96,7 +96,7 @@ blocked. Update the *Status* and *Reviewed by* columns when a milestone closes.
 | M1 — Domain, registry, command bus, event log | [x] | [x] | PASS | Re-checked ([M1-check.md](progress/checks/M1-check.md)); both prior findings fixed, repro 8/8 green; tag `m1-done` @ `d062a39` |
 | M2 — Persistence, projections, replay | [x] | [x] | PASS | Reviewed & PASS ([M2-check.md](progress/checks/M2-check.md)); tag `m2-done` @ `e30d7e5` |
 | M3 — Session port + `hc` adapter + fake harness | [x] | [x] | PASS | Reviewed & accepted ([M3-check.md](progress/checks/M3-check.md), PASS-WITH-NITS); fake/hc share kit, real-hc e2e 8/8; tag `m3-done` @ `2df409c`. Follow-up nit tracked as M4-T6 |
-| M4 — Execution plane: agents, topology, router, shared state | [~] | [x] | — | Code landed (`m4-done`); awaiting checker review |
+| M4 — Execution plane: agents, topology, router, shared state | [x] | [x] | PASS | Reviewed & PASS ([M4-check.md](progress/checks/M4-check.md)); topology/router/shared-state/trust all proven; tag `m4-done` @ `393bb12` |
 | M5 — Control + evaluation planes; first end-to-end loop | [ ] | [ ] | — | |
 | M6 — Prototype parity, health, limits, durability | [ ] | [ ] | — | |
 | M7 — Git multi-tree model + workspace manager | [ ] | [ ] | — | |
@@ -479,7 +479,7 @@ Reference: arch_summary §10.6 (`hc` contract), §10.7 (capability descriptor),
 **Goal:** the runtime enforces topology and shared-state access; agents can only
 talk through the router.
 
-Status: [~]
+Status: [x]  (checker: PASS, [M4-check.md](progress/checks/M4-check.md))
 
 Reference: arch_summary §10.1, §10.3 (topology matrix), §10.4 (interactions),
 §5.1 execution plane.

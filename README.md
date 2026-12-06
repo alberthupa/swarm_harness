@@ -40,7 +40,7 @@ It must be green before any milestone is closed. See [project.md](project.md) §
 
 ## Status
 
-Active development: M0–M3 complete and reviewed (`PASS`); M4 (execution plane: `AgentManager`, `TopologyService`, `MessageRouter`, `SharedStateService`, `InteractionProtocolEngine` + plugins, trust lifecycle & daemon startup wiring) landed and awaiting checker review.
+Active development: M0–M4 complete and reviewed (`PASS`); M4 (execution plane: `AgentManager`, `TopologyService`, `MessageRouter`, `SharedStateService`, `InteractionProtocolEngine` + plugins, trust lifecycle & daemon startup wiring) reviewed & accepted ([M4-check.md](progress/checks/M4-check.md)).
 
 ## License
 
