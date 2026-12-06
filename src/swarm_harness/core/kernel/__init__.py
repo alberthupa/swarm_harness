@@ -20,6 +20,11 @@ from swarm_harness.core.kernel.launch import (
     register_agent_launch_handlers,
     serialize_spawn_spec,
 )
+from swarm_harness.core.kernel.plugins import (
+    PluginRegistry,
+    ReadOnlyPluginContext,
+    validate_plugin_effects,
+)
 from swarm_harness.core.kernel.projections import (
     apply_event_to_projections,
     fold_events,
@@ -60,7 +65,9 @@ __all__ = [
     "InMemoryEventLog",
     "KernelStateStore",
     "PendingEffectSpec",
+    "PluginRegistry",
     "PrimitiveRegistry",
+    "ReadOnlyPluginContext",
     "ReconnectPayload",
     "ReplayEngine",
     "ReplayResult",
@@ -83,4 +90,5 @@ __all__ = [
     "serialize_spawn_spec",
     "validate_expected_revision",
     "validate_params",
+    "validate_plugin_effects",
 ]

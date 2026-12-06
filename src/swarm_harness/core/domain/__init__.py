@@ -90,7 +90,12 @@ from swarm_harness.core.domain.persistence import (
     ReconciliationProbe,
     ReconciliationReport,
 )
-from swarm_harness.core.domain.plugins import PluginContext, PluginInterface, PluginKind
+from swarm_harness.core.domain.plugins import (
+    PluginContext,
+    PluginInterface,
+    PluginKind,
+    TopologyPlugin,
+)
 from swarm_harness.core.domain.ports import (
     Clock,
     EvaluationRequest,
@@ -154,12 +159,24 @@ from swarm_harness.core.domain.session import (
     TrustLease,
     TrustReconciliationReport,
 )
+from swarm_harness.core.domain.topology import (
+    ALL_TOPOLOGIES,
+    TASK_INFO_TOPICS,
+    V1_ACTIVE_TOPOLOGIES,
+    TopologyConfig,
+    TopologyDecision,
+    TopologyGraph,
+    TopologyKind,
+    TopologyOperation,
+    build_topology_graph,
+)
 
 __all__ = [
     "ACTIVE_AGENT_STATES",
     "ALLOWED_AGENT_TRANSITIONS",
     "ALL_PRIMITIVE_NAMES",
     "ALL_PROJECTION_NAMES",
+    "ALL_TOPOLOGIES",
     "CORE_EVENT_SCHEMAS",
     "DEFAULT_REVISIONS",
     "EVENT_SCHEMA_VERSION",
@@ -174,7 +191,9 @@ __all__ = [
     "PROJECTION_ROSTER",
     "PROJECTION_RUN_STATE",
     "PROJECTION_TOPOLOGY",
+    "TASK_INFO_TOPICS",
     "TERMINAL_AGENT_STATES",
+    "V1_ACTIVE_TOPOLOGIES",
     "Actor",
     "ActorKind",
     "AgentDirective",
@@ -279,6 +298,12 @@ __all__ = [
     "StorageError",
     "StoragePort",
     "SwarmDomainError",
+    "TopologyConfig",
+    "TopologyDecision",
+    "TopologyGraph",
+    "TopologyKind",
+    "TopologyOperation",
+    "TopologyPlugin",
     "TopologyProjection",
     "TopologyViolationError",
     "TrustLease",
@@ -286,6 +311,7 @@ __all__ = [
     "UnknownPrimitiveError",
     "WorkspacePort",
     "assert_schema_compatible",
+    "build_topology_graph",
     "can_transition",
     "check_schema_compatibility",
     "compare_agent_settings",
