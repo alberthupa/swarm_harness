@@ -74,10 +74,16 @@ class AuthorityGuard:
                     ),
                     code="internal_principal_required",
                 )
-            if (
-                spec.allowed_service_principals
-                and envelope.actor.id not in spec.allowed_service_principals
-            ):
+            if not spec.allowed_service_principals:
+                return AuthDecision(
+                    outcome=AuthOutcome.DENY,
+                    reason=(
+                        f"Internal primitive '{spec.name}' has no bound service principals "
+                        "configured (fail-closed)"
+                    ),
+                    code="service_principal_not_configured",
+                )
+            if envelope.actor.id not in spec.allowed_service_principals:
                 return AuthDecision(
                     outcome=AuthOutcome.DENY,
                     reason=(

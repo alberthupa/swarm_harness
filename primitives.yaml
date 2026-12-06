@@ -1296,6 +1296,7 @@ primitives:
     category: internal
     description: Record an observed session state transition from the session adapter.
     internal_only: true
+    allowed_service_principals: [session_observer]
     default_permissions:
       user: deny
       operator: deny
@@ -1320,6 +1321,7 @@ primitives:
     category: internal
     description: Record a liveness and progress heartbeat from the health monitor.
     internal_only: true
+    allowed_service_principals: [health_monitor]
     default_permissions:
       user: deny
       operator: deny
@@ -1344,6 +1346,7 @@ primitives:
     category: internal
     description: Record a runtime health transition emitted by the health monitor.
     internal_only: true
+    allowed_service_principals: [health_monitor]
     default_permissions:
       user: deny
       operator: deny
@@ -1368,6 +1371,7 @@ primitives:
     category: internal
     description: Record token and cost usage reported by a session or harness adapter.
     internal_only: true
+    allowed_service_principals: [usage_meter]
     default_permissions:
       user: deny
       operator: deny
@@ -1392,6 +1396,7 @@ primitives:
     category: internal
     description: Record a provider or harness limit classified by the session monitor.
     internal_only: true
+    allowed_service_principals: [limit_watcher]
     default_permissions:
       user: deny
       operator: deny
@@ -1417,6 +1422,7 @@ primitives:
     category: internal
     description: Record a completed evaluation result submitted by the evaluation gateway.
     internal_only: true
+    allowed_service_principals: [evaluator_service]
     default_permissions:
       user: deny
       operator: deny
@@ -1447,6 +1453,7 @@ primitives:
     category: internal
     description: Record a timer or deadline trigger fired by the kernel scheduler.
     internal_only: true
+    allowed_service_principals: [scheduler]
     default_permissions:
       user: deny
       operator: deny
