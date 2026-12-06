@@ -146,3 +146,15 @@ forbidden_modules =
     subprocess
     socket
     rich
+    fcntl
+    pty
+
+[importlinter:contract:adapters-are-independent-leaves]
+name = Concrete adapters are independent leaves
+type = independence
+modules =
+    swarm_harness.adapters.session_hc
+    swarm_harness.adapters.session_fake
+    swarm_harness.adapters.harness_codex
+    swarm_harness.adapters.storage_memory
+    swarm_harness.adapters.storage_sqlite

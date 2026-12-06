@@ -16,23 +16,24 @@ architecture defined in [arch_summary.md](../../arch_summary.md) (§5 and §15).
 | Control API gateway | `swarm_harness.core.api` | `core.kernel`, `core.domain` | Primitive registry export, framed JSON-RPC 2.0, MCP mapping, WebSocket/SSE. |
 | Composition root | `swarm_harness.core.daemon` | any internal package | Wires concrete adapters and discovered plugins into domain ports. Never imported by any other package. |
 | Dimension plugins | `swarm_harness.plugins.*` | `core.domain` | `topology`, `interaction`, `decision`, `evaluator`, `diagnostic`, `health`, `policy`. Reactive, side-effect-free (`Effects` only). |
-| Driven adapters | `swarm_harness.adapters.*` | `core.domain` | Leaves implementing domain ports: `session_hc`, `harness_{claude,codex,opencode,pi,agy}`, `storage_memory`, `storage_sqlite`, `workspace_git`, `evaluator_{shell,llm}`. |
+| Driven adapters | `swarm_harness.adapters.*` | `core.domain` | Independent leaves implementing domain ports: `session_hc`, `session_fake`, `harness_{claude,codex,opencode,pi,agy}`, `storage_memory`, `storage_sqlite`, `workspace_git`, `evaluator_{shell,llm}`. |
 | Stateless clients | `swarm_harness.clients.*` | *(wire protocol only)* | `cli`, `tui`, `agent_tool`, `operator`. Must not import `core`, `plugins`, or `adapters`. |
 
 ## Enforced architectural boundaries
 
 All dependency rules above are executable and enforced on every commit and CI run via:
 
-1. **Import-graph contracts** in [.importlinter](../../.importlinter) (11 contracts checked by `lint-imports`):
-   - `domain` imports nothing internal and no DB/HTTP/UI/process/socket tech libraries.
+1. **Import-graph contracts** in [.importlinter](../../.importlinter) (12 contracts checked by `lint-imports`):
+   - `domain` imports nothing internal and no DB/HTTP/UI/process/socket/lock tech libraries.
    - `kernel` imports only `domain`.
    - `planes` import only `kernel` and `domain`, and the three planes (`execution`, `control`, `evaluation`) are mutually independent.
-   - `plugins`, `adapters`, and `learning` import only `domain`.
+   - `plugins`, `adapters`, and `learning` import only `domain`, and concrete adapters are mutually independent leaves.
    - `api` imports only `kernel` and `domain`.
    - `clients` import none of `core`, `plugins`, or `adapters`.
    - Nothing imports `core.daemon`.
 2. **AST + negative architecture tests** in [tests/arch/test_architecture_guards.py](../../tests/arch/test_architecture_guards.py):
    - Verifies `core/domain` never imports forbidden external/stdlib packages (including uninstalled ones like `hc`, `httpx`, `textual`, `sqlalchemy`).
+   - Enforces port completeness: `sqlite3` lives only in `adapters/storage_sqlite`, `subprocess`/`pty`/`fcntl` live only in `adapters/`, and only `adapters/session_hc` (and `core/daemon`) imports `session_hc`.
    - Programmatically injects deliberate violations into isolated copies of the repository and verifies `lint-imports` fails on the expected contract.
 
 ## Driven ports (`core/domain/ports.py` & `plugins.py`)
@@ -40,7 +41,8 @@ All dependency rules above are executable and enforced on every commit and CI ru
 | Port | Purpose |
 | --- | --- |
 | `Clock` | Deterministic time source (`now`, `monotonic`) for schedulers and staleness monitors. |
-| `SessionPort` | Agent terminal lifecycle (`spawn`, `send`, `interrupt`, `stop`, `read`, `status`, `subscribe`). |
+| `SessionPort` | Agent terminal lifecycle (`spawn`, `send`, `interrupt`, `stop`, `read`, `status`, `list_sessions`, `subscribe`, `capability_descriptor`). |
+| `HarnessDriverPort` | Harness-specific capability descriptor, command/settings resolution (`resolve_launch`), and advisory-locked trust lease lifecycle (`setup_trust`, `teardown_trust`, `reconcile_trust`). |
 | `EvaluatorPort` | Independent artifact/process evaluation (`evaluate(EvaluationRequest) -> EvaluationResult`). |
 | `StoragePort` | Append-only event persistence, atomic `CommitBatch` transactions, rebuildable projections, pending-effect outbox, durable command outcomes, and artifact blobs. |
 | `ReconciliationProbe` / `EffectDispatcher` | Startup external-target inspection and strictly post-commit side-effect execution. |

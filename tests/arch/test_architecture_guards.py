@@ -197,3 +197,53 @@ def test_only_storage_sqlite_adapter_imports_sqlite3() -> None:
             ):
                 violations.append(f"{rel}:{node.lineno} imports from '{node.module}'")
     assert violations == [], f"sqlite3 imported outside adapters/storage_sqlite: {violations}"
+
+
+@pytest.mark.arch
+def test_only_adapters_import_subprocess_pty_or_fcntl() -> None:
+    """Port completeness guard: process spawning & OS file locks live strictly in adapters/."""
+    src_root = REPO_ROOT / "src" / "swarm_harness"
+    forbidden = frozenset({"subprocess", "pty", "fcntl"})
+    violations: list[str] = []
+    for py_file in sorted(src_root.rglob("*.py")):
+        rel = py_file.relative_to(src_root).as_posix()
+        if rel.startswith("adapters/"):
+            continue
+        tree = ast.parse(py_file.read_text(encoding="utf-8"), filename=str(py_file))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                for alias in node.names:
+                    if alias.name.split(".")[0] in forbidden:
+                        violations.append(f"{rel}:{node.lineno} imports '{alias.name}'")
+            elif (
+                isinstance(node, ast.ImportFrom)
+                and node.module is not None
+                and node.module.split(".")[0] in forbidden
+            ):
+                violations.append(f"{rel}:{node.lineno} imports from '{node.module}'")
+    assert violations == [], f"Process/lock modules imported outside adapters/: {violations}"
+
+
+@pytest.mark.arch
+def test_only_session_hc_adapter_references_hc_transport() -> None:
+    """Only adapters/session_hc may speak to `hc` directly (arch §1.2 rule 1, §10.6)."""
+    src_root = REPO_ROOT / "src" / "swarm_harness"
+    hc_symbols = frozenset({"HcFramedClient", "SubprocessHcTransport", "HcSessionAdapter"})
+    violations: list[str] = []
+    for py_file in sorted(src_root.rglob("*.py")):
+        rel = py_file.relative_to(src_root).as_posix()
+        if rel.startswith(("adapters/session_hc/", "core/daemon/")):
+            continue
+        tree = ast.parse(py_file.read_text(encoding="utf-8"), filename=str(py_file))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ImportFrom) and node.module is not None:
+                if "session_hc" in node.module:
+                    violations.append(f"{rel}:{node.lineno} imports from '{node.module}'")
+                for alias in node.names:
+                    if alias.name in hc_symbols:
+                        violations.append(f"{rel}:{node.lineno} imports '{alias.name}'")
+            elif isinstance(node, ast.Import):
+                for alias in node.names:
+                    if "session_hc" in alias.name:
+                        violations.append(f"{rel}:{node.lineno} imports '{alias.name}'")
+    assert violations == [], f"session_hc imported outside composition root: {violations}"
