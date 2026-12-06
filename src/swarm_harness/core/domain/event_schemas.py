@@ -210,6 +210,21 @@ CORE_EVENT_SCHEMAS: Mapping[str, EventSchemaSpec] = MappingProxyType(
             fields=(
                 EventFieldSpec("protocol", "string", required=True),
                 EventFieldSpec("preserve_competing", "boolean", required=False),
+                EventFieldSpec("config", "object", required=False),
+                EventFieldSpec("plugin_version", "string", required=False),
+            ),
+        ),
+        "phase.exit_condition_met": EventSchemaSpec(
+            event_type="phase.exit_condition_met",
+            schema_version=EVENT_SCHEMA_VERSION,
+            fields=(
+                EventFieldSpec("protocol", "string", required=True),
+                EventFieldSpec("reason", "string", required=True),
+                EventFieldSpec("candidate_id", "string", required=False),
+                EventFieldSpec("candidate_ids", "array", required=False),
+                EventFieldSpec("hypothesis_ids", "array", required=False),
+                EventFieldSpec("revision", "integer", required=False),
+                EventFieldSpec("approvers", "array", required=False),
             ),
         ),
         "lock.updated": EventSchemaSpec(

@@ -190,7 +190,9 @@
     "event_type": "interaction.switched",
     "fields": [
       {"name": "protocol", "required": true, "type": "string"},
-      {"name": "preserve_competing", "required": false, "type": "boolean"}
+      {"name": "preserve_competing", "required": false, "type": "boolean"},
+      {"name": "config", "required": false, "type": "object"},
+      {"name": "plugin_version", "required": false, "type": "string"}
     ],
     "schema_version": 1
   },
@@ -249,6 +251,19 @@
       {"name": "resolved_settings", "required": false, "type": "object"},
       {"name": "capability_descriptor", "required": false, "type": "object"},
       {"name": "pairing_fingerprint", "required": false, "type": "string"}
+    ],
+    "schema_version": 1
+  },
+  "phase.exit_condition_met": {
+    "event_type": "phase.exit_condition_met",
+    "fields": [
+      {"name": "protocol", "required": true, "type": "string"},
+      {"name": "reason", "required": true, "type": "string"},
+      {"name": "candidate_id", "required": false, "type": "string"},
+      {"name": "candidate_ids", "required": false, "type": "array"},
+      {"name": "hypothesis_ids", "required": false, "type": "array"},
+      {"name": "revision", "required": false, "type": "integer"},
+      {"name": "approvers", "required": false, "type": "array"}
     ],
     "schema_version": 1
   },

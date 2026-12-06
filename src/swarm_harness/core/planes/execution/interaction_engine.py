@@ -1,0 +1,320 @@
+"""Execution-plane InteractionProtocolEngine: runs active interaction plugins via bus (M4-T5)."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from typing import Any
+
+from swarm_harness.core.domain import (
+    ACTIVE_AGENT_STATES,
+    Actor,
+    ActorKind,
+    AgentDirective,
+    CommandId,
+    CommandStatus,
+    Done,
+    Effect,
+    Emit,
+    Envelope,
+    EnvelopeId,
+    Event,
+    PluginInterface,
+    PluginKind,
+    PrimitiveMode,
+    ProposedPrimitive,
+    RunId,
+    RunProjectionSet,
+    parse_agent_state,
+)
+from swarm_harness.core.kernel import (
+    CommandBus,
+    CommandContext,
+    EmittedEvent,
+    HandlerOutput,
+    PluginRegistry,
+    ReadOnlyPluginContext,
+    validate_plugin_effects,
+)
+
+
+def _reject(ctx: CommandContext, *, reason: str, error_code: str) -> HandlerOutput:
+    return HandlerOutput(
+        events=(
+            EmittedEvent(
+                event_type="primitive.rejected",
+                payload={
+                    "command_id": str(ctx.envelope.command_id),
+                    "envelope_id": str(ctx.envelope.envelope_id),
+                    "primitive": ctx.envelope.primitive,
+                    "reason": reason,
+                    "error_code": error_code,
+                },
+            ),
+        ),
+        status=CommandStatus.REJECTED,
+        reason=reason,
+        error_code=error_code,
+    )
+
+
+def _validate_config_against_schema(
+    config: Mapping[str, Any],
+    schema: Mapping[str, Any],
+) -> str | None:
+    props = schema.get("properties")
+    if not isinstance(props, Mapping):
+        return None
+    for key, val in config.items():
+        if key not in props:
+            continue
+        spec = props[key]
+        if not isinstance(spec, Mapping):
+            continue
+        expected_type = spec.get("type")
+        if expected_type == "integer":
+            if isinstance(val, bool) or not isinstance(val, int):
+                return f"Config field '{key}' must be an integer"
+            minimum = spec.get("minimum")
+            if isinstance(minimum, int) and val < minimum:
+                return f"Config field '{key}' must be >= {minimum}, got {val}"
+        elif expected_type == "boolean" and not isinstance(val, bool):
+            return f"Config field '{key}' must be a boolean"
+        elif expected_type == "string" and not isinstance(val, str):
+            return f"Config field '{key}' must be a string"
+    return None
+
+
+def _build_plugin_state_view(proj: RunProjectionSet) -> dict[str, Any]:
+    """Construct the read-only state dictionary exposed to interaction plugins."""
+    active_agents = sorted(
+        aid
+        for aid, rec in proj.roster.agents.items()
+        if parse_agent_state(rec.status) in ACTIVE_AGENT_STATES
+    )
+    return {
+        "run_id": str(proj.run_id),
+        "at_seq": proj.at_seq,
+        "aim": proj.run_state.aim,
+        "status": proj.run_state.status,
+        "topology": proj.topology.graph,
+        "interaction_protocol": proj.run_state.interaction_protocol,
+        "active_agents": active_agents,
+        "roster": {aid: rec.to_dict() for aid, rec in proj.roster.agents.items()},
+        "candidates": {cid: rec.to_dict() for cid, rec in proj.candidates.candidates.items()},
+        "posts": [p.to_dict() for p in proj.shared_state.posts],
+        "claims": {k: v.to_dict() for k, v in proj.shared_state.claims.items()},
+        "hypotheses": {k: v.to_dict() for k, v in proj.shared_state.hypotheses.items()},
+    }
+
+
+class InteractionProtocolEngine:
+    """Runs the active interaction plugin per run, translating pure Effects through CommandBus.
+
+    Invariants (arch_summary.md §3.2, §5.1, §9, §10.4):
+    - Plugins receive an immutable `ReadOnlyPluginContext` and return only `Effects`.
+    - `AgentDirective` translates to `agent.send` dispatched through `CommandBus`.
+    - `Emit` translates to `CommandBus.record_plugin_event(...)` (bus-only write path).
+    - `ProposedPrimitive` is recorded and optionally dispatched as a `PROPOSAL` via `CommandBus`.
+    """
+
+    def __init__(
+        self,
+        bus: CommandBus,
+        plugin_registry: PluginRegistry,
+        *,
+        dispatch_proposals: bool = False,
+    ) -> None:
+        self._bus = bus
+        self._registry = plugin_registry
+        self._dispatch_proposals = dispatch_proposals
+        self._active_plugins: dict[RunId, PluginInterface] = {}
+        self._active_configs: dict[RunId, dict[str, Any]] = {}
+        self._proposals: dict[RunId, list[ProposedPrimitive]] = {}
+        self._deactivation_results: dict[RunId, list[Any]] = {}
+        self._cmd_seq = 0
+
+        self._bus.register_handler("interaction.switch", self._handle_switch)
+        self._bus.register_handler("interaction.show", self._handle_show)
+        self._unsubscribe = self._bus.subscribe(self._on_committed_event)
+
+    def close(self) -> None:
+        """Detach event subscription from CommandBus."""
+        self._unsubscribe()
+
+    def active_plugin(self, run_id: RunId) -> PluginInterface | None:
+        return self._active_plugins.get(run_id)
+
+    def recorded_proposals(self, run_id: RunId) -> tuple[ProposedPrimitive, ...]:
+        return tuple(self._proposals.get(run_id, ()))
+
+    def deactivation_results(self, run_id: RunId) -> tuple[Any, ...]:
+        return tuple(self._deactivation_results.get(run_id, ()))
+
+    def _next_cmd_ids(self, prefix: str) -> tuple[EnvelopeId, CommandId]:
+        self._cmd_seq += 1
+        token = f"{prefix}_{self._cmd_seq:06d}"
+        return EnvelopeId(f"env_{token}"), CommandId(f"cmd_{token}")
+
+    def _make_context(self, run_id: RunId) -> ReadOnlyPluginContext:
+        proj = self._bus.state_store.projections(run_id)
+        return ReadOnlyPluginContext(
+            run_id=run_id,
+            phase_id=proj.run_state.current_phase_id,
+            clock=self._bus.clock,
+            state=_build_plugin_state_view(proj),
+        )
+
+    def _handle_switch(self, ctx: CommandContext) -> HandlerOutput:
+        params = ctx.envelope.params
+        protocol = str(params["protocol"])
+        plugin = self._registry.get(PluginKind.INTERACTION, protocol)
+        if plugin is None:
+            known = sorted(self._registry.ids_by_kind(PluginKind.INTERACTION))
+            return _reject(
+                ctx,
+                reason=f"Unknown interaction protocol '{protocol}' (registered: {known})",
+                error_code="unknown_interaction_protocol",
+            )
+
+        raw_config = params.get("config")
+        config: dict[str, Any] = dict(raw_config) if isinstance(raw_config, Mapping) else {}
+        config_err = _validate_config_against_schema(config, plugin.config_schema)
+        if config_err is not None:
+            return _reject(ctx, reason=config_err, error_code="invalid_plugin_config")
+
+        payload: dict[str, Any] = {
+            "protocol": protocol,
+            "plugin_version": plugin.version,
+        }
+        if "preserve_competing" in params:
+            payload["preserve_competing"] = bool(params["preserve_competing"])
+        if config:
+            payload["config"] = config
+
+        return HandlerOutput(
+            events=(EmittedEvent(event_type="interaction.switched", payload=payload),),
+            result={
+                "protocol": protocol,
+                "plugin_version": plugin.version,
+                "config": config,
+            },
+        )
+
+    def _handle_show(self, ctx: CommandContext) -> HandlerOutput:
+        run_id = ctx.envelope.run_id
+        proj = (
+            ctx.projections
+            if ctx.projections is not None
+            else self._bus.state_store.projections(run_id)
+        )
+        plugin = self._active_plugins.get(run_id)
+        return HandlerOutput(
+            events=(),
+            result={
+                "protocol": proj.run_state.interaction_protocol,
+                "plugin_version": plugin.version if plugin is not None else None,
+                "config": dict(self._active_configs.get(run_id, {})),
+            },
+        )
+
+    def _apply_effects(
+        self,
+        run_id: RunId,
+        plugin: PluginInterface,
+        effects: tuple[Effect, ...],
+        *,
+        trigger_event: Event,
+    ) -> None:
+        plugin_actor = Actor(kind=ActorKind.POLICY, id=f"interaction:{plugin.id}")
+        proj = self._bus.state_store.projections(run_id)
+        active_agents = {
+            aid
+            for aid, rec in proj.roster.agents.items()
+            if parse_agent_state(rec.status) in ACTIVE_AGENT_STATES
+        }
+
+        for effect in effects:
+            if isinstance(effect, AgentDirective):
+                target_id = str(effect.to)
+                if target_id not in active_agents:
+                    continue
+                env_id, cmd_id = self._next_cmd_ids("dir")
+                self._bus.dispatch(
+                    Envelope(
+                        envelope_id=env_id,
+                        command_id=cmd_id,
+                        run_id=run_id,
+                        actor=plugin_actor,
+                        mode=PrimitiveMode.COMMAND,
+                        primitive="agent.send",
+                        params={"agent_id": target_id, "text": effect.text},
+                        cause=trigger_event.event_id,
+                    )
+                )
+            elif isinstance(effect, Emit):
+                self._bus.record_plugin_event(
+                    run_id,
+                    event_type=effect.event_type,
+                    payload=effect.payload,
+                    actor=plugin_actor,
+                    cause=trigger_event.event_id,
+                    phase_id=proj.run_state.current_phase_id,
+                )
+            elif isinstance(effect, ProposedPrimitive):
+                self._proposals.setdefault(run_id, []).append(effect)
+                if self._dispatch_proposals:
+                    env_id, cmd_id = self._next_cmd_ids("prop")
+                    self._bus.dispatch(
+                        Envelope(
+                            envelope_id=env_id,
+                            command_id=cmd_id,
+                            run_id=run_id,
+                            actor=plugin_actor,
+                            mode=PrimitiveMode.PROPOSAL,
+                            primitive=effect.primitive.name,
+                            params=dict(effect.primitive.params),
+                            cause=effect.cause or trigger_event.event_id,
+                            justification=effect.justification,
+                        )
+                    )
+            elif isinstance(effect, Done):
+                self._deactivation_results.setdefault(run_id, []).append(effect.result)
+
+    def _on_committed_event(self, event: Event) -> None:
+        # Ignore self-generated directive/exit events to avoid feedback loops.
+        if event.type in {"phase.exit_condition_met", "agent.directive.sent"}:
+            return
+
+        run_id = event.run_id
+        if event.type == "interaction.switched":
+            protocol = str(event.payload["protocol"])
+            plugin = self._registry.get(PluginKind.INTERACTION, protocol)
+            if plugin is None:
+                return
+
+            prev = self._active_plugins.get(run_id)
+            if prev is not None:
+                deact_ctx = self._make_context(run_id)
+                deact_effects = validate_plugin_effects(prev.on_deactivate(deact_ctx))
+                self._apply_effects(run_id, prev, deact_effects, trigger_event=event)
+
+            raw_cfg = event.payload.get("config")
+            cfg = dict(raw_cfg) if isinstance(raw_cfg, Mapping) else {}
+            self._active_plugins[run_id] = plugin
+            self._active_configs[run_id] = cfg
+
+            act_ctx = self._make_context(run_id)
+            act_effects = validate_plugin_effects(plugin.on_activate(act_ctx, cfg))
+            self._apply_effects(run_id, plugin, act_effects, trigger_event=event)
+            return
+
+        active = self._active_plugins.get(run_id)
+        if active is None:
+            return
+
+        ev_ctx = self._make_context(run_id)
+        ev_effects = validate_plugin_effects(active.on_event(ev_ctx, event))
+        self._apply_effects(run_id, active, ev_effects, trigger_event=event)
+
+
+__all__ = ["InteractionProtocolEngine"]

@@ -1,6 +1,7 @@
 """Execution plane: agent manager, topology, message router, shared state, interaction engine."""
 
 from swarm_harness.core.planes.execution.agent_manager import AgentManager
+from swarm_harness.core.planes.execution.interaction_engine import InteractionProtocolEngine
 from swarm_harness.core.planes.execution.router import (
     BROADCAST_TARGETS,
     MessageRouter,
@@ -12,6 +13,7 @@ from swarm_harness.core.planes.execution.topology import TopologyService
 __all__ = [
     "BROADCAST_TARGETS",
     "AgentManager",
+    "InteractionProtocolEngine",
     "MessageRouter",
     "SharedStateService",
     "TopologyService",
