@@ -1,0 +1,37 @@
+# Swarm Harness
+
+Swarm Harness gives a group of heterogeneous coding agents an objective, lets a
+human observe and steer their work, and carries lessons from one run to the next.
+It adds an outer loop around individual agent harnesses (`claude`, `codex`,
+`agy`, `opencode`, `pi`) so a swarm can communicate, collaborate, decide,
+evaluate, and adapt through a common set of primitives.
+
+Open source, cross-platform (Linux, macOS, Windows), free to use.
+
+## Start here
+
+- [swarm-harness-project.md](swarm-harness-project.md) — product brief and aims.
+- [arch_summary.md](arch_summary.md) — final architecture (authoritative design).
+- [project.md](project.md) — implementation plan, milestones, and agent handoff.
+
+## For contributors and agents
+
+Work is organized into milestones M0–M11 in [project.md](project.md). Before
+starting, read the locked decisions and the "How to work" sections. A fresh agent
+can be pointed directly at [project.md](project.md) at any milestone boundary.
+
+The single quality gate is:
+
+```bash
+task check
+```
+
+It must be green before any milestone is closed. See [project.md](project.md) §3.
+
+## Status
+
+Early stage: architecture complete, implementation not yet started.
+
+## License
+
+Apache-2.0.
