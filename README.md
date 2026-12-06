@@ -18,6 +18,7 @@ Open source, cross-platform (Linux, macOS, Windows), free to use.
 
 - [docs/architecture/module-map.md](docs/architecture/module-map.md) — package layout, ports, and enforced hexagonal boundaries.
 - [docs/architecture/command-bus.md](docs/architecture/command-bus.md) — primitive registry, authority guard, command bus pipeline, and event log.
+- [docs/architecture/persistence-and-replay.md](docs/architecture/persistence-and-replay.md) — `StoragePort` adapters (in-memory & SQLite/`events.jsonl`), five rebuildable projections, replay/reconnect, and restart reconciliation.
 - [docs/adr/0001-record-architecture-decisions.md](docs/adr/0001-record-architecture-decisions.md) — Architecture Decision Records (`docs/adr/`).
 - [docs/runbooks/dev.md](docs/runbooks/dev.md) — local setup, `task check` usage, and contributor workflow.
 
@@ -37,7 +38,7 @@ It must be green before any milestone is closed. See [project.md](project.md) §
 
 ## Status
 
-Active development: M0 bootstrap complete and reviewed (`PASS`); M1 core spine (primitive registry, command bus, authority guard, event log) in progress.
+Active development: M0 and M1 complete and reviewed (`PASS`); M2 (persistence, projections, replay, restart reconciliation) landed and awaiting checker review.
 
 ## License
 

@@ -94,7 +94,7 @@ blocked. Update the *Status* and *Reviewed by* columns when a milestone closes.
 | --- | --- | --- | --- | --- |
 | M0 — Repo bootstrap & `task check` gate | [x] | [x] | PASS | Reviewed & PASS ([M0-check.md](progress/checks/M0-check.md)); tag `m0-done` |
 | M1 — Domain, registry, command bus, event log | [x] | [x] | PASS | Re-checked ([M1-check.md](progress/checks/M1-check.md)); both prior findings fixed, repro 8/8 green; tag `m1-done` @ `d062a39` |
-| M2 — Persistence, projections, replay | [ ] | [ ] | — | |
+| M2 — Persistence, projections, replay | [~] | [x] | — | Code landed; tag `m2-done`; awaiting independent checker review (§7) |
 | M3 — Session port + `hc` adapter + fake harness | [ ] | [ ] | — | |
 | M4 — Execution plane: agents, topology, router, shared state | [ ] | [ ] | — | |
 | M5 — Control + evaluation planes; first end-to-end loop | [ ] | [ ] | — | |
@@ -392,40 +392,40 @@ Reference: arch_summary §8 (primitive contract), §3.2 (design rules), §8.5
 **Goal:** durable state as projections of the append-only log; deterministic
 replay; the storage port with a SQLite adapter and an in-memory fake.
 
-Status: [ ]
+Status: [~]
 
 Reference: arch_summary §13.1–13.4, §8.5, §15.
 
 **Tasks**
 
-- [ ] **M2-T1 — Storage port + in-memory fake.** Define `StoragePort` (append
+- [x] **M2-T1 — Storage port + in-memory fake.** Define `StoragePort` (append
   events, load event range, save/load projections, blobs) and an in-memory
   implementation.
   - DoD: adapters (fake) pass a shared `StoragePort` conformance kit.
 
-- [ ] **M2-T2 — SQLite storage adapter.** `events.jsonl` + SQLite projections;
+- [x] **M2-T2 — SQLite storage adapter.** `events.jsonl` + SQLite projections;
   atomic commit of change+events+pending effects in one transaction.
   - DoD: same conformance kit passes against SQLite; a transaction test proves
     partial writes never persist.
 
-- [ ] **M2-T3 — Projections.** Run state, roster, topology, budget, candidates as
+- [x] **M2-T3 — Projections.** Run state, roster, topology, budget, candidates as
   rebuildable projections updated from events.
   - DoD: projection rebuild test folds the log and matches a snapshot.
 
-- [ ] **M2-T4 — Replay.** `replay(run_id, after_seq)` reconstructs state at any
+- [x] **M2-T4 — Replay.** `replay(run_id, after_seq)` reconstructs state at any
   sequence; reconnect semantics (`snapshot + after_seq`) supported.
   - DoD: replay from offset 0 and from N both match expected snapshots; property
     test on random event streams.
 
-- [ ] **M2-T5 — Restart reconciliation.** On startup reconcile pending
+- [x] **M2-T5 — Restart reconciliation.** On startup reconcile pending
   launches/jobs with stable ids; record ambiguous deliveries; no blind resends.
   - DoD: a simulated crash-mid-commit recovers to a consistent state; test
     asserts no duplicate side effects.
 
 **Milestone M2 DoD**
-- [ ] Storage conformance kit green for fake and SQLite.
-- [ ] Replay determinism proven.
-- [ ] `task check` green; progress logged; tag `m2-done` pushed.
+- [x] Storage conformance kit green for fake and SQLite.
+- [x] Replay determinism proven.
+- [x] `task check` green; progress logged; tag `m2-done` pushed.
 
 ---
 

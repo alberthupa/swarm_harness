@@ -16,7 +16,7 @@ architecture defined in [arch_summary.md](../../arch_summary.md) (§5 and §15).
 | Control API gateway | `swarm_harness.core.api` | `core.kernel`, `core.domain` | Primitive registry export, framed JSON-RPC 2.0, MCP mapping, WebSocket/SSE. |
 | Composition root | `swarm_harness.core.daemon` | any internal package | Wires concrete adapters and discovered plugins into domain ports. Never imported by any other package. |
 | Dimension plugins | `swarm_harness.plugins.*` | `core.domain` | `topology`, `interaction`, `decision`, `evaluator`, `diagnostic`, `health`, `policy`. Reactive, side-effect-free (`Effects` only). |
-| Driven adapters | `swarm_harness.adapters.*` | `core.domain` | Leaves implementing domain ports: `session_hc`, `harness_{claude,codex,opencode,pi,agy}`, `storage_sqlite`, `workspace_git`, `evaluator_{shell,llm}`. |
+| Driven adapters | `swarm_harness.adapters.*` | `core.domain` | Leaves implementing domain ports: `session_hc`, `harness_{claude,codex,opencode,pi,agy}`, `storage_memory`, `storage_sqlite`, `workspace_git`, `evaluator_{shell,llm}`. |
 | Stateless clients | `swarm_harness.clients.*` | *(wire protocol only)* | `cli`, `tui`, `agent_tool`, `operator`. Must not import `core`, `plugins`, or `adapters`. |
 
 ## Enforced architectural boundaries
@@ -42,6 +42,7 @@ All dependency rules above are executable and enforced on every commit and CI ru
 | `Clock` | Deterministic time source (`now`, `monotonic`) for schedulers and staleness monitors. |
 | `SessionPort` | Agent terminal lifecycle (`spawn`, `send`, `interrupt`, `stop`, `read`, `status`, `subscribe`). |
 | `EvaluatorPort` | Independent artifact/process evaluation (`evaluate(EvaluationRequest) -> EvaluationResult`). |
-| `StoragePort` | Append-only event persistence, rebuildable projections, and artifact blobs. |
+| `StoragePort` | Append-only event persistence, atomic `CommitBatch` transactions, rebuildable projections, pending-effect outbox, durable command outcomes, and artifact blobs. |
+| `ReconciliationProbe` / `EffectDispatcher` | Startup external-target inspection and strictly post-commit side-effect execution. |
 | `WorkspacePort` | Multi-tree git/directory workspace operations (`create`, `checkout`, `branch`, `merge`, `diff`, `promote`, `list_trees`). |
 | `PluginInterface` | Side-effect-free dimension plugin contract (`on_activate`, `on_event`, `on_deactivate -> Effects`). |
