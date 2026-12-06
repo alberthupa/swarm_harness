@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import threading
+from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
 
 from swarm_harness.adapters.storage_memory import InMemoryStorageAdapter
+from swarm_harness.adapters.storage_sqlite import SqliteStorageAdapter
 from swarm_harness.core.domain import (
     Actor,
     ActorKind,
@@ -52,11 +54,19 @@ def _make_event(
     )
 
 
-@pytest.fixture(params=["in_memory"])
-def storage(request: pytest.FixtureRequest, tmp_path: Path) -> StoragePort:
+@pytest.fixture(params=["in_memory", "sqlite"])
+def storage(request: pytest.FixtureRequest, tmp_path: Path) -> Iterator[StoragePort]:
     """Parametrized StoragePort fixture run against every StoragePort adapter."""
     if request.param == "in_memory":
-        return InMemoryStorageAdapter()
+        yield InMemoryStorageAdapter()
+        return
+    if request.param == "sqlite":
+        adapter = SqliteStorageAdapter(tmp_path / "sqlite_store")
+        try:
+            yield adapter
+        finally:
+            adapter.close()
+        return
     msg = f"Unknown storage adapter param: {request.param}"
     raise ValueError(msg)
 
