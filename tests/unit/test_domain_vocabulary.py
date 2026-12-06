@@ -14,6 +14,8 @@ from swarm_harness.core.domain import (
     CandidateId,
     Clock,
     CommandId,
+    CommandOutcomeRecord,
+    CommitBatch,
     Done,
     Effect,
     Effects,
@@ -26,6 +28,8 @@ from swarm_harness.core.domain import (
     EvaluatorPort,
     Event,
     EventId,
+    PendingEffect,
+    PendingEffectStatus,
     PhaseId,
     PluginContext,
     PluginInterface,
@@ -199,7 +203,19 @@ def test_port_and_plugin_protocols_are_structurally_implementable() -> None:
         def append_events(self, run_id: RunId, events: Sequence[Event]) -> None:
             return None
 
-        def load_events(self, run_id: RunId, *, after_seq: int = 0) -> Sequence[Event]:
+        def load_events(
+            self,
+            run_id: RunId,
+            *,
+            after_seq: int = 0,
+            up_to_seq: int | None = None,
+        ) -> Sequence[Event]:
+            return ()
+
+        def last_seq(self, run_id: RunId) -> int:
+            return 0
+
+        def list_runs(self) -> Sequence[RunId]:
             return ()
 
         def save_projection(self, run_id: RunId, name: str, data: Mapping[str, Any]) -> None:
@@ -208,11 +224,52 @@ def test_port_and_plugin_protocols_are_structurally_implementable() -> None:
         def load_projection(self, run_id: RunId, name: str) -> Mapping[str, Any] | None:
             return None
 
+        def delete_projections(self, run_id: RunId) -> None:
+            return None
+
         def save_blob(self, run_id: RunId, key: str, content: bytes) -> str:
             return key
 
         def load_blob(self, run_id: RunId, key: str) -> bytes:
             return b""
+
+        def commit(self, batch: CommitBatch) -> None:
+            return None
+
+        def load_pending_effects(
+            self,
+            run_id: RunId | None = None,
+            *,
+            statuses: Sequence[PendingEffectStatus] | None = None,
+        ) -> Sequence[PendingEffect]:
+            return ()
+
+        def update_pending_effect(
+            self,
+            run_id: RunId,
+            effect_id: str,
+            *,
+            status: PendingEffectStatus,
+            attempts: int | None = None,
+            last_error: str | None = None,
+        ) -> PendingEffect:
+            return PendingEffect(
+                effect_id=effect_id,
+                run_id=run_id,
+                at_seq=1,
+                kind="session.spawn",
+                target_id="sess_1",
+                status=status,
+            )
+
+        def load_command_outcome(
+            self,
+            run_id: RunId,
+            *,
+            command_id: CommandId | None = None,
+            idempotency_key: str | None = None,
+        ) -> CommandOutcomeRecord | None:
+            return None
 
     class FakeWorkspace:
         def create(self, run_id: RunId, name: str, *, base_ref: str) -> str:

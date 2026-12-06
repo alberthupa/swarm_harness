@@ -173,3 +173,27 @@ def test_import_linter_rejects_forbidden_imports(
     )
     assert expected_contract in combined_output
     assert "BROKEN" in combined_output
+
+
+@pytest.mark.arch
+def test_only_storage_sqlite_adapter_imports_sqlite3() -> None:
+    """Port completeness guard: concrete sqlite3 driver lives only in adapters/storage_sqlite."""
+    src_root = REPO_ROOT / "src" / "swarm_harness"
+    violations: list[str] = []
+    for py_file in sorted(src_root.rglob("*.py")):
+        rel = py_file.relative_to(src_root).as_posix()
+        if rel.startswith("adapters/storage_sqlite/"):
+            continue
+        tree = ast.parse(py_file.read_text(encoding="utf-8"), filename=str(py_file))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                for alias in node.names:
+                    if alias.name.split(".")[0] == "sqlite3":
+                        violations.append(f"{rel}:{node.lineno} imports '{alias.name}'")
+            elif (
+                isinstance(node, ast.ImportFrom)
+                and node.module is not None
+                and node.module.split(".")[0] == "sqlite3"
+            ):
+                violations.append(f"{rel}:{node.lineno} imports from '{node.module}'")
+    assert violations == [], f"sqlite3 imported outside adapters/storage_sqlite: {violations}"
