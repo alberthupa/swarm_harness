@@ -8,7 +8,13 @@ from datetime import datetime
 from typing import Any, Protocol, runtime_checkable
 
 from swarm_harness.core.domain.events import Event
-from swarm_harness.core.domain.ids import CandidateId, EvalId, RunId
+from swarm_harness.core.domain.ids import CandidateId, CommandId, EvalId, RunId
+from swarm_harness.core.domain.persistence import (
+    CommandOutcomeRecord,
+    CommitBatch,
+    PendingEffect,
+    PendingEffectStatus,
+)
 
 
 @runtime_checkable
@@ -73,19 +79,58 @@ class EvaluatorPort(Protocol):
 
 @runtime_checkable
 class StoragePort(Protocol):
-    """Port for append-only event storage, rebuildable projections, and artifact blobs."""
+    """Port for append-only event storage, rebuildable projections, pending effects, and blobs."""
 
     def append_events(self, run_id: RunId, events: Sequence[Event]) -> None: ...
 
-    def load_events(self, run_id: RunId, *, after_seq: int = 0) -> Sequence[Event]: ...
+    def load_events(
+        self,
+        run_id: RunId,
+        *,
+        after_seq: int = 0,
+        up_to_seq: int | None = None,
+    ) -> Sequence[Event]: ...
+
+    def last_seq(self, run_id: RunId) -> int: ...
+
+    def list_runs(self) -> Sequence[RunId]: ...
 
     def save_projection(self, run_id: RunId, name: str, data: Mapping[str, Any]) -> None: ...
 
     def load_projection(self, run_id: RunId, name: str) -> Mapping[str, Any] | None: ...
 
+    def delete_projections(self, run_id: RunId) -> None: ...
+
     def save_blob(self, run_id: RunId, key: str, content: bytes) -> str: ...
 
     def load_blob(self, run_id: RunId, key: str) -> bytes: ...
+
+    def commit(self, batch: CommitBatch) -> None: ...
+
+    def load_pending_effects(
+        self,
+        run_id: RunId | None = None,
+        *,
+        statuses: Sequence[PendingEffectStatus] | None = None,
+    ) -> Sequence[PendingEffect]: ...
+
+    def update_pending_effect(
+        self,
+        run_id: RunId,
+        effect_id: str,
+        *,
+        status: PendingEffectStatus,
+        attempts: int | None = None,
+        last_error: str | None = None,
+    ) -> PendingEffect: ...
+
+    def load_command_outcome(
+        self,
+        run_id: RunId,
+        *,
+        command_id: CommandId | None = None,
+        idempotency_key: str | None = None,
+    ) -> CommandOutcomeRecord | None: ...
 
 
 @runtime_checkable

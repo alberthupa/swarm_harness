@@ -75,14 +75,42 @@ class EventSchemaCompatibilityError(SwarmDomainError):
         self.violations = violations
 
 
+class StorageError(SwarmDomainError):
+    """Base error for persistence and storage adapter contract violations."""
+
+
+class SequenceConflictError(StorageError):
+    """Raised when appending or committing events violates contiguous per-run sequencing."""
+
+    def __init__(self, run_id: str, expected_seq: int, actual_seq: int) -> None:
+        super().__init__(
+            f"Sequence conflict for run '{run_id}': expected {expected_seq}, got {actual_seq}"
+        )
+        self.run_id = run_id
+        self.expected_seq = expected_seq
+        self.actual_seq = actual_seq
+
+
+class BlobNotFoundError(StorageError):
+    """Raised when a requested artifact blob does not exist."""
+
+    def __init__(self, run_id: str, key: str) -> None:
+        super().__init__(f"Blob '{key}' not found for run '{run_id}'")
+        self.run_id = run_id
+        self.key = key
+
+
 __all__ = [
     "AuthorizationError",
+    "BlobNotFoundError",
     "BusOnlyMutationError",
     "EnvelopeValidationError",
     "EventSchemaCompatibilityError",
     "InternalPrincipalRequiredError",
     "InvalidParamsError",
+    "SequenceConflictError",
     "StaleRevisionError",
+    "StorageError",
     "SwarmDomainError",
     "UnknownPrimitiveError",
 ]
