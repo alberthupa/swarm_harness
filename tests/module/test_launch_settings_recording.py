@@ -7,6 +7,11 @@ from pathlib import Path
 
 import pytest
 
+from swarm_harness.adapters.harness_codex import (
+    CODEX_DEFAULT_EFFORT,
+    CODEX_DEFAULT_MODEL,
+    CodexHarnessDriver,
+)
 from swarm_harness.adapters.session_fake import (
     FakeSessionAdapter,
     default_fake_capability_descriptor,
@@ -329,5 +334,70 @@ def test_pairing_replace_records_new_resolved_settings_and_history(tmp_path: Pat
         assert ada.pairing_history[0]["harness"] == "fake"
         assert ada.pairing_history[1]["harness"] == "fake_alt"
         assert ada.pairing_history[1]["reason"] == "limit.rate_limit"
+    finally:
+        storage.close()
+
+
+@pytest.mark.module
+def test_real_codex_driver_resolved_settings_persisted_through_bus(tmp_path: Path) -> None:
+    codex_driver = CodexHarnessDriver(
+        codex_binary="codex",
+        harness_version="0.174.0",
+        codex_home=tmp_path / "codex_home",
+    )
+    storage = SqliteStorageAdapter(tmp_path / "codex_store")
+    sessions = FakeSessionAdapter()
+    run_id = RunId("run_codex_record")
+
+    try:
+        bus = CommandBus(
+            storage=storage,
+            effect_dispatcher=SessionSpawnEffectDispatcher(sessions),
+        )
+        register_agent_launch_handlers(bus, drivers={"codex": codex_driver})
+
+        bus.dispatch(_user_cmd(run_id, "c1", "run.create", {"aim": "Verify codex recording"}))
+        bus.dispatch(
+            _user_cmd(
+                run_id,
+                "c2",
+                "agent.spawn",
+                {
+                    "agent_id": "codex_default",
+                    "harness": "codex",
+                    "model": "default",
+                    "options": {"cwd": str(tmp_path), "permission_profile": "read_only"},
+                },
+            )
+        )
+        bus.dispatch(
+            _user_cmd(
+                run_id,
+                "c3",
+                "agent.spawn",
+                {
+                    "agent_id": "codex_xhigh",
+                    "harness": "codex",
+                    "model": "o3",
+                    "effort": "xhigh",
+                    "options": {"cwd": str(tmp_path), "permission_profile": "read_only"},
+                },
+            )
+        )
+
+        replayed = ReplayEngine(storage).replay(run_id).projections
+        rec_a = replayed.roster.agents["codex_default"]
+        rec_b = replayed.roster.agents["codex_xhigh"]
+
+        assert rec_a.resolved_settings is not None
+        assert rec_a.resolved_settings.requested_model == "default"
+        assert rec_a.resolved_settings.resolved_model == CODEX_DEFAULT_MODEL
+        assert rec_a.resolved_settings.resolved_effort == CODEX_DEFAULT_EFFORT
+        assert rec_a.capability_descriptor == codex_driver.capability_descriptor()
+
+        cmp = compare_agent_settings(rec_a, rec_b)
+        assert cmp.equivalent is False
+        assert cmp.differences["resolved_model"] == (CODEX_DEFAULT_MODEL, "o3")
+        assert cmp.differences["resolved_effort"] == (CODEX_DEFAULT_EFFORT, "xhigh")
     finally:
         storage.close()
