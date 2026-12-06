@@ -1,0 +1,586 @@
+"""Pure domain models for the five rebuildable run projections (M2-T3, arch §13.1)."""
+
+from __future__ import annotations
+
+import copy
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from types import MappingProxyType
+from typing import Any
+
+from swarm_harness.core.domain.authority import ApprovalMode
+from swarm_harness.core.domain.ids import PhaseId, RunId
+
+PROJECTION_RUN_STATE = "run_state"
+PROJECTION_ROSTER = "roster"
+PROJECTION_TOPOLOGY = "topology"
+PROJECTION_BUDGET = "budget"
+PROJECTION_CANDIDATES = "candidates"
+
+ALL_PROJECTION_NAMES: tuple[str, ...] = (
+    PROJECTION_RUN_STATE,
+    PROJECTION_ROSTER,
+    PROJECTION_TOPOLOGY,
+    PROJECTION_BUDGET,
+    PROJECTION_CANDIDATES,
+)
+
+DEFAULT_REVISIONS: Mapping[str, int] = MappingProxyType(
+    {
+        "run": 0,
+        "phase": 0,
+        "config": 0,
+        "topology": 0,
+        "interaction": 0,
+        "decision": 0,
+        "objective": 0,
+        "budget": 0,
+    }
+)
+
+
+def _freeze_mapping(data: Mapping[str, Any]) -> Mapping[str, Any]:
+    if isinstance(data, MappingProxyType):
+        return data
+    return MappingProxyType(copy.deepcopy(dict(data)))
+
+
+@dataclass(frozen=True, slots=True)
+class RunStateProjection:
+    """Authoritative run-level state read model folded from events."""
+
+    run_id: RunId
+    at_seq: int = 0
+    status: str = "uninitialized"
+    aim: str | None = None
+    approval_mode: ApprovalMode = ApprovalMode.SUPERVISED
+    current_phase_id: PhaseId | None = None
+    interaction_protocol: str | None = None
+    decision_protocol: str | None = None
+    locks: tuple[str, ...] = ()
+    revisions: Mapping[str, int] = field(
+        default_factory=lambda: MappingProxyType(dict(DEFAULT_REVISIONS))
+    )
+    pending_approvals: Mapping[str, Mapping[str, Any]] = field(
+        default_factory=lambda: MappingProxyType({})
+    )
+    outcome: str | None = None
+    termination_reason: str | None = None
+    selected_candidate_id: str | None = None
+    applied_count: int = 0
+    rejected_count: int = 0
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.revisions, MappingProxyType):
+            merged = dict(DEFAULT_REVISIONS)
+            merged.update({str(k): int(v) for k, v in self.revisions.items()})
+            object.__setattr__(self, "revisions", MappingProxyType(merged))
+        if not isinstance(self.pending_approvals, MappingProxyType):
+            frozen_pending = {
+                str(k): MappingProxyType(copy.deepcopy(dict(v)))
+                for k, v in sorted(self.pending_approvals.items())
+            }
+            object.__setattr__(self, "pending_approvals", MappingProxyType(frozen_pending))
+        object.__setattr__(self, "locks", tuple(sorted(set(self.locks))))
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "run_id": str(self.run_id),
+            "at_seq": self.at_seq,
+            "status": self.status,
+            "aim": self.aim,
+            "approval_mode": self.approval_mode.value,
+            "current_phase_id": str(self.current_phase_id) if self.current_phase_id else None,
+            "interaction_protocol": self.interaction_protocol,
+            "decision_protocol": self.decision_protocol,
+            "locks": list(self.locks),
+            "revisions": dict(self.revisions),
+            "pending_approvals": {
+                k: copy.deepcopy(dict(v)) for k, v in sorted(self.pending_approvals.items())
+            },
+            "outcome": self.outcome,
+            "termination_reason": self.termination_reason,
+            "selected_candidate_id": self.selected_candidate_id,
+            "applied_count": self.applied_count,
+            "rejected_count": self.rejected_count,
+        }
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, Any]) -> RunStateProjection:
+        raw_phase = data.get("current_phase_id")
+        return cls(
+            run_id=RunId(str(data["run_id"])),
+            at_seq=int(data.get("at_seq", 0)),
+            status=str(data.get("status", "uninitialized")),
+            aim=str(data["aim"]) if data.get("aim") is not None else None,
+            approval_mode=ApprovalMode(
+                str(data.get("approval_mode", ApprovalMode.SUPERVISED.value))
+            ),
+            current_phase_id=PhaseId(str(raw_phase)) if raw_phase is not None else None,
+            interaction_protocol=(
+                str(data["interaction_protocol"])
+                if data.get("interaction_protocol") is not None
+                else None
+            ),
+            decision_protocol=(
+                str(data["decision_protocol"])
+                if data.get("decision_protocol") is not None
+                else None
+            ),
+            locks=tuple(str(x) for x in data.get("locks", ())),
+            revisions={str(k): int(v) for k, v in dict(data.get("revisions", {})).items()},
+            pending_approvals={
+                str(k): dict(v) for k, v in dict(data.get("pending_approvals", {})).items()
+            },
+            outcome=str(data["outcome"]) if data.get("outcome") is not None else None,
+            termination_reason=(
+                str(data["termination_reason"])
+                if data.get("termination_reason") is not None
+                else None
+            ),
+            selected_candidate_id=(
+                str(data["selected_candidate_id"])
+                if data.get("selected_candidate_id") is not None
+                else None
+            ),
+            applied_count=int(data.get("applied_count", 0)),
+            rejected_count=int(data.get("rejected_count", 0)),
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class AgentRecord:
+    """Projected record for one agent in a run's roster."""
+
+    agent_id: str
+    harness: str
+    model: str
+    role: str | None = None
+    effort: str | None = None
+    options: Mapping[str, Any] = field(default_factory=lambda: MappingProxyType({}))
+    status: str = "created"
+    health: str = "unknown"
+    session_id: str | None = None
+    spawned_at_seq: int = 0
+    updated_at_seq: int = 0
+    restarts: int = 0
+    pairing_history: tuple[Mapping[str, Any], ...] = ()
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "options", _freeze_mapping(self.options))
+        object.__setattr__(
+            self,
+            "pairing_history",
+            tuple(_freeze_mapping(item) for item in self.pairing_history),
+        )
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "agent_id": self.agent_id,
+            "harness": self.harness,
+            "model": self.model,
+            "role": self.role,
+            "effort": self.effort,
+            "options": copy.deepcopy(dict(self.options)),
+            "status": self.status,
+            "health": self.health,
+            "session_id": self.session_id,
+            "spawned_at_seq": self.spawned_at_seq,
+            "updated_at_seq": self.updated_at_seq,
+            "restarts": self.restarts,
+            "pairing_history": [copy.deepcopy(dict(p)) for p in self.pairing_history],
+        }
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, Any]) -> AgentRecord:
+        return cls(
+            agent_id=str(data["agent_id"]),
+            harness=str(data["harness"]),
+            model=str(data["model"]),
+            role=str(data["role"]) if data.get("role") is not None else None,
+            effort=str(data["effort"]) if data.get("effort") is not None else None,
+            options=dict(data.get("options", {})),
+            status=str(data.get("status", "created")),
+            health=str(data.get("health", "unknown")),
+            session_id=str(data["session_id"]) if data.get("session_id") is not None else None,
+            spawned_at_seq=int(data.get("spawned_at_seq", 0)),
+            updated_at_seq=int(data.get("updated_at_seq", 0)),
+            restarts=int(data.get("restarts", 0)),
+            pairing_history=tuple(dict(p) for p in data.get("pairing_history", ())),
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class RosterProjection:
+    """Projected agent roster and lifecycle/health status."""
+
+    run_id: RunId
+    at_seq: int = 0
+    agents: Mapping[str, AgentRecord] = field(default_factory=lambda: MappingProxyType({}))
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.agents, MappingProxyType):
+            object.__setattr__(
+                self,
+                "agents",
+                MappingProxyType(dict(sorted(self.agents.items()))),
+            )
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "run_id": str(self.run_id),
+            "at_seq": self.at_seq,
+            "agents": {aid: rec.to_dict() for aid, rec in sorted(self.agents.items())},
+        }
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, Any]) -> RosterProjection:
+        raw_agents = dict(data.get("agents", {}))
+        return cls(
+            run_id=RunId(str(data["run_id"])),
+            at_seq=int(data.get("at_seq", 0)),
+            agents={aid: AgentRecord.from_dict(rec) for aid, rec in raw_agents.items()},
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class TopologyProjection:
+    """Projected communication topology graph, edges, roles, and transition history."""
+
+    run_id: RunId
+    at_seq: int = 0
+    revision: int = 0
+    graph: str | None = None
+    edges: tuple[tuple[str, str], ...] = ()
+    roles: Mapping[str, str] = field(default_factory=lambda: MappingProxyType({}))
+    history: tuple[Mapping[str, Any], ...] = ()
+
+    def __post_init__(self) -> None:
+        normalized_edges = tuple(sorted((str(a), str(b)) for a, b in self.edges))
+        object.__setattr__(self, "edges", normalized_edges)
+        if not isinstance(self.roles, MappingProxyType):
+            object.__setattr__(
+                self,
+                "roles",
+                MappingProxyType({str(k): str(v) for k, v in sorted(self.roles.items())}),
+            )
+        object.__setattr__(
+            self,
+            "history",
+            tuple(_freeze_mapping(item) for item in self.history),
+        )
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "run_id": str(self.run_id),
+            "at_seq": self.at_seq,
+            "revision": self.revision,
+            "graph": self.graph,
+            "edges": [[a, b] for a, b in self.edges],
+            "roles": dict(self.roles),
+            "history": [copy.deepcopy(dict(h)) for h in self.history],
+        }
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, Any]) -> TopologyProjection:
+        raw_edges = data.get("edges", ())
+        edges = tuple((str(pair[0]), str(pair[1])) for pair in raw_edges)
+        return cls(
+            run_id=RunId(str(data["run_id"])),
+            at_seq=int(data.get("at_seq", 0)),
+            revision=int(data.get("revision", 0)),
+            graph=str(data["graph"]) if data.get("graph") is not None else None,
+            edges=edges,
+            roles={str(k): str(v) for k, v in dict(data.get("roles", {})).items()},
+            history=tuple(dict(h) for h in data.get("history", ())),
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class AgentUsageRecord:
+    """Per-agent resource usage totals folded from usage events."""
+
+    agent_id: str
+    input_tokens: int = 0
+    output_tokens: int = 0
+    total_tokens: int = 0
+    cost_usd: float = 0.0
+    turns: int = 0
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "agent_id": self.agent_id,
+            "input_tokens": self.input_tokens,
+            "output_tokens": self.output_tokens,
+            "total_tokens": self.total_tokens,
+            "cost_usd": round(self.cost_usd, 10),
+            "turns": self.turns,
+        }
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, Any]) -> AgentUsageRecord:
+        return cls(
+            agent_id=str(data["agent_id"]),
+            input_tokens=int(data.get("input_tokens", 0)),
+            output_tokens=int(data.get("output_tokens", 0)),
+            total_tokens=int(data.get("total_tokens", 0)),
+            cost_usd=round(float(data.get("cost_usd", 0.0)), 10),
+            turns=int(data.get("turns", 0)),
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class BudgetProjection:
+    """Projected hard resource budgets and cumulative usage totals."""
+
+    run_id: RunId
+    at_seq: int = 0
+    revision: int = 0
+    max_tokens: int | None = None
+    max_cost_usd: float | None = None
+    max_wall_seconds: int | None = None
+    max_turns: int | None = None
+    used_input_tokens: int = 0
+    used_output_tokens: int = 0
+    used_total_tokens: int = 0
+    used_cost_usd: float = 0.0
+    used_turns: int = 0
+    by_agent: Mapping[str, AgentUsageRecord] = field(default_factory=lambda: MappingProxyType({}))
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "used_cost_usd", round(float(self.used_cost_usd), 10))
+        if self.max_cost_usd is not None:
+            object.__setattr__(self, "max_cost_usd", round(float(self.max_cost_usd), 10))
+        if not isinstance(self.by_agent, MappingProxyType):
+            object.__setattr__(
+                self,
+                "by_agent",
+                MappingProxyType(dict(sorted(self.by_agent.items()))),
+            )
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "run_id": str(self.run_id),
+            "at_seq": self.at_seq,
+            "revision": self.revision,
+            "max_tokens": self.max_tokens,
+            "max_cost_usd": self.max_cost_usd,
+            "max_wall_seconds": self.max_wall_seconds,
+            "max_turns": self.max_turns,
+            "used_input_tokens": self.used_input_tokens,
+            "used_output_tokens": self.used_output_tokens,
+            "used_total_tokens": self.used_total_tokens,
+            "used_cost_usd": round(self.used_cost_usd, 10),
+            "used_turns": self.used_turns,
+            "by_agent": {aid: rec.to_dict() for aid, rec in sorted(self.by_agent.items())},
+        }
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, Any]) -> BudgetProjection:
+        raw_agents = dict(data.get("by_agent", {}))
+        return cls(
+            run_id=RunId(str(data["run_id"])),
+            at_seq=int(data.get("at_seq", 0)),
+            revision=int(data.get("revision", 0)),
+            max_tokens=int(data["max_tokens"]) if data.get("max_tokens") is not None else None,
+            max_cost_usd=(
+                float(data["max_cost_usd"]) if data.get("max_cost_usd") is not None else None
+            ),
+            max_wall_seconds=(
+                int(data["max_wall_seconds"]) if data.get("max_wall_seconds") is not None else None
+            ),
+            max_turns=int(data["max_turns"]) if data.get("max_turns") is not None else None,
+            used_input_tokens=int(data.get("used_input_tokens", 0)),
+            used_output_tokens=int(data.get("used_output_tokens", 0)),
+            used_total_tokens=int(data.get("used_total_tokens", 0)),
+            used_cost_usd=float(data.get("used_cost_usd", 0.0)),
+            used_turns=int(data.get("used_turns", 0)),
+            by_agent={aid: AgentUsageRecord.from_dict(rec) for aid, rec in raw_agents.items()},
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class CandidateRecord:
+    """Projected record for one candidate solution, its revisions, approvals, and objections."""
+
+    candidate_id: str
+    author_id: str
+    author_kind: str
+    current_revision: int
+    summary: str
+    artifact_ref: str | None = None
+    tree_commit: str | None = None
+    revisions: tuple[Mapping[str, Any], ...] = ()
+    approvals: Mapping[str, Mapping[str, Any]] = field(default_factory=lambda: MappingProxyType({}))
+    objections: tuple[Mapping[str, Any], ...] = ()
+    status: str = "published"
+
+    def __post_init__(self) -> None:
+        object.__setattr__(
+            self,
+            "revisions",
+            tuple(_freeze_mapping(item) for item in self.revisions),
+        )
+        if not isinstance(self.approvals, MappingProxyType):
+            frozen_approvals = {
+                str(k): _freeze_mapping(v) for k, v in sorted(self.approvals.items())
+            }
+            object.__setattr__(self, "approvals", MappingProxyType(frozen_approvals))
+        object.__setattr__(
+            self,
+            "objections",
+            tuple(_freeze_mapping(item) for item in self.objections),
+        )
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "candidate_id": self.candidate_id,
+            "author_id": self.author_id,
+            "author_kind": self.author_kind,
+            "current_revision": self.current_revision,
+            "summary": self.summary,
+            "artifact_ref": self.artifact_ref,
+            "tree_commit": self.tree_commit,
+            "revisions": [copy.deepcopy(dict(r)) for r in self.revisions],
+            "approvals": {k: copy.deepcopy(dict(v)) for k, v in sorted(self.approvals.items())},
+            "objections": [copy.deepcopy(dict(o)) for o in self.objections],
+            "status": self.status,
+        }
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, Any]) -> CandidateRecord:
+        return cls(
+            candidate_id=str(data["candidate_id"]),
+            author_id=str(data["author_id"]),
+            author_kind=str(data["author_kind"]),
+            current_revision=int(data["current_revision"]),
+            summary=str(data["summary"]),
+            artifact_ref=(
+                str(data["artifact_ref"]) if data.get("artifact_ref") is not None else None
+            ),
+            tree_commit=str(data["tree_commit"]) if data.get("tree_commit") is not None else None,
+            revisions=tuple(dict(r) for r in data.get("revisions", ())),
+            approvals={str(k): dict(v) for k, v in dict(data.get("approvals", {})).items()},
+            objections=tuple(dict(o) for o in data.get("objections", ())),
+            status=str(data.get("status", "published")),
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class CandidatesProjection:
+    """Projected catalog of published candidates, peer approvals, and winner selection."""
+
+    run_id: RunId
+    at_seq: int = 0
+    candidates: Mapping[str, CandidateRecord] = field(default_factory=lambda: MappingProxyType({}))
+    selected_candidate_id: str | None = None
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.candidates, MappingProxyType):
+            object.__setattr__(
+                self,
+                "candidates",
+                MappingProxyType(dict(sorted(self.candidates.items()))),
+            )
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "run_id": str(self.run_id),
+            "at_seq": self.at_seq,
+            "candidates": {cid: rec.to_dict() for cid, rec in sorted(self.candidates.items())},
+            "selected_candidate_id": self.selected_candidate_id,
+        }
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, Any]) -> CandidatesProjection:
+        raw_cands = dict(data.get("candidates", {}))
+        return cls(
+            run_id=RunId(str(data["run_id"])),
+            at_seq=int(data.get("at_seq", 0)),
+            candidates={cid: CandidateRecord.from_dict(rec) for cid, rec in raw_cands.items()},
+            selected_candidate_id=(
+                str(data["selected_candidate_id"])
+                if data.get("selected_candidate_id") is not None
+                else None
+            ),
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class RunProjectionSet:
+    """Coherent bundle of all five rebuildable projections at a single sequence number."""
+
+    run_id: RunId
+    at_seq: int
+    run_state: RunStateProjection
+    roster: RosterProjection
+    topology: TopologyProjection
+    budget: BudgetProjection
+    candidates: CandidatesProjection
+
+    def as_projection_map(self) -> dict[str, dict[str, Any]]:
+        """Serialize as named projection dicts suitable for StoragePort persistence."""
+        return {
+            PROJECTION_RUN_STATE: self.run_state.to_dict(),
+            PROJECTION_ROSTER: self.roster.to_dict(),
+            PROJECTION_TOPOLOGY: self.topology.to_dict(),
+            PROJECTION_BUDGET: self.budget.to_dict(),
+            PROJECTION_CANDIDATES: self.candidates.to_dict(),
+        }
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "run_id": str(self.run_id),
+            "at_seq": self.at_seq,
+            "projections": self.as_projection_map(),
+        }
+
+    @classmethod
+    def from_projection_map(
+        cls,
+        run_id: RunId,
+        data: Mapping[str, Mapping[str, Any]],
+    ) -> RunProjectionSet:
+        run_state = RunStateProjection.from_dict(data[PROJECTION_RUN_STATE])
+        roster = RosterProjection.from_dict(data[PROJECTION_ROSTER])
+        topology = TopologyProjection.from_dict(data[PROJECTION_TOPOLOGY])
+        budget = BudgetProjection.from_dict(data[PROJECTION_BUDGET])
+        candidates = CandidatesProjection.from_dict(data[PROJECTION_CANDIDATES])
+        seqs = {run_state.at_seq, roster.at_seq, topology.at_seq, budget.at_seq, candidates.at_seq}
+        if len(seqs) != 1:
+            msg = f"Inconsistent projection at_seq values for run '{run_id}': {sorted(seqs)}"
+            raise ValueError(msg)
+        return cls(
+            run_id=run_id,
+            at_seq=run_state.at_seq,
+            run_state=run_state,
+            roster=roster,
+            topology=topology,
+            budget=budget,
+            candidates=candidates,
+        )
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, Any]) -> RunProjectionSet:
+        run_id = RunId(str(data["run_id"]))
+        return cls.from_projection_map(run_id, data["projections"])
+
+
+__all__ = [
+    "ALL_PROJECTION_NAMES",
+    "DEFAULT_REVISIONS",
+    "PROJECTION_BUDGET",
+    "PROJECTION_CANDIDATES",
+    "PROJECTION_ROSTER",
+    "PROJECTION_RUN_STATE",
+    "PROJECTION_TOPOLOGY",
+    "AgentRecord",
+    "AgentUsageRecord",
+    "BudgetProjection",
+    "CandidateRecord",
+    "CandidatesProjection",
+    "RosterProjection",
+    "RunProjectionSet",
+    "RunStateProjection",
+    "TopologyProjection",
+]

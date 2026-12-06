@@ -1,0 +1,612 @@
+"""Pure deterministic event-to-projection reducers for all five projections (M2-T3)."""
+
+from __future__ import annotations
+
+import copy
+from collections.abc import Mapping, Sequence
+from dataclasses import replace
+from typing import Any
+
+from swarm_harness.core.domain import (
+    ALL_PROJECTION_NAMES,
+    AgentRecord,
+    AgentUsageRecord,
+    ApprovalMode,
+    BudgetProjection,
+    CandidateRecord,
+    CandidatesProjection,
+    Event,
+    PhaseId,
+    RosterProjection,
+    RunId,
+    RunProjectionSet,
+    RunStateProjection,
+    SequenceConflictError,
+    StoragePort,
+    TopologyProjection,
+)
+
+
+def initial_projections(run_id: RunId) -> RunProjectionSet:
+    """Return an empty, clean RunProjectionSet at sequence 0 for `run_id`."""
+    return RunProjectionSet(
+        run_id=run_id,
+        at_seq=0,
+        run_state=RunStateProjection(run_id=run_id, at_seq=0),
+        roster=RosterProjection(run_id=run_id, at_seq=0),
+        topology=TopologyProjection(run_id=run_id, at_seq=0),
+        budget=BudgetProjection(run_id=run_id, at_seq=0),
+        candidates=CandidatesProjection(run_id=run_id, at_seq=0),
+    )
+
+
+def _fold_run_state(state: RunStateProjection, event: Event) -> RunStateProjection:
+    revisions = dict(state.revisions)
+    locks = set(state.locks)
+    pending = {k: copy.deepcopy(dict(v)) for k, v in state.pending_approvals.items()}
+    status = state.status
+    aim = state.aim
+    approval_mode = state.approval_mode
+    current_phase_id = event.phase_id if event.phase_id is not None else state.current_phase_id
+    interaction_protocol = state.interaction_protocol
+    decision_protocol = state.decision_protocol
+    outcome = state.outcome
+    termination_reason = state.termination_reason
+    selected_candidate_id = state.selected_candidate_id
+    applied_count = state.applied_count
+    rejected_count = state.rejected_count
+
+    etype = event.type
+    payload = event.payload
+
+    if etype == "run.created":
+        status = "created"
+        aim = str(payload["aim"])
+        approval_mode = ApprovalMode(
+            str(payload.get("approval_mode", ApprovalMode.SUPERVISED.value))
+        )
+        revisions["run"] = revisions.get("run", 0) + 1
+        if "budget" in payload and isinstance(payload["budget"], Mapping):
+            revisions["budget"] = revisions.get("budget", 0) + 1
+        applied_count += 1
+    elif etype == "run.paused":
+        status = "paused"
+        revisions["run"] = revisions.get("run", 0) + 1
+        applied_count += 1
+    elif etype == "run.resumed":
+        status = "running"
+        revisions["run"] = revisions.get("run", 0) + 1
+        applied_count += 1
+    elif etype == "run.terminated":
+        status = "terminated"
+        outcome = str(payload["outcome"])
+        if payload.get("reason") is not None:
+            termination_reason = str(payload["reason"])
+        if payload.get("selected_candidate_id") is not None:
+            selected_candidate_id = str(payload["selected_candidate_id"])
+        revisions["run"] = revisions.get("run", 0) + 1
+        applied_count += 1
+    elif etype == "phase.started":
+        status = "running"
+        if payload.get("phase_id") is not None:
+            current_phase_id = PhaseId(str(payload["phase_id"]))
+        revisions["phase"] = revisions.get("phase", 0) + 1
+        applied_count += 1
+    elif etype == "phase.completed":
+        revisions["phase"] = revisions.get("phase", 0) + 1
+        applied_count += 1
+    elif etype == "topology.reconfigured":
+        revisions["topology"] = revisions.get("topology", 0) + 1
+        revisions["config"] = revisions.get("config", 0) + 1
+        applied_count += 1
+    elif etype == "interaction.switched":
+        interaction_protocol = str(payload["protocol"])
+        revisions["interaction"] = revisions.get("interaction", 0) + 1
+        revisions["phase"] = revisions.get("phase", 0) + 1
+        applied_count += 1
+    elif etype == "decision.switched":
+        decision_protocol = str(payload["protocol"])
+        revisions["decision"] = revisions.get("decision", 0) + 1
+        revisions["phase"] = revisions.get("phase", 0) + 1
+        applied_count += 1
+    elif etype == "budget.updated":
+        revisions["budget"] = revisions.get("budget", 0) + 1
+        applied_count += 1
+    elif etype == "lock.updated":
+        dim = str(payload["dimension"])
+        if bool(payload["locked"]):
+            locks.add(dim)
+        else:
+            locks.discard(dim)
+        revisions["config"] = revisions.get("config", 0) + 1
+        applied_count += 1
+    elif etype == "primitive.pending_approval":
+        cmd_id = str(payload["command_id"])
+        pending[cmd_id] = copy.deepcopy(dict(payload))
+    elif etype == "primitive.rejected":
+        rejected_count += 1
+    elif etype in {"approval.granted", "approval.denied"}:
+        cmd_id = str(payload["command_id"])
+        pending.pop(cmd_id, None)
+        applied_count += 1
+    else:
+        applied_count += 1
+
+    return RunStateProjection(
+        run_id=state.run_id,
+        at_seq=event.seq,
+        status=status,
+        aim=aim,
+        approval_mode=approval_mode,
+        current_phase_id=current_phase_id,
+        interaction_protocol=interaction_protocol,
+        decision_protocol=decision_protocol,
+        locks=tuple(sorted(locks)),
+        revisions=revisions,
+        pending_approvals=pending,
+        outcome=outcome,
+        termination_reason=termination_reason,
+        selected_candidate_id=selected_candidate_id,
+        applied_count=applied_count,
+        rejected_count=rejected_count,
+    )
+
+
+def _fold_roster(roster: RosterProjection, event: Event) -> RosterProjection:
+    agents = dict(roster.agents)
+    etype = event.type
+    payload = event.payload
+
+    # Unwrap internal.signal.recorded if applicable for session/health signals.
+    signal_primitive: str | None = None
+    signal_params: Mapping[str, Any] = payload
+    if etype == "internal.signal.recorded":
+        signal_primitive = str(payload.get("primitive", ""))
+        raw_params = payload.get("params", {})
+        signal_params = raw_params if isinstance(raw_params, Mapping) else {}
+
+    if etype == "agent.spawned":
+        aid = str(payload["agent_id"])
+        harness = str(payload["harness"])
+        model = str(payload["model"])
+        role = str(payload["role"]) if payload.get("role") is not None else None
+        effort = str(payload["effort"]) if payload.get("effort") is not None else None
+        options = (
+            dict(payload.get("options", {})) if isinstance(payload.get("options"), Mapping) else {}
+        )
+        session_id = str(payload["session_id"]) if payload.get("session_id") is not None else None
+        status = str(payload.get("status", "starting"))
+        agents[aid] = AgentRecord(
+            agent_id=aid,
+            harness=harness,
+            model=model,
+            role=role,
+            effort=effort,
+            options=options,
+            status=status,
+            health=str(payload.get("health", "healthy")),
+            session_id=session_id,
+            spawned_at_seq=event.seq,
+            updated_at_seq=event.seq,
+            restarts=0,
+            pairing_history=(
+                {
+                    "at_seq": event.seq,
+                    "harness": harness,
+                    "model": model,
+                    "effort": effort,
+                    "reason": "initial_spawn",
+                },
+            ),
+        )
+    elif etype == "agent.killed":
+        aid = str(payload["agent_id"])
+        existing = agents.get(aid)
+        if existing is not None:
+            agents[aid] = replace(existing, status="killed", updated_at_seq=event.seq)
+    elif etype == "agent.restarted":
+        aid = str(payload["agent_id"])
+        existing = agents.get(aid)
+        if existing is not None:
+            new_sess = (
+                str(payload["session_id"])
+                if payload.get("session_id") is not None
+                else existing.session_id
+            )
+            agents[aid] = replace(
+                existing,
+                status=str(payload.get("status", "starting")),
+                session_id=new_sess,
+                restarts=existing.restarts + 1,
+                updated_at_seq=event.seq,
+            )
+    elif etype == "agent.state.changed" or signal_primitive == "observe_session":
+        aid = str(signal_params["agent_id"])
+        existing = agents.get(aid)
+        if existing is not None:
+            new_state = str(signal_params["state"])
+            new_sess = (
+                str(signal_params["session_id"])
+                if signal_params.get("session_id") is not None
+                else existing.session_id
+            )
+            agents[aid] = replace(
+                existing,
+                status=new_state,
+                session_id=new_sess,
+                updated_at_seq=event.seq,
+            )
+    elif etype == "agent.health.changed" or signal_primitive == "agent.health.changed":
+        aid = str(signal_params["agent_id"])
+        existing = agents.get(aid)
+        if existing is not None:
+            agents[aid] = replace(
+                existing,
+                health=str(signal_params["new_state"]),
+                updated_at_seq=event.seq,
+            )
+    elif etype == "agent.heartbeat" or signal_primitive == "agent.heartbeat":
+        aid = str(signal_params["agent_id"])
+        existing = agents.get(aid)
+        if existing is not None:
+            new_sess = (
+                str(signal_params["session_id"])
+                if signal_params.get("session_id") is not None
+                else existing.session_id
+            )
+            agents[aid] = replace(
+                existing,
+                session_id=new_sess,
+                updated_at_seq=event.seq,
+            )
+    elif etype == "pairing.replaced":
+        aid = str(payload["agent_id"])
+        existing = agents.get(aid)
+        if existing is not None:
+            new_harness = str(payload["harness"])
+            new_model = str(payload["model"])
+            new_options = (
+                dict(payload["options"])
+                if isinstance(payload.get("options"), Mapping)
+                else dict(existing.options)
+            )
+            entry = {
+                "at_seq": event.seq,
+                "harness": new_harness,
+                "model": new_model,
+                "reason": str(payload.get("reason", "pairing_replaced")),
+            }
+            agents[aid] = replace(
+                existing,
+                harness=new_harness,
+                model=new_model,
+                options=new_options,
+                updated_at_seq=event.seq,
+                pairing_history=(*existing.pairing_history, entry),
+            )
+
+    return RosterProjection(run_id=roster.run_id, at_seq=event.seq, agents=agents)
+
+
+def _normalize_edges(raw_edges: Any) -> tuple[tuple[str, str], ...]:
+    if not isinstance(raw_edges, (list, tuple)):
+        return ()
+    parsed: list[tuple[str, str]] = []
+    for item in raw_edges:
+        if isinstance(item, (list, tuple)) and len(item) == 2:
+            parsed.append((str(item[0]), str(item[1])))
+        elif isinstance(item, Mapping) and "from" in item and "to" in item:
+            parsed.append((str(item["from"]), str(item["to"])))
+    return tuple(sorted(parsed))
+
+
+def _fold_topology(topo: TopologyProjection, event: Event) -> TopologyProjection:
+    etype = event.type
+    payload = event.payload
+
+    if etype == "topology.reconfigured":
+        graph = str(payload["graph"])
+        edges = _normalize_edges(payload["edges"]) if "edges" in payload else topo.edges
+        roles = dict(topo.roles)
+        if isinstance(payload.get("roles"), Mapping):
+            roles = {str(k): str(v) for k, v in payload["roles"].items()}
+        history_entry: dict[str, Any] = {
+            "at_seq": event.seq,
+            "graph": graph,
+            "actor": event.actor.to_dict(),
+        }
+        if event.cause is not None:
+            history_entry["cause"] = str(event.cause)
+        return TopologyProjection(
+            run_id=topo.run_id,
+            at_seq=event.seq,
+            revision=topo.revision + 1,
+            graph=graph,
+            edges=edges,
+            roles=roles,
+            history=(*topo.history, history_entry),
+        )
+
+    if etype == "agent.spawned" and payload.get("role") is not None:
+        roles = dict(topo.roles)
+        roles[str(payload["agent_id"])] = str(payload["role"])
+        return TopologyProjection(
+            run_id=topo.run_id,
+            at_seq=event.seq,
+            revision=topo.revision,
+            graph=topo.graph,
+            edges=topo.edges,
+            roles=roles,
+            history=topo.history,
+        )
+
+    if etype == "agent.killed":
+        aid = str(payload["agent_id"])
+        roles = {k: v for k, v in topo.roles.items() if k != aid}
+        edges = tuple((a, b) for a, b in topo.edges if a != aid and b != aid)
+        return TopologyProjection(
+            run_id=topo.run_id,
+            at_seq=event.seq,
+            revision=topo.revision,
+            graph=topo.graph,
+            edges=edges,
+            roles=roles,
+            history=topo.history,
+        )
+
+    return TopologyProjection(
+        run_id=topo.run_id,
+        at_seq=event.seq,
+        revision=topo.revision,
+        graph=topo.graph,
+        edges=topo.edges,
+        roles=topo.roles,
+        history=topo.history,
+    )
+
+
+def _fold_budget(budget: BudgetProjection, event: Event) -> BudgetProjection:
+    etype = event.type
+    payload = event.payload
+
+    max_tokens = budget.max_tokens
+    max_cost_usd = budget.max_cost_usd
+    max_wall_seconds = budget.max_wall_seconds
+    max_turns = budget.max_turns
+    revision = budget.revision
+    used_input = budget.used_input_tokens
+    used_output = budget.used_output_tokens
+    used_total = budget.used_total_tokens
+    used_cost = budget.used_cost_usd
+    used_turns = budget.used_turns
+    by_agent = dict(budget.by_agent)
+
+    if etype == "run.created" and isinstance(payload.get("budget"), Mapping):
+        cfg = payload["budget"]
+        if cfg.get("max_tokens") is not None:
+            max_tokens = int(cfg["max_tokens"])
+        if cfg.get("max_cost_usd") is not None:
+            max_cost_usd = round(float(cfg["max_cost_usd"]), 10)
+        if cfg.get("max_wall_seconds") is not None:
+            max_wall_seconds = int(cfg["max_wall_seconds"])
+        if cfg.get("max_turns") is not None:
+            max_turns = int(cfg["max_turns"])
+        revision += 1
+    elif etype == "budget.updated":
+        if payload.get("max_tokens") is not None:
+            max_tokens = int(payload["max_tokens"])
+        if payload.get("max_cost_usd") is not None:
+            max_cost_usd = round(float(payload["max_cost_usd"]), 10)
+        if payload.get("max_wall_seconds") is not None:
+            max_wall_seconds = int(payload["max_wall_seconds"])
+        if payload.get("max_turns") is not None:
+            max_turns = int(payload["max_turns"])
+        revision += 1
+    else:
+        usage_params: Mapping[str, Any] | None = None
+        if etype == "agent.usage.recorded":
+            usage_params = payload
+        elif etype == "internal.signal.recorded" and payload.get("primitive") == "agent.usage":
+            raw = payload.get("params")
+            if isinstance(raw, Mapping):
+                usage_params = raw
+
+        if usage_params is not None:
+            aid = str(usage_params["agent_id"])
+            in_tok = int(usage_params.get("input_tokens", 0))
+            out_tok = int(usage_params.get("output_tokens", 0))
+            cost = round(float(usage_params.get("cost_usd", 0.0)), 10)
+            turns = int(usage_params.get("turns", 1))
+            tot_tok = in_tok + out_tok
+
+            used_input += in_tok
+            used_output += out_tok
+            used_total += tot_tok
+            used_cost = round(used_cost + cost, 10)
+            used_turns += turns
+
+            prev = by_agent.get(aid, AgentUsageRecord(agent_id=aid))
+            by_agent[aid] = AgentUsageRecord(
+                agent_id=aid,
+                input_tokens=prev.input_tokens + in_tok,
+                output_tokens=prev.output_tokens + out_tok,
+                total_tokens=prev.total_tokens + tot_tok,
+                cost_usd=round(prev.cost_usd + cost, 10),
+                turns=prev.turns + turns,
+            )
+
+    return BudgetProjection(
+        run_id=budget.run_id,
+        at_seq=event.seq,
+        revision=revision,
+        max_tokens=max_tokens,
+        max_cost_usd=max_cost_usd,
+        max_wall_seconds=max_wall_seconds,
+        max_turns=max_turns,
+        used_input_tokens=used_input,
+        used_output_tokens=used_output,
+        used_total_tokens=used_total,
+        used_cost_usd=used_cost,
+        used_turns=used_turns,
+        by_agent=by_agent,
+    )
+
+
+def _fold_candidates(cands: CandidatesProjection, event: Event) -> CandidatesProjection:
+    items = dict(cands.candidates)
+    selected_id = cands.selected_candidate_id
+    etype = event.type
+    payload = event.payload
+
+    if etype == "candidate.published":
+        cid = str(payload["candidate_id"])
+        summary = str(payload["summary"])
+        artifact_ref = (
+            str(payload["artifact_ref"]) if payload.get("artifact_ref") is not None else None
+        )
+        tree_commit = (
+            str(payload["tree_commit"]) if payload.get("tree_commit") is not None else None
+        )
+        existing = items.get(cid)
+        next_rev = (
+            int(payload["revision"])
+            if payload.get("revision") is not None
+            else (existing.current_revision + 1 if existing is not None else 1)
+        )
+        rev_entry: dict[str, Any] = {
+            "revision": next_rev,
+            "summary": summary,
+            "artifact_ref": artifact_ref,
+            "tree_commit": tree_commit,
+            "at_seq": event.seq,
+            "actor": event.actor.to_dict(),
+        }
+        if existing is None:
+            items[cid] = CandidateRecord(
+                candidate_id=cid,
+                author_id=event.actor.id,
+                author_kind=event.actor.kind.value,
+                current_revision=next_rev,
+                summary=summary,
+                artifact_ref=artifact_ref,
+                tree_commit=tree_commit,
+                revisions=(rev_entry,),
+                approvals={},
+                objections=(),
+                status="published",
+            )
+        else:
+            items[cid] = CandidateRecord(
+                candidate_id=existing.candidate_id,
+                author_id=existing.author_id,
+                author_kind=existing.author_kind,
+                current_revision=next_rev,
+                summary=summary,
+                artifact_ref=artifact_ref if artifact_ref is not None else existing.artifact_ref,
+                tree_commit=tree_commit if tree_commit is not None else existing.tree_commit,
+                revisions=(*existing.revisions, rev_entry),
+                approvals=dict(existing.approvals),
+                objections=existing.objections,
+                status=existing.status,
+            )
+    elif etype == "candidate.approved":
+        cid = str(payload["candidate_id"])
+        existing = items.get(cid)
+        if existing is not None:
+            approvals = {k: dict(v) for k, v in existing.approvals.items()}
+            approvals[event.actor.id] = {
+                "revision": int(payload["revision"]),
+                "note": str(payload["note"]) if payload.get("note") is not None else None,
+                "at_seq": event.seq,
+                "actor_kind": event.actor.kind.value,
+            }
+            items[cid] = replace(existing, approvals=approvals)
+    elif etype == "candidate.objected":
+        cid = str(payload["candidate_id"])
+        existing = items.get(cid)
+        if existing is not None:
+            objection = {
+                "actor_id": event.actor.id,
+                "actor_kind": event.actor.kind.value,
+                "revision": int(payload["revision"]),
+                "reason": str(payload["reason"]),
+                "at_seq": event.seq,
+            }
+            items[cid] = replace(existing, objections=(*existing.objections, objection))
+    elif etype == "run.terminated" and payload.get("selected_candidate_id") is not None:
+        selected_id = str(payload["selected_candidate_id"])
+        existing = items.get(selected_id)
+        if existing is not None:
+            items[selected_id] = replace(existing, status="selected")
+
+    return CandidatesProjection(
+        run_id=cands.run_id,
+        at_seq=event.seq,
+        candidates=items,
+        selected_candidate_id=selected_id,
+    )
+
+
+def apply_event_to_projections(state: RunProjectionSet, event: Event) -> RunProjectionSet:
+    """Pure deterministic fold of one committed Event into a RunProjectionSet."""
+    if event.run_id != state.run_id:
+        msg = f"Cannot fold event for run '{event.run_id}' into projections for '{state.run_id}'"
+        raise ValueError(msg)
+    expected_seq = state.at_seq + 1
+    if event.seq != expected_seq:
+        raise SequenceConflictError(str(state.run_id), expected_seq, event.seq)
+
+    return RunProjectionSet(
+        run_id=state.run_id,
+        at_seq=event.seq,
+        run_state=_fold_run_state(state.run_state, event),
+        roster=_fold_roster(state.roster, event),
+        topology=_fold_topology(state.topology, event),
+        budget=_fold_budget(state.budget, event),
+        candidates=_fold_candidates(state.candidates, event),
+    )
+
+
+def fold_events(
+    run_id: RunId,
+    events: Sequence[Event],
+    *,
+    initial: RunProjectionSet | None = None,
+) -> RunProjectionSet:
+    """Fold an ordered sequence of events starting from `initial` (or empty seq 0 state)."""
+    current = initial if initial is not None else initial_projections(run_id)
+    if current.run_id != run_id:
+        msg = f"Initial projections run_id '{current.run_id}' does not match '{run_id}'"
+        raise ValueError(msg)
+    for ev in events:
+        current = apply_event_to_projections(current, ev)
+    return current
+
+
+def load_projection_set(storage: StoragePort, run_id: RunId) -> RunProjectionSet | None:
+    """Load all five persisted projections for `run_id`; return None if incomplete or skewed."""
+    loaded: dict[str, Mapping[str, Any]] = {}
+    for name in ALL_PROJECTION_NAMES:
+        data = storage.load_projection(run_id, name)
+        if data is None:
+            return None
+        loaded[name] = data
+    try:
+        return RunProjectionSet.from_projection_map(run_id, loaded)
+    except (KeyError, ValueError):
+        return None
+
+
+def save_projection_set(storage: StoragePort, projections: RunProjectionSet) -> None:
+    """Persist all five derived projections for `projections.run_id` into storage."""
+    for name, data in projections.as_projection_map().items():
+        storage.save_projection(projections.run_id, name, data)
+
+
+__all__ = [
+    "apply_event_to_projections",
+    "fold_events",
+    "initial_projections",
+    "load_projection_set",
+    "save_projection_set",
+]

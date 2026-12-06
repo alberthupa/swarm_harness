@@ -40,6 +40,7 @@ FORBIDDEN_WRITE_SYMBOLS: frozenset[str] = frozenset(
         "_BusWriteToken",
         "_append_with_token",
         "_apply_event_with_token",
+        "_set_projections_with_token",
     }
 )
 
