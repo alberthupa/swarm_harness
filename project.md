@@ -94,7 +94,7 @@ blocked. Update the *Status* and *Reviewed by* columns when a milestone closes.
 | --- | --- | --- | --- | --- |
 | M0 — Repo bootstrap & `task check` gate | [x] | [x] | PASS | Reviewed & PASS ([M0-check.md](progress/checks/M0-check.md)); tag `m0-done` |
 | M1 — Domain, registry, command bus, event log | [x] | [x] | PASS | Re-checked ([M1-check.md](progress/checks/M1-check.md)); both prior findings fixed, repro 8/8 green; tag `m1-done` @ `d062a39` |
-| M2 — Persistence, projections, replay | [~] | [x] | — | Code landed; tag `m2-done`; awaiting independent checker review (§7) |
+| M2 — Persistence, projections, replay | [x] | [x] | PASS | Reviewed & PASS ([M2-check.md](progress/checks/M2-check.md)); tag `m2-done` @ `e30d7e5` |
 | M3 — Session port + `hc` adapter + fake harness | [ ] | [ ] | — | |
 | M4 — Execution plane: agents, topology, router, shared state | [ ] | [ ] | — | |
 | M5 — Control + evaluation planes; first end-to-end loop | [ ] | [ ] | — | |
