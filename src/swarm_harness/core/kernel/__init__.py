@@ -22,6 +22,12 @@ from swarm_harness.core.kernel.registry import (
     default_primitives_yaml_path,
     load_primitive_registry,
 )
+from swarm_harness.core.kernel.replay import (
+    ReconnectPayload,
+    ReplayEngine,
+    ReplayResult,
+    replay,
+)
 from swarm_harness.core.kernel.state import KernelStateStore
 from swarm_harness.core.kernel.validation import (
     parse_and_validate_envelope,
@@ -41,6 +47,9 @@ __all__ = [
     "InMemoryEventLog",
     "KernelStateStore",
     "PrimitiveRegistry",
+    "ReconnectPayload",
+    "ReplayEngine",
+    "ReplayResult",
     "SystemClock",
     "apply_event_to_projections",
     "default_primitives_yaml_path",
@@ -50,6 +59,7 @@ __all__ = [
     "load_projection_set",
     "parse_and_validate_envelope",
     "parse_envelope",
+    "replay",
     "save_projection_set",
     "validate_expected_revision",
     "validate_params",

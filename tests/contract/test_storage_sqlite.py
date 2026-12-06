@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import subprocess
 import sys
 from pathlib import Path
@@ -22,6 +23,7 @@ from swarm_harness.core.domain import (
     PendingEffect,
     RunId,
 )
+from swarm_harness.core.kernel import ReplayEngine, fold_events
 
 
 def _event(run_id: RunId, seq: int, event_type: str = "topology.reconfigured") -> Event:
@@ -234,3 +236,78 @@ def test_sqlite_hard_process_kill_mid_commit_leaves_consistent_db(tmp_path: Path
         )
         assert recovered.last_seq(run_id) == 2
         assert [e.seq for e in recovered.load_events_from_jsonl(run_id)] == [1, 2]
+
+
+@pytest.mark.contract
+@pytest.mark.replay
+def test_sqlite_replay_from_db_and_events_jsonl_match_identically(tmp_path: Path) -> None:
+    run_id = RunId("run_sqlite_replay")
+    user = Actor(kind=ActorKind.USER, id="albert")
+    events = [
+        Event(
+            event_id=EventId("ev_sr_1"),
+            run_id=run_id,
+            seq=1,
+            type="run.created",
+            timestamp="2026-12-06T15:00:01Z",
+            actor=user,
+            payload={"aim": "SQLite replay", "approval_mode": "supervised"},
+        ),
+        Event(
+            event_id=EventId("ev_sr_2"),
+            run_id=run_id,
+            seq=2,
+            type="agent.spawned",
+            timestamp="2026-12-06T15:00:02Z",
+            actor=user,
+            payload={
+                "agent_id": "bo",
+                "harness": "claude_code",
+                "model": "claude-sonnet-4-6",
+                "role": "proposer",
+            },
+        ),
+        Event(
+            event_id=EventId("ev_sr_3"),
+            run_id=run_id,
+            seq=3,
+            type="topology.reconfigured",
+            timestamp="2026-12-06T15:00:03Z",
+            actor=user,
+            payload={"graph": "mesh"},
+        ),
+        Event(
+            event_id=EventId("ev_sr_4"),
+            run_id=run_id,
+            seq=4,
+            type="candidate.published",
+            timestamp="2026-12-06T15:00:04Z",
+            actor=Actor(kind=ActorKind.SWARM_AGENT, id="bo"),
+            payload={"candidate_id": "cand-1", "summary": "v1", "tree_commit": "abc"},
+        ),
+    ]
+
+    with SqliteStorageAdapter(tmp_path) as store:
+        store.append_events(run_id, events)
+        engine = ReplayEngine(store)
+        rebuilt = engine.rebuild_projections(run_id)
+
+        # Replay from standalone events.jsonl must match SQLite projections byte-for-byte.
+        jsonl_events = store.load_events_from_jsonl(run_id)
+        from_jsonl = fold_events(run_id, jsonl_events)
+        assert json.dumps(from_jsonl.to_dict(), sort_keys=True) == json.dumps(
+            rebuilt.to_dict(), sort_keys=True
+        )
+
+        # Delete SQLite projections, reopen DB, and rebuild -> still exact match.
+        store.delete_projections(run_id)
+
+    with SqliteStorageAdapter(tmp_path) as reopened:
+        rebuilt_after_wipe = ReplayEngine(reopened).rebuild_projections(run_id)
+        assert json.dumps(rebuilt_after_wipe.to_dict(), sort_keys=True) == json.dumps(
+            rebuilt.to_dict(), sort_keys=True
+        )
+        # Reconnect at after_seq=2 reproduces exact final state.
+        reconnected = ReplayEngine(reopened).reconnect(run_id, after_seq=2)
+        assert [e.seq for e in reconnected.delta_events] == [3, 4]
+        assert reconnected.current == rebuilt
