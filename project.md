@@ -92,7 +92,7 @@ blocked. Update the *Status* and *Reviewed by* columns when a milestone closes.
 
 | Milestone | Status | Code landed | Checker verdict | Notes |
 | --- | --- | --- | --- | --- |
-| M0 — Repo bootstrap & `task check` gate | [~] | [x] | — | Code landed, tag `m0-done`, awaiting checker (§7) |
+| M0 — Repo bootstrap & `task check` gate | [x] | [x] | PASS | Reviewed & PASS ([M0-check.md](progress/checks/M0-check.md)); tag `m0-done` |
 | M1 — Domain, registry, command bus, event log | [ ] | [ ] | — | |
 | M2 — Persistence, projections, replay | [ ] | [ ] | — | |
 | M3 — Session port + `hc` adapter + fake harness | [ ] | [ ] | — | |
@@ -264,7 +264,7 @@ unchecked task. All work must respect the invariants in
 **Goal:** a green, enforceable baseline. Nothing else can proceed safely until
 the gate and the hexagonal skeleton exist.
 
-Status: [~]
+Status: [x]
 
 **Tasks**
 
