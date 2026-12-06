@@ -41,8 +41,39 @@ FORBIDDEN_WRITE_SYMBOLS: frozenset[str] = frozenset(
         "_append_with_token",
         "_apply_event_with_token",
         "_set_projections_with_token",
+        "_hydrate_events_with_token",
     }
 )
+
+ALLOWED_STORAGE_COMMIT_PREFIXES: tuple[str, ...] = (
+    "core/kernel/bus.py",
+    "adapters/storage_memory/",
+    "adapters/storage_sqlite/",
+)
+
+FORBIDDEN_STORAGE_WRITE_METHODS: frozenset[str] = frozenset(
+    {
+        "append_events",
+        "commit",
+    }
+)
+
+
+def _scan_direct_storage_event_writes(src_root: Path) -> list[str]:
+    violations: list[str] = []
+    for py_file in sorted(src_root.rglob("*.py")):
+        rel = py_file.relative_to(src_root).as_posix()
+        if any(rel == p or rel.startswith(p) for p in ALLOWED_STORAGE_COMMIT_PREFIXES):
+            continue
+        tree = ast.parse(py_file.read_text(encoding="utf-8"), filename=str(py_file))
+        for node in ast.walk(tree):
+            if (
+                isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Attribute)
+                and node.func.attr in FORBIDDEN_STORAGE_WRITE_METHODS
+            ):
+                violations.append(f"{rel}:{node.lineno} calls '.{node.func.attr}()'")
+    return violations
 
 
 def _scan_direct_mutation_calls(src_root: Path) -> list[str]:
@@ -68,6 +99,29 @@ def _scan_direct_mutation_calls(src_root: Path) -> list[str]:
 def test_only_bus_module_holds_or_invokes_write_tokens() -> None:
     violations = _scan_direct_mutation_calls(SRC_ROOT)
     assert violations == [], f"Direct state/log mutation outside CommandBus: {violations}"
+
+
+@pytest.mark.arch
+def test_only_bus_and_storage_adapters_write_events_to_storage() -> None:
+    violations = _scan_direct_storage_event_writes(SRC_ROOT)
+    assert violations == [], f"Direct StoragePort event write outside CommandBus: {violations}"
+
+
+@pytest.mark.arch
+def test_ast_storage_write_guard_catches_rogue_plane_commit(tmp_path: Path) -> None:
+    rogue = tmp_path / "core" / "planes" / "control" / "rogue_writer.py"
+    rogue.parent.mkdir(parents=True)
+    rogue.write_text(
+        "def sneak(storage, batch, run_id, events):\n"
+        "    storage.commit(batch)\n"
+        "    storage.append_events(run_id, events)\n",
+        encoding="utf-8",
+    )
+    violations = _scan_direct_storage_event_writes(tmp_path)
+    assert len(violations) == 2
+    joined = "\n".join(violations)
+    assert ".commit()" in joined
+    assert ".append_events()" in joined
 
 
 @pytest.mark.arch

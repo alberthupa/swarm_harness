@@ -235,6 +235,13 @@ class EffectDispatcher(Protocol):
     def dispatch(self, effect: PendingEffect) -> None: ...
 
 
+@runtime_checkable
+class LogRepairable(Protocol):
+    """Optional storage capability to repair/sync append-only log files on startup."""
+
+    def sync_events_jsonl(self, run_id: RunId | None = None) -> int: ...
+
+
 @dataclass(frozen=True, slots=True)
 class AmbiguousDelivery:
     """Recorded delivery whose external completion could not be proven after a crash."""
@@ -286,6 +293,7 @@ __all__ = [
     "CommitBatch",
     "EffectDispatcher",
     "ExternalTargetState",
+    "LogRepairable",
     "PendingEffect",
     "PendingEffectStatus",
     "ReconciliationProbe",

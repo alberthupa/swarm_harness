@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import copy
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 from swarm_harness.core.domain.actor import Actor
@@ -78,6 +78,32 @@ class InMemoryEventLog:
         run_events.append(event)
         self._by_id[(run_id, event_id)] = event
         return copy.deepcopy(event)
+
+    def _hydrate_events_with_token(
+        self,
+        token: object,
+        run_id: RunId,
+        events: Sequence[Event],
+    ) -> None:
+        """Load pre-committed events from durable storage into the in-memory mirror."""
+        self._require_token(token)
+        run_events = self._by_run.setdefault(run_id, [])
+        existing_seq = len(run_events)
+        for ev in events:
+            if ev.run_id != run_id:
+                msg = f"Event run_id '{ev.run_id}' does not match hydration run_id '{run_id}'"
+                raise ValueError(msg)
+            if ev.seq <= existing_seq:
+                continue
+            if ev.seq != len(run_events) + 1:
+                msg = (
+                    f"Non-contiguous event seq during hydration for '{run_id}': "
+                    f"expected {len(run_events) + 1}, got {ev.seq}"
+                )
+                raise ValueError(msg)
+            copied = copy.deepcopy(ev)
+            run_events.append(copied)
+            self._by_id[(run_id, copied.event_id)] = copied
 
     def events(self, run_id: RunId, *, after_seq: int = 0) -> tuple[Event, ...]:
         """Return ordered immutable copies of events for run_id strictly after after_seq."""

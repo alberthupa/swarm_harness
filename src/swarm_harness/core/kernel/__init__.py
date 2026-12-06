@@ -7,6 +7,7 @@ from swarm_harness.core.kernel.bus import (
     CommandHandler,
     EmittedEvent,
     HandlerOutput,
+    PendingEffectSpec,
     SystemClock,
 )
 from swarm_harness.core.kernel.eventlog import InMemoryEventLog
@@ -17,6 +18,7 @@ from swarm_harness.core.kernel.projections import (
     load_projection_set,
     save_projection_set,
 )
+from swarm_harness.core.kernel.reconciliation import RestartReconciler
 from swarm_harness.core.kernel.registry import (
     PrimitiveRegistry,
     default_primitives_yaml_path,
@@ -46,10 +48,12 @@ __all__ = [
     "InMemoryAuthorityStateView",
     "InMemoryEventLog",
     "KernelStateStore",
+    "PendingEffectSpec",
     "PrimitiveRegistry",
     "ReconnectPayload",
     "ReplayEngine",
     "ReplayResult",
+    "RestartReconciler",
     "SystemClock",
     "apply_event_to_projections",
     "default_primitives_yaml_path",
