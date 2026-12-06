@@ -41,6 +41,9 @@ select = [
   "N",
 ]
 
+[tool.ruff.lint.isort]
+known-first-party = ["swarm_harness", "scripts"]
+
 [tool.ruff.format]
 quote-style = "double"
 indent-style = "space"
