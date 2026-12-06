@@ -12,9 +12,10 @@ from datetime import UTC, datetime
 from types import MappingProxyType
 from typing import Any
 
+from swarm_harness.core.domain.actor import Actor, ActorKind
 from swarm_harness.core.domain.authority import ApprovalMode, BudgetHook
 from swarm_harness.core.domain.bus import CommandReply, CommandStatus
-from swarm_harness.core.domain.errors import StaleRevisionError
+from swarm_harness.core.domain.errors import AuthorizationError, StaleRevisionError
 from swarm_harness.core.domain.event_schemas import EVENT_SCHEMA_VERSION
 from swarm_harness.core.domain.events import Event
 from swarm_harness.core.domain.ids import CommandId, EventId, PhaseId, RunId
@@ -27,6 +28,7 @@ from swarm_harness.core.domain.persistence import (
 )
 from swarm_harness.core.domain.ports import Clock, StoragePort
 from swarm_harness.core.domain.primitives import Envelope
+from swarm_harness.core.domain.projections import RunProjectionSet
 from swarm_harness.core.domain.registry import PrimitiveSpec
 from swarm_harness.core.kernel.authority import AuthorityGuard
 from swarm_harness.core.kernel.eventlog import InMemoryEventLog, _BusWriteToken
@@ -62,6 +64,7 @@ class CommandContext:
     state_snapshot: Mapping[str, Any]
     revisions: Mapping[str, int]
     current_phase_id: PhaseId | None
+    projections: RunProjectionSet | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -93,9 +96,22 @@ class HandlerOutput:
     events: tuple[EmittedEvent, ...]
     result: Mapping[str, Any] = field(default_factory=lambda: MappingProxyType({}))
     pending_effects: tuple[PendingEffectSpec, ...] = ()
+    status: CommandStatus = CommandStatus.ACCEPTED
+    reason: str | None = None
+    error_code: str | None = None
 
 
 CommandHandler = Callable[[CommandContext], HandlerOutput]
+EventSubscriber = Callable[[Event], None]
+
+ALLOWED_PLUGIN_EMIT_EVENTS: frozenset[str] = frozenset(
+    {
+        "phase.exit_condition_met",
+        "diagnostic.raised",
+        "agent.health.changed",
+        "agent.stalled",
+    }
+)
 
 
 def _default_handler_for_run_create(ctx: CommandContext) -> HandlerOutput:
@@ -262,6 +278,7 @@ class CommandBus:
         self._dispatch_locks: dict[RunId, threading.Lock] = {}
         self._dispatch_queues: dict[RunId, deque[PendingEffect]] = {}
         self._hydrated_runs: set[RunId] = set()
+        self._subscribers: list[EventSubscriber] = []
 
         if self._storage is not None:
             for run_id in self._storage.list_runs():
@@ -282,6 +299,97 @@ class CommandBus:
     @property
     def storage(self) -> StoragePort | None:
         return self._storage
+
+    @property
+    def clock(self) -> Clock:
+        return self._clock
+
+    @property
+    def effect_dispatcher(self) -> EffectDispatcher | None:
+        return self._effect_dispatcher
+
+    def set_effect_dispatcher(self, dispatcher: EffectDispatcher | None) -> None:
+        """Attach or replace the post-commit EffectDispatcher (composition root / plane wiring)."""
+        self._effect_dispatcher = dispatcher
+
+    def subscribe(self, listener: EventSubscriber) -> Callable[[], None]:
+        """Register a post-commit event listener and return an unsubscribe callback."""
+        with self._locks_guard:
+            self._subscribers.append(listener)
+
+        def _unsubscribe() -> None:
+            with self._locks_guard:
+                if listener in self._subscribers:
+                    self._subscribers.remove(listener)
+
+        return _unsubscribe
+
+    def _notify_subscribers(self, events: tuple[Event, ...]) -> None:
+        if not events:
+            return
+        with self._locks_guard:
+            listeners = tuple(self._subscribers)
+        for ev in events:
+            for listener in listeners:
+                listener(ev)
+
+    def record_plugin_event(
+        self,
+        run_id: RunId,
+        *,
+        event_type: str,
+        payload: Mapping[str, Any],
+        actor: Actor,
+        cause: EventId | None = None,
+        phase_id: PhaseId | None = None,
+        schema_version: int = EVENT_SCHEMA_VERSION,
+    ) -> Event:
+        """Atomically record a plugin-emitted internal domain event (arch §9 Emit effect)."""
+        if actor.kind not in {ActorKind.POLICY, ActorKind.SERVICE}:
+            msg = (
+                f"Plugin event '{event_type}' may only be recorded by policy/service actors, "
+                f"got '{actor.kind.value}'"
+            )
+            raise AuthorizationError(msg, code="plugin_principal_required")
+        if event_type not in ALLOWED_PLUGIN_EMIT_EVENTS:
+            msg = f"Event type '{event_type}' is not an allowed plugin-emitted event"
+            raise AuthorizationError(msg, code="disallowed_plugin_event")
+
+        commit_lock = self._get_commit_lock(run_id)
+        with commit_lock:
+            self._hydrate_run_locked(run_id)
+            timestamp = self._now_iso()
+            base_seq = self._event_log.last_seq(run_id)
+            next_seq = base_seq + 1
+            resolved_phase_id = (
+                phase_id if phase_id is not None else self._state.current_phase_id(run_id)
+            )
+            ev = Event(
+                event_id=EventId(f"ev_{run_id}_{next_seq:06d}"),
+                run_id=run_id,
+                seq=next_seq,
+                type=event_type,
+                schema_version=schema_version,
+                timestamp=timestamp,
+                actor=actor,
+                payload=copy.deepcopy(dict(payload)),
+                phase_id=resolved_phase_id,
+                cause=cause,
+            )
+            candidate_projections = apply_event_to_projections(self._state.projections(run_id), ev)
+            if self._storage is not None:
+                batch = CommitBatch(
+                    run_id=run_id,
+                    expected_last_seq=base_seq,
+                    events=(ev,),
+                    projections=candidate_projections.as_projection_map(),
+                )
+                self._storage.commit(batch)
+            self._event_log._hydrate_events_with_token(self._write_token, run_id, (ev,))
+            self._state._set_projections_with_token(self._write_token, candidate_projections)
+
+        self._notify_subscribers((ev,))
+        return ev
 
     def register_handler(self, primitive_name: str, handler: CommandHandler) -> None:
         """Register or replace a typed command handler for a registered primitive."""
@@ -629,14 +737,17 @@ class CommandBus:
                 state_snapshot=self._state.snapshot(envelope.run_id),
                 revisions=self._state.revisions(envelope.run_id),
                 current_phase_id=current_phase_id,
+                projections=self._state.projections(envelope.run_id),
             )
             output = handler(ctx)
             reply, pending_effects = self._commit_unit(
                 envelope,
                 emitted=output.events,
-                status=CommandStatus.ACCEPTED,
+                status=output.status,
                 default_phase_id=current_phase_id,
                 pending_effect_specs=output.pending_effects,
+                reason=output.reason,
+                error_code=output.error_code,
                 result=output.result,
             )
             needs_post_commit_drain = bool(pending_effects)
@@ -645,14 +756,19 @@ class CommandBus:
         if needs_post_commit_drain:
             self._drain_pending_effects(envelope.run_id)
 
+        # 7. Notify post-commit event subscribers strictly AFTER commit & effect dispatch.
+        self._notify_subscribers(reply.events)
+
         return reply
 
 
 __all__ = [
+    "ALLOWED_PLUGIN_EMIT_EVENTS",
     "CommandBus",
     "CommandContext",
     "CommandHandler",
     "EmittedEvent",
+    "EventSubscriber",
     "HandlerOutput",
     "PendingEffectSpec",
     "SystemClock",

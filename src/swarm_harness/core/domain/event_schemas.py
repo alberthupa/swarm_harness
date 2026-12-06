@@ -260,6 +260,72 @@ CORE_EVENT_SCHEMAS: Mapping[str, EventSchemaSpec] = MappingProxyType(
                 EventFieldSpec("pairing_fingerprint", "string", required=False),
             ),
         ),
+        "agent.state.changed": EventSchemaSpec(
+            event_type="agent.state.changed",
+            schema_version=EVENT_SCHEMA_VERSION,
+            fields=(
+                EventFieldSpec("agent_id", "string", required=True),
+                EventFieldSpec("previous_state", "string", required=True),
+                EventFieldSpec("state", "string", required=True),
+                EventFieldSpec("session_id", "string", required=False),
+                EventFieldSpec("summary", "string", required=False),
+            ),
+        ),
+        "agent.blocked": EventSchemaSpec(
+            event_type="agent.blocked",
+            schema_version=EVENT_SCHEMA_VERSION,
+            fields=(
+                EventFieldSpec("agent_id", "string", required=True),
+                EventFieldSpec("session_id", "string", required=False),
+                EventFieldSpec("reason", "string", required=False),
+            ),
+        ),
+        "agent.stalled": EventSchemaSpec(
+            event_type="agent.stalled",
+            schema_version=EVENT_SCHEMA_VERSION,
+            fields=(
+                EventFieldSpec("agent_id", "string", required=True),
+                EventFieldSpec("reason", "string", required=True),
+                EventFieldSpec("previous_state", "string", required=False),
+            ),
+        ),
+        "agent.exited": EventSchemaSpec(
+            event_type="agent.exited",
+            schema_version=EVENT_SCHEMA_VERSION,
+            fields=(
+                EventFieldSpec("agent_id", "string", required=True),
+                EventFieldSpec("session_id", "string", required=False),
+                EventFieldSpec("exit_code", "integer", required=False),
+                EventFieldSpec("reason", "string", required=False),
+            ),
+        ),
+        "agent.killed": EventSchemaSpec(
+            event_type="agent.killed",
+            schema_version=EVENT_SCHEMA_VERSION,
+            fields=(
+                EventFieldSpec("agent_id", "string", required=True),
+                EventFieldSpec("reason", "string", required=False),
+                EventFieldSpec("status", "string", required=False),
+            ),
+        ),
+        "agent.restarted": EventSchemaSpec(
+            event_type="agent.restarted",
+            schema_version=EVENT_SCHEMA_VERSION,
+            fields=(
+                EventFieldSpec("agent_id", "string", required=True),
+                EventFieldSpec("reason", "string", required=False),
+                EventFieldSpec("status", "string", required=False),
+                EventFieldSpec("session_id", "string", required=False),
+            ),
+        ),
+        "agent.directive.sent": EventSchemaSpec(
+            event_type="agent.directive.sent",
+            schema_version=EVENT_SCHEMA_VERSION,
+            fields=(
+                EventFieldSpec("agent_id", "string", required=True),
+                EventFieldSpec("text", "string", required=True),
+            ),
+        ),
     }
 )
 

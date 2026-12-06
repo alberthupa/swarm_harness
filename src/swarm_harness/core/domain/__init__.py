@@ -1,6 +1,16 @@
 """Domain vocabulary: primitives, envelopes, events, effects, ports, and plugin interfaces."""
 
 from swarm_harness.core.domain.actor import Actor, ActorKind
+from swarm_harness.core.domain.agents import (
+    ACTIVE_AGENT_STATES,
+    ALLOWED_AGENT_TRANSITIONS,
+    TERMINAL_AGENT_STATES,
+    AgentLifecycleState,
+    can_transition,
+    parse_agent_state,
+    session_state_to_agent_state,
+    validate_agent_transition,
+)
 from swarm_harness.core.domain.authority import (
     ApprovalMode,
     AuthDecision,
@@ -26,16 +36,20 @@ from swarm_harness.core.domain.errors import (
     EventSchemaCompatibilityError,
     HarnessDriverError,
     InternalPrincipalRequiredError,
+    InvalidAgentTransitionError,
     InvalidParamsError,
+    PluginError,
     SequenceConflictError,
     SessionBlockedError,
     SessionError,
     SessionNotFoundError,
     SessionNotReadyError,
     SessionTransportError,
+    SharedStateError,
     StaleRevisionError,
     StorageError,
     SwarmDomainError,
+    TopologyViolationError,
     UnknownPrimitiveError,
 )
 from swarm_harness.core.domain.event_schemas import (
@@ -142,6 +156,8 @@ from swarm_harness.core.domain.session import (
 )
 
 __all__ = [
+    "ACTIVE_AGENT_STATES",
+    "ALLOWED_AGENT_TRANSITIONS",
     "ALL_PRIMITIVE_NAMES",
     "ALL_PROJECTION_NAMES",
     "CORE_EVENT_SCHEMAS",
@@ -158,10 +174,12 @@ __all__ = [
     "PROJECTION_ROSTER",
     "PROJECTION_RUN_STATE",
     "PROJECTION_TOPOLOGY",
+    "TERMINAL_AGENT_STATES",
     "Actor",
     "ActorKind",
     "AgentDirective",
     "AgentId",
+    "AgentLifecycleState",
     "AgentRecord",
     "AgentSettingsComparison",
     "AgentUsageRecord",
@@ -212,6 +230,7 @@ __all__ = [
     "HealthCapabilities",
     "InternalPrincipalRequiredError",
     "InterruptResult",
+    "InvalidAgentTransitionError",
     "InvalidParamsError",
     "LimitCapabilities",
     "LimitKind",
@@ -224,6 +243,7 @@ __all__ = [
     "PermissionRule",
     "PhaseId",
     "PluginContext",
+    "PluginError",
     "PluginInterface",
     "PluginKind",
     "Primitive",
@@ -254,16 +274,22 @@ __all__ = [
     "SessionStatus",
     "SessionSubscription",
     "SessionTransportError",
+    "SharedStateError",
     "StaleRevisionError",
     "StorageError",
     "StoragePort",
     "SwarmDomainError",
     "TopologyProjection",
+    "TopologyViolationError",
     "TrustLease",
     "TrustReconciliationReport",
     "UnknownPrimitiveError",
     "WorkspacePort",
     "assert_schema_compatible",
+    "can_transition",
     "check_schema_compatibility",
     "compare_agent_settings",
+    "parse_agent_state",
+    "session_state_to_agent_state",
+    "validate_agent_transition",
 ]

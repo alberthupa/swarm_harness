@@ -2,10 +2,12 @@
 
 from swarm_harness.core.kernel.authority import AuthorityGuard, InMemoryAuthorityStateView
 from swarm_harness.core.kernel.bus import (
+    ALLOWED_PLUGIN_EMIT_EVENTS,
     CommandBus,
     CommandContext,
     CommandHandler,
     EmittedEvent,
+    EventSubscriber,
     HandlerOutput,
     PendingEffectSpec,
     SystemClock,
@@ -13,7 +15,10 @@ from swarm_harness.core.kernel.bus import (
 from swarm_harness.core.kernel.eventlog import InMemoryEventLog
 from swarm_harness.core.kernel.launch import (
     SessionSpawnEffectDispatcher,
+    build_launch_request,
+    deserialize_spawn_spec,
     register_agent_launch_handlers,
+    serialize_spawn_spec,
 )
 from swarm_harness.core.kernel.projections import (
     apply_event_to_projections,
@@ -43,11 +48,13 @@ from swarm_harness.core.kernel.validation import (
 )
 
 __all__ = [
+    "ALLOWED_PLUGIN_EMIT_EVENTS",
     "AuthorityGuard",
     "CommandBus",
     "CommandContext",
     "CommandHandler",
     "EmittedEvent",
+    "EventSubscriber",
     "HandlerOutput",
     "InMemoryAuthorityStateView",
     "InMemoryEventLog",
@@ -61,7 +68,9 @@ __all__ = [
     "SessionSpawnEffectDispatcher",
     "SystemClock",
     "apply_event_to_projections",
+    "build_launch_request",
     "default_primitives_yaml_path",
+    "deserialize_spawn_spec",
     "fold_events",
     "initial_projections",
     "load_primitive_registry",
@@ -71,6 +80,7 @@ __all__ = [
     "register_agent_launch_handlers",
     "replay",
     "save_projection_set",
+    "serialize_spawn_spec",
     "validate_expected_revision",
     "validate_params",
 ]

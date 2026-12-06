@@ -231,7 +231,61 @@ def _fold_roster(roster: RosterProjection, event: Event) -> RosterProjection:
         aid = str(payload["agent_id"])
         existing = agents.get(aid)
         if existing is not None:
-            agents[aid] = replace(existing, status="killed", updated_at_seq=event.seq)
+            agents[aid] = replace(
+                existing,
+                status=str(payload.get("status", "killed")),
+                updated_at_seq=event.seq,
+            )
+    elif etype == "agent.blocked":
+        aid = str(payload["agent_id"])
+        existing = agents.get(aid)
+        if existing is not None:
+            new_sess = (
+                str(payload["session_id"])
+                if payload.get("session_id") is not None
+                else existing.session_id
+            )
+            agents[aid] = replace(
+                existing,
+                status="blocked",
+                session_id=new_sess,
+                updated_at_seq=event.seq,
+            )
+    elif etype == "agent.exited":
+        aid = str(payload["agent_id"])
+        existing = agents.get(aid)
+        if existing is not None:
+            new_sess = (
+                str(payload["session_id"])
+                if payload.get("session_id") is not None
+                else existing.session_id
+            )
+            agents[aid] = replace(
+                existing,
+                status="exited",
+                session_id=new_sess,
+                updated_at_seq=event.seq,
+            )
+    elif etype == "agent.stalled":
+        aid = str(payload["agent_id"])
+        existing = agents.get(aid)
+        if existing is not None:
+            agents[aid] = replace(existing, health="stalled", updated_at_seq=event.seq)
+    elif etype == "agent.lost":
+        aid = str(payload["agent_id"])
+        existing = agents.get(aid)
+        if existing is not None:
+            agents[aid] = replace(existing, status="lost", updated_at_seq=event.seq)
+    elif etype == "agent.failed":
+        aid = str(payload["agent_id"])
+        existing = agents.get(aid)
+        if existing is not None:
+            agents[aid] = replace(existing, status="failed", updated_at_seq=event.seq)
+    elif etype == "agent.done":
+        aid = str(payload["agent_id"])
+        existing = agents.get(aid)
+        if existing is not None:
+            agents[aid] = replace(existing, status="done", updated_at_seq=event.seq)
     elif etype == "agent.restarted":
         aid = str(payload["agent_id"])
         existing = agents.get(aid)

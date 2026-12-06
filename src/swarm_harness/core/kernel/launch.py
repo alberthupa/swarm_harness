@@ -8,6 +8,7 @@ the requested aliases.
 
 from __future__ import annotations
 
+import contextlib
 from collections.abc import Mapping
 from typing import Any
 
@@ -18,8 +19,11 @@ from swarm_harness.core.domain import (
     HarnessLaunchRequest,
     PendingEffect,
     ResolvedLaunchSettings,
+    RunId,
+    SessionNotFoundError,
     SessionPort,
     SessionSpawnSpec,
+    TrustLease,
 )
 from swarm_harness.core.kernel.bus import (
     CommandBus,
@@ -30,8 +34,10 @@ from swarm_harness.core.kernel.bus import (
 )
 
 
-def _build_launch_request(ctx: CommandContext) -> HarnessLaunchRequest:
-    params = ctx.envelope.params
+def build_launch_request(
+    run_id: RunId,
+    params: Mapping[str, Any],
+) -> HarnessLaunchRequest:
     raw_options = params.get("options")
     options: dict[str, Any] = dict(raw_options) if isinstance(raw_options, Mapping) else {}
 
@@ -61,7 +67,7 @@ def _build_launch_request(ctx: CommandContext) -> HarnessLaunchRequest:
         effort_param = options["effort"]
 
     return HarnessLaunchRequest(
-        run_id=ctx.envelope.run_id,
+        run_id=run_id,
         agent_id=str(params["agent_id"]),
         model=str(params["model"]) if params.get("model") is not None else None,
         effort=str(effort_param) if effort_param is not None else None,
@@ -81,7 +87,11 @@ def _build_launch_request(ctx: CommandContext) -> HarnessLaunchRequest:
     )
 
 
-def _serialize_spawn_spec(spec: SessionSpawnSpec) -> dict[str, Any]:
+def _build_launch_request(ctx: CommandContext) -> HarnessLaunchRequest:
+    return build_launch_request(ctx.envelope.run_id, ctx.envelope.params)
+
+
+def serialize_spawn_spec(spec: SessionSpawnSpec) -> dict[str, Any]:
     return {
         "run_id": str(spec.run_id),
         "agent_id": spec.agent_id,
@@ -101,6 +111,38 @@ def _serialize_spawn_spec(spec: SessionSpawnSpec) -> dict[str, Any]:
             spec.capability_descriptor.to_dict() if spec.capability_descriptor is not None else None
         ),
     }
+
+
+def _serialize_spawn_spec(spec: SessionSpawnSpec) -> dict[str, Any]:
+    return serialize_spawn_spec(spec)
+
+
+def deserialize_spawn_spec(run_id: RunId, raw_spec: Mapping[str, Any]) -> SessionSpawnSpec:
+    raw_resolved = raw_spec.get("resolved_settings")
+    raw_desc = raw_spec.get("capability_descriptor")
+    return SessionSpawnSpec(
+        run_id=run_id,
+        agent_id=str(raw_spec["agent_id"]),
+        harness=str(raw_spec["harness"]),
+        argv=tuple(str(a) for a in raw_spec["argv"]),
+        cwd=str(raw_spec["cwd"]) if raw_spec.get("cwd") is not None else None,
+        env={str(k): str(v) for k, v in dict(raw_spec.get("env", {})).items()},
+        name=str(raw_spec["name"]) if raw_spec.get("name") is not None else None,
+        labels={str(k): str(v) for k, v in dict(raw_spec.get("labels", {})).items()},
+        no_parent=bool(raw_spec.get("no_parent", True)),
+        outlive_parent=bool(raw_spec.get("outlive_parent", True)),
+        no_notify=bool(raw_spec.get("no_notify", True)),
+        resolved_settings=(
+            ResolvedLaunchSettings.from_dict(raw_resolved)
+            if isinstance(raw_resolved, Mapping)
+            else None
+        ),
+        capability_descriptor=(
+            HarnessCapabilityDescriptor.from_dict(raw_desc)
+            if isinstance(raw_desc, Mapping)
+            else None
+        ),
+    )
 
 
 def register_agent_launch_handlers(
@@ -213,49 +255,144 @@ def register_agent_launch_handlers(
 
 
 class SessionSpawnEffectDispatcher:
-    """Post-commit EffectDispatcher that executes `session.spawn` effects via SessionPort."""
+    """Post-commit EffectDispatcher executing session & trust-lease effects via ports."""
 
-    def __init__(self, session_port: SessionPort) -> None:
+    def __init__(
+        self,
+        session_port: SessionPort,
+        *,
+        drivers: Mapping[str, HarnessDriverPort] | None = None,
+    ) -> None:
         self._session_port = session_port
+        self._drivers: dict[str, HarnessDriverPort] = dict(drivers) if drivers is not None else {}
         self.spawned_sessions: dict[str, str] = {}
+        self._sessions_by_agent: dict[tuple[RunId, str], str] = {}
+        self._active_leases: dict[tuple[RunId, str], TrustLease] = {}
+
+    @property
+    def active_leases(self) -> Mapping[tuple[RunId, str], TrustLease]:
+        return dict(self._active_leases)
+
+    @property
+    def sessions_by_agent(self) -> Mapping[tuple[RunId, str], str]:
+        return dict(self._sessions_by_agent)
+
+    def session_id_for(self, run_id: RunId, agent_id: str) -> str | None:
+        session_id = self._sessions_by_agent.get((run_id, agent_id))
+        if session_id is not None:
+            return session_id
+        for status in self._session_port.list_sessions(run_id=run_id):
+            if status.agent_id == agent_id:
+                self._sessions_by_agent[(run_id, agent_id)] = status.session_id
+                return status.session_id
+        return None
+
+    def _teardown_lease_for(self, run_id: RunId, agent_id: str) -> None:
+        lease = self._active_leases.pop((run_id, agent_id), None)
+        if lease is None:
+            return
+        driver = self._drivers.get(lease.harness)
+        if driver is not None:
+            driver.teardown_trust(lease)
 
     def dispatch(self, effect: PendingEffect) -> None:
-        if effect.kind != "session.spawn":
-            return
+        if effect.kind == "session.spawn":
+            self._dispatch_spawn(effect)
+        elif effect.kind == "session.stop":
+            self._dispatch_stop(effect)
+        elif effect.kind == "session.send":
+            self._dispatch_send(effect)
+        elif effect.kind == "session.interrupt":
+            self._dispatch_interrupt(effect)
+
+    def _dispatch_spawn(self, effect: PendingEffect) -> None:
         raw_spec = effect.payload.get("spawn_spec")
         if not isinstance(raw_spec, Mapping):
             msg = f"PendingEffect '{effect.effect_id}' missing 'spawn_spec' payload"
             raise HarnessDriverError(msg)
-        raw_resolved = raw_spec.get("resolved_settings")
-        raw_desc = raw_spec.get("capability_descriptor")
-        spec = SessionSpawnSpec(
-            run_id=effect.run_id,
-            agent_id=str(raw_spec["agent_id"]),
-            harness=str(raw_spec["harness"]),
-            argv=tuple(str(a) for a in raw_spec["argv"]),
-            cwd=str(raw_spec["cwd"]) if raw_spec.get("cwd") is not None else None,
-            env={str(k): str(v) for k, v in dict(raw_spec.get("env", {})).items()},
-            name=str(raw_spec["name"]) if raw_spec.get("name") is not None else None,
-            labels={str(k): str(v) for k, v in dict(raw_spec.get("labels", {})).items()},
-            no_parent=bool(raw_spec.get("no_parent", True)),
-            outlive_parent=bool(raw_spec.get("outlive_parent", True)),
-            no_notify=bool(raw_spec.get("no_notify", True)),
-            resolved_settings=(
-                ResolvedLaunchSettings.from_dict(raw_resolved)
-                if isinstance(raw_resolved, Mapping)
-                else None
-            ),
-            capability_descriptor=(
-                HarnessCapabilityDescriptor.from_dict(raw_desc)
-                if isinstance(raw_desc, Mapping)
-                else None
-            ),
-        )
-        session_id = self._session_port.spawn(spec)
+        spec = deserialize_spawn_spec(effect.run_id, raw_spec)
+        key = (effect.run_id, spec.agent_id)
+
+        driver = self._drivers.get(spec.harness)
+        new_lease: TrustLease | None = None
+        if driver is not None and spec.cwd is not None:
+            new_lease = driver.setup_trust(
+                run_id=effect.run_id,
+                agent_id=spec.agent_id,
+                workspace_path=spec.cwd,
+            )
+
+        try:
+            session_id = self._session_port.spawn(spec)
+        except Exception:
+            if new_lease is not None and driver is not None:
+                driver.teardown_trust(new_lease)
+            raise
+
+        # Release any superseded lease for this agent (e.g. restart / pairing replace).
+        old_lease = self._active_leases.pop(key, None)
+        if old_lease is not None:
+            old_driver = self._drivers.get(old_lease.harness)
+            if old_driver is not None:
+                old_driver.teardown_trust(old_lease)
+        if new_lease is not None:
+            self._active_leases[key] = new_lease
+
         self.spawned_sessions[effect.effect_id] = session_id
+        self._sessions_by_agent[key] = session_id
+
+    def _dispatch_stop(self, effect: PendingEffect) -> None:
+        agent_id = str(effect.payload.get("agent_id", effect.target_id))
+        key = (effect.run_id, agent_id)
+        session_id = (
+            str(effect.payload["session_id"])
+            if effect.payload.get("session_id") is not None
+            else self.session_id_for(effect.run_id, agent_id)
+        )
+        remove = bool(effect.payload.get("remove", True))
+        try:
+            if session_id is not None:
+                with contextlib.suppress(SessionNotFoundError):
+                    self._session_port.stop(session_id, remove=remove)
+        finally:
+            self._sessions_by_agent.pop(key, None)
+            self._teardown_lease_for(effect.run_id, agent_id)
+
+    def _dispatch_send(self, effect: PendingEffect) -> None:
+        agent_id = str(effect.payload.get("agent_id", effect.target_id))
+        session_id = (
+            str(effect.payload["session_id"])
+            if effect.payload.get("session_id") is not None
+            else self.session_id_for(effect.run_id, agent_id)
+        )
+        if session_id is None:
+            return
+        text = str(effect.payload["text"])
+        wait_until_idle = bool(effect.payload.get("wait_until_idle", True))
+        force = bool(effect.payload.get("force", False))
+        self._session_port.send(
+            session_id,
+            text,
+            wait_until_idle=wait_until_idle,
+            force=force,
+        )
+
+    def _dispatch_interrupt(self, effect: PendingEffect) -> None:
+        agent_id = str(effect.payload.get("agent_id", effect.target_id))
+        session_id = (
+            str(effect.payload["session_id"])
+            if effect.payload.get("session_id") is not None
+            else self.session_id_for(effect.run_id, agent_id)
+        )
+        if session_id is None:
+            return
+        self._session_port.interrupt(session_id)
 
 
 __all__ = [
     "SessionSpawnEffectDispatcher",
+    "build_launch_request",
+    "deserialize_spawn_spec",
     "register_agent_launch_handlers",
+    "serialize_spawn_spec",
 ]

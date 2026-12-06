@@ -1,4 +1,50 @@
 {
+  "agent.blocked": {
+    "event_type": "agent.blocked",
+    "fields": [
+      {"name": "agent_id", "required": true, "type": "string"},
+      {"name": "session_id", "required": false, "type": "string"},
+      {"name": "reason", "required": false, "type": "string"}
+    ],
+    "schema_version": 1
+  },
+  "agent.directive.sent": {
+    "event_type": "agent.directive.sent",
+    "fields": [
+      {"name": "agent_id", "required": true, "type": "string"},
+      {"name": "text", "required": true, "type": "string"}
+    ],
+    "schema_version": 1
+  },
+  "agent.exited": {
+    "event_type": "agent.exited",
+    "fields": [
+      {"name": "agent_id", "required": true, "type": "string"},
+      {"name": "session_id", "required": false, "type": "string"},
+      {"name": "exit_code", "required": false, "type": "integer"},
+      {"name": "reason", "required": false, "type": "string"}
+    ],
+    "schema_version": 1
+  },
+  "agent.killed": {
+    "event_type": "agent.killed",
+    "fields": [
+      {"name": "agent_id", "required": true, "type": "string"},
+      {"name": "reason", "required": false, "type": "string"},
+      {"name": "status", "required": false, "type": "string"}
+    ],
+    "schema_version": 1
+  },
+  "agent.restarted": {
+    "event_type": "agent.restarted",
+    "fields": [
+      {"name": "agent_id", "required": true, "type": "string"},
+      {"name": "reason", "required": false, "type": "string"},
+      {"name": "status", "required": false, "type": "string"},
+      {"name": "session_id", "required": false, "type": "string"}
+    ],
+    "schema_version": 1
+  },
   "agent.spawned": {
     "event_type": "agent.spawned",
     "fields": [
@@ -13,6 +59,26 @@
       {"name": "resolved_settings", "required": false, "type": "object"},
       {"name": "capability_descriptor", "required": false, "type": "object"},
       {"name": "pairing_fingerprint", "required": false, "type": "string"}
+    ],
+    "schema_version": 1
+  },
+  "agent.stalled": {
+    "event_type": "agent.stalled",
+    "fields": [
+      {"name": "agent_id", "required": true, "type": "string"},
+      {"name": "reason", "required": true, "type": "string"},
+      {"name": "previous_state", "required": false, "type": "string"}
+    ],
+    "schema_version": 1
+  },
+  "agent.state.changed": {
+    "event_type": "agent.state.changed",
+    "fields": [
+      {"name": "agent_id", "required": true, "type": "string"},
+      {"name": "previous_state", "required": true, "type": "string"},
+      {"name": "state", "required": true, "type": "string"},
+      {"name": "session_id", "required": false, "type": "string"},
+      {"name": "summary", "required": false, "type": "string"}
     ],
     "schema_version": 1
   },
