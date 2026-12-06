@@ -189,3 +189,70 @@ def test_command_bus_supports_custom_typed_handler() -> None:
     assert reply.events[0].phase_id == PhaseId("phase_explore")
     assert reply.events[0].cause == EventId("ev_trigger_1")
     assert reply.events[0].actor == Actor(kind=ActorKind.SWARM_AGENT, id="ada")
+
+
+@pytest.mark.module
+def test_unregistered_state_changing_primitive_is_rejected_not_silently_accepted() -> None:
+    bus = CommandBus(clock=_FakeClock())
+    run_id = RunId("run_unhandled_01")
+
+    rejected = bus.dispatch(
+        Envelope(
+            envelope_id=EnvelopeId("env_term_1"),
+            command_id=CommandId("cmd_term_1"),
+            run_id=run_id,
+            actor=Actor(kind=ActorKind.USER, id="albert"),
+            mode=PrimitiveMode.COMMAND,
+            primitive="run.terminate",
+            params={"outcome": "aborted", "reason": "manual stop"},
+        )
+    )
+    assert rejected.status is CommandStatus.REJECTED
+    assert rejected.error_code == "handler_not_implemented"
+    assert len(rejected.events) == 1
+    assert rejected.events[0].type == "primitive.rejected"
+    assert rejected.events[0].payload["error_code"] == "handler_not_implemented"
+
+    # Read-only queries work without emitting fake mutation events.
+    status_reply = bus.dispatch(
+        Envelope(
+            envelope_id=EnvelopeId("env_status_1"),
+            command_id=CommandId("cmd_status_1"),
+            run_id=run_id,
+            actor=Actor(kind=ActorKind.USER, id="albert"),
+            mode=PrimitiveMode.COMMAND,
+            primitive="run.status",
+            params={},
+        )
+    )
+    assert status_reply.status is CommandStatus.ACCEPTED
+    assert status_reply.events == ()
+    assert status_reply.result["snapshot"]["run_id"] == str(run_id)
+
+    # Once a typed handler is registered, the state-changing primitive succeeds cleanly.
+    bus.register_handler(
+        "run.terminate",
+        lambda ctx: HandlerOutput(
+            events=(
+                EmittedEvent(
+                    event_type="run.terminated",
+                    payload={"outcome": ctx.envelope.params["outcome"]},
+                ),
+            ),
+            result={"outcome": ctx.envelope.params["outcome"]},
+        ),
+    )
+    accepted = bus.dispatch(
+        Envelope(
+            envelope_id=EnvelopeId("env_term_2"),
+            command_id=CommandId("cmd_term_2"),
+            run_id=run_id,
+            actor=Actor(kind=ActorKind.USER, id="albert"),
+            mode=PrimitiveMode.COMMAND,
+            primitive="run.terminate",
+            params={"outcome": "aborted"},
+        )
+    )
+    assert accepted.status is CommandStatus.ACCEPTED
+    assert accepted.events[0].type == "run.terminated"
+    assert accepted.result["outcome"] == "aborted"

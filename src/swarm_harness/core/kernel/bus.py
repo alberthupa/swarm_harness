@@ -151,31 +151,25 @@ def _default_handler_for_approval_deny(ctx: CommandContext) -> HandlerOutput:
     )
 
 
-def _default_fallback_handler(ctx: CommandContext) -> HandlerOutput:
-    if ctx.spec.internal_only:
-        return HandlerOutput(
-            events=(
-                EmittedEvent(
-                    event_type="internal.signal.recorded",
-                    payload={
-                        "primitive": ctx.envelope.primitive,
-                        "params": dict(ctx.envelope.params),
-                    },
-                ),
-            ),
-            result={"primitive": ctx.envelope.primitive},
-        )
-    payload: dict[str, Any] = {
-        "command_id": str(ctx.envelope.command_id),
-        "envelope_id": str(ctx.envelope.envelope_id),
-        "primitive": ctx.envelope.primitive,
-        "params": dict(ctx.envelope.params),
-    }
-    if ctx.envelope.justification is not None:
-        payload["justification"] = ctx.envelope.justification
+def _default_handler_for_internal_signal(ctx: CommandContext) -> HandlerOutput:
     return HandlerOutput(
-        events=(EmittedEvent(event_type="primitive.applied", payload=payload),),
+        events=(
+            EmittedEvent(
+                event_type="internal.signal.recorded",
+                payload={
+                    "primitive": ctx.envelope.primitive,
+                    "params": dict(ctx.envelope.params),
+                },
+            ),
+        ),
         result={"primitive": ctx.envelope.primitive},
+    )
+
+
+def _default_read_only_query_handler(ctx: CommandContext) -> HandlerOutput:
+    return HandlerOutput(
+        events=(),
+        result={"primitive": ctx.envelope.primitive, "snapshot": dict(ctx.state_snapshot)},
     )
 
 
@@ -188,6 +182,13 @@ _BUILTIN_HANDLERS: Mapping[str, CommandHandler] = MappingProxyType(
         "lock.clear": _default_handler_for_lock_clear,
         "approval.grant": _default_handler_for_approval_grant,
         "approval.deny": _default_handler_for_approval_deny,
+        "observe_session": _default_handler_for_internal_signal,
+        "agent.heartbeat": _default_handler_for_internal_signal,
+        "agent.health.changed": _default_handler_for_internal_signal,
+        "agent.usage": _default_handler_for_internal_signal,
+        "limit.detected": _default_handler_for_internal_signal,
+        "evaluation.completed": _default_handler_for_internal_signal,
+        "deadline.reached": _default_handler_for_internal_signal,
     }
 )
 
@@ -375,8 +376,44 @@ class CommandBus:
             )
             return self._record_outcome(envelope, reply)
 
-        # 5. Apply handler -> emit events atomically -> update projections -> reply.
-        handler = self._handlers.get(envelope.primitive, _default_fallback_handler)
+        # 5. Resolve typed handler; never silently accept unimplemented state-changing primitives.
+        handler = self._handlers.get(envelope.primitive)
+        if handler is None:
+            if spec.read_only:
+                handler = _default_read_only_query_handler
+            else:
+                reason = (
+                    f"No typed handler registered for state-changing primitive "
+                    f"'{envelope.primitive}'"
+                )
+                events = self._commit_events(
+                    envelope,
+                    (
+                        EmittedEvent(
+                            event_type="primitive.rejected",
+                            payload={
+                                "command_id": str(envelope.command_id),
+                                "envelope_id": str(envelope.envelope_id),
+                                "primitive": envelope.primitive,
+                                "reason": reason,
+                                "error_code": "handler_not_implemented",
+                            },
+                        ),
+                    ),
+                    default_phase_id=current_phase_id,
+                )
+                reply = CommandReply(
+                    command_id=envelope.command_id,
+                    envelope_id=envelope.envelope_id,
+                    run_id=envelope.run_id,
+                    status=CommandStatus.REJECTED,
+                    event_ids=tuple(e.event_id for e in events),
+                    events=events,
+                    reason=reason,
+                    error_code="handler_not_implemented",
+                )
+                return self._record_outcome(envelope, reply)
+
         ctx = CommandContext(
             envelope=envelope,
             spec=spec,

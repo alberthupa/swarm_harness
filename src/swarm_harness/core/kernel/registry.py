@@ -152,6 +152,14 @@ def _parse_primitive_spec(raw: Mapping[str, Any]) -> PrimitiveSpec:
             raise ValueError(msg)
 
     raw_principals = raw.get("allowed_service_principals") or ()
+    allowed_principals = tuple(str(p).strip() for p in raw_principals if str(p).strip())
+    internal_only = bool(raw.get("internal_only", False))
+    if internal_only and not allowed_principals:
+        msg = (
+            f"Internal primitive '{name}' must bind at least one corresponding service principal "
+            "in 'allowed_service_principals' (arch_summary.md §8.3)"
+        )
+        raise ValueError(msg)
     lock_dim = raw.get("lock_dimension")
     policy_act = raw.get("policy_action")
 
@@ -162,8 +170,8 @@ def _parse_primitive_spec(raw: Mapping[str, Any]) -> PrimitiveSpec:
         params=tuple(params),
         default_permissions=permissions,
         structural=bool(raw.get("structural", False)),
-        internal_only=bool(raw.get("internal_only", False)),
-        allowed_service_principals=tuple(str(p) for p in raw_principals),
+        internal_only=internal_only,
+        allowed_service_principals=allowed_principals,
         lock_dimension=str(lock_dim) if lock_dim is not None else None,
         policy_action=str(policy_act) if policy_act is not None else None,
         read_only=bool(raw.get("read_only", False)),

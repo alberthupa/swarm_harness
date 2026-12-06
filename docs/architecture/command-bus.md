@@ -30,7 +30,11 @@ Every state change enters `CommandBus.dispatch(raw)` and executes in strict orde
      1. Internal-only primitives (`observe_session`, `agent.heartbeat`,
         `agent.health.changed`, `agent.usage`, `limit.detected`,
         `evaluation.completed`, `deadline.reached`) require `ActorKind.SERVICE`
-        (all other actors are rejected with `internal_principal_required`).
+        **and** the corresponding bound service principal declared in
+        `primitives.yaml` (`allowed_service_principals`); all non-service
+        actors are rejected with `internal_principal_required`, and unrelated
+        service principals are rejected fail-closed with
+        `service_principal_not_allowed`.
      2. Service principals cannot invoke non-internal primitives.
      3. Operator delegation denylist (`operator_denied_primitives`).
      4. User dimension locks (`locks`), enforced for all non-user actors.
@@ -41,7 +45,13 @@ Every state change enters `CommandBus.dispatch(raw)` and executes in strict orde
    - Returns `ALLOW`, `PENDING` (`primitive.pending_approval`), or `DENY`
      (`primitive.rejected`).
 5. **Apply & atomic commit:**
-   - Executes the registered `CommandHandler` (or built-in stub handler).
+   - Executes the registered typed `CommandHandler` (built-in handlers for core
+     M1 primitives and internal signals, plus plane handlers registered via
+     `register_handler`).
+   - State-changing primitives with no registered typed handler are never
+     silently accepted: they are rejected with `error_code="handler_not_implemented"`
+     and audited via a `primitive.rejected` event. Read-only queries return a
+     snapshot result with zero emitted events.
    - Appends emitted events to `InMemoryEventLog` with per-run monotonic `seq`
      and full provenance (`actor`, `cause`, `run_id`, `phase_id`, `timestamp`,
      `schema_version`), then folds each event into `KernelStateStore`.
