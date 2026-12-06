@@ -14,6 +14,12 @@ Open source, cross-platform (Linux, macOS, Windows), free to use.
 - [arch_summary.md](arch_summary.md) — final architecture (authoritative design).
 - [project.md](project.md) — implementation plan, milestones, and agent handoff.
 
+## Documentation
+
+- [docs/architecture/module-map.md](docs/architecture/module-map.md) — package layout, ports, and enforced hexagonal boundaries.
+- [docs/adr/0001-record-architecture-decisions.md](docs/adr/0001-record-architecture-decisions.md) — Architecture Decision Records (`docs/adr/`).
+- [docs/runbooks/dev.md](docs/runbooks/dev.md) — local setup, `task check` usage, and contributor workflow.
+
 ## For contributors and agents
 
 Work is organized into milestones M0–M11 in [project.md](project.md). Before

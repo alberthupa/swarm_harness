@@ -92,7 +92,7 @@ blocked. Update the *Status* and *Reviewed by* columns when a milestone closes.
 
 | Milestone | Status | Code landed | Checker verdict | Notes |
 | --- | --- | --- | --- | --- |
-| M0 — Repo bootstrap & `task check` gate | [ ] | [ ] | — | |
+| M0 — Repo bootstrap & `task check` gate | [~] | [x] | — | Code landed, tag `m0-done`, awaiting checker (§7) |
 | M1 — Domain, registry, command bus, event log | [ ] | [ ] | — | |
 | M2 — Persistence, projections, replay | [ ] | [ ] | — | |
 | M3 — Session port + `hc` adapter + fake harness | [ ] | [ ] | — | |
@@ -264,11 +264,11 @@ unchecked task. All work must respect the invariants in
 **Goal:** a green, enforceable baseline. Nothing else can proceed safely until
 the gate and the hexagonal skeleton exist.
 
-Status: [ ]
+Status: [~]
 
 **Tasks**
 
-- [ ] **M0-T1 — Project skeleton.** Create the layout from
+- [x] **M0-T1 — Project skeleton.** Create the layout from
   [arch_summary.md](arch_summary.md) §15.1 (`core/{domain,kernel,planes,learning,api,daemon}`,
   `plugins/`, `adapters/`, `clients/`, `docs/{architecture,adr,runbooks}`,
   `progress/`, `tests/{unit,module,contract,integration,arch,e2e}`). Add package
@@ -277,21 +277,21 @@ Status: [ ]
     §15.1; `README.md` links `swarm-harness-project.md`, `arch_summary.md`,
     `project.md`.
 
-- [ ] **M0-T2 — Tooling: `task setup` + `task check` + `task check:fast`.**
+- [x] **M0-T2 — Tooling: `task setup` + `task check` + `task check:fast`.**
   Back with `uv`, `ruff` (format+lint), `mypy`, `pytest`, `import-linter`. Pin
   versions. Add `.pre-commit-config.yaml`.
   - DoD: `task check` runs and is green on an empty-but-structured repo;
     `task check:fast` green; versions pinned; pre-commit installed by `task
     setup`.
 
-- [ ] **M0-T3 — Base `domain` vocabulary (stubs allowed).** Define in
+- [x] **M0-T3 — Base `domain` vocabulary (stubs allowed).** Define in
   `core/domain`: `Primitive`/`Envelope`, `Event`, `Effect`, `Actor`, `RunId`,
   `Port` interfaces (`SessionPort`, `EvaluatorPort`, `StoragePort`,
   `WorkspacePort`, `Clock`, `PluginInterface`). No behavior beyond types.
   - DoD: types import cleanly; unit tests assert field presence/serialization
     round-trip for `Envelope` and `Event`; mypy clean.
 
-- [ ] **M0-T4 — Architecture guards (import direction).** Configure
+- [x] **M0-T4 — Architecture guards (import direction).** Configure
   `import-linter`/`tach` to enforce: `domain` imports nothing internal;
   `kernel → domain`; `planes → kernel, domain`; `plugins/adapters/learning →
   domain`; `clients` only via wire protocol; nothing imports `core/daemon`
@@ -301,25 +301,25 @@ Status: [ ]
     negative test under `tests/arch/` that programmatically checks the rule
     fires).
 
-- [ ] **M0-T5 — Progress logging scaffolding.** Add `progress/TEMPLATE.md`
+- [x] **M0-T5 — Progress logging scaffolding.** Add `progress/TEMPLATE.md`
   (§4 format) and `task progress:new`.
   - DoD: `task progress:new -- M0` creates `progress/M0.md` from the template.
 
-- [ ] **M0-T6 — Docs skeleton.** `docs/architecture/module-map.md` (how the
+- [x] **M0-T6 — Docs skeleton.** `docs/architecture/module-map.md` (how the
   code realizes arch_summary §5/§15), `docs/adr/0001-record-architecture-decisions.md`,
   `docs/runbooks/dev.md` (setup/run/test).
   - DoD: docs exist and are linked from `README.md`.
 
-- [ ] **M0-T7 — CI.** GitHub Actions: `task check` on push/PR (Linux first);
+- [x] **M0-T7 — CI.** GitHub Actions: `task check` on push/PR (Linux first);
   cache uv/pip; upload test summary.
   - DoD: CI config committed; a trivial failing test proves CI blocks; remove it.
 
 **Milestone M0 DoD**
-- [ ] All tasks above checked with their DoD met.
-- [ ] `task check` green locally and in CI.
-- [ ] `task arch` enforces every rule listed in M0-T4.
-- [ ] `progress/M0.md` complete; status board updated.
-- [ ] Tag `m0-done` pushed.
+- [x] All tasks above checked with their DoD met.
+- [x] `task check` green locally and in CI.
+- [x] `task arch` enforces every rule listed in M0-T4.
+- [x] `progress/M0.md` complete; status board updated.
+- [x] Tag `m0-done` pushed.
 
 ---
 

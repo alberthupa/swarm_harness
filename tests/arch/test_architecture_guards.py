@@ -1,0 +1,175 @@
+"""Executable architecture guards and programmatic negative tests (M0-T4)."""
+
+from __future__ import annotations
+
+import ast
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+DOMAIN_DIR = REPO_ROOT / "src" / "swarm_harness" / "core" / "domain"
+
+FORBIDDEN_DOMAIN_TOP_LEVEL_IMPORTS: frozenset[str] = frozenset(
+    {
+        # Session harness / process / socket I/O
+        "hc",
+        "herdr",
+        "herdr_core",
+        "subprocess",
+        "socket",
+        "pty",
+        # Database drivers & ORMs
+        "sqlite3",
+        "aiosqlite",
+        "sqlalchemy",
+        "psycopg",
+        "psycopg2",
+        "pymongo",
+        "duckdb",
+        "mysql",
+        "pymysql",
+        # HTTP / RPC / network clients
+        "urllib",
+        "http",
+        "httpx",
+        "requests",
+        "aiohttp",
+        "websockets",
+        "grpc",
+        # UI toolkits
+        "textual",
+        "rich",
+        "curses",
+        "tkinter",
+        "prompt_toolkit",
+        "urwid",
+        "pytermgui",
+    }
+)
+
+
+def find_forbidden_domain_imports(directory: Path) -> list[str]:
+    """Scan Python files under `directory` and return any forbidden external imports."""
+    violations: list[str] = []
+    for py_file in sorted(directory.rglob("*.py")):
+        tree = ast.parse(py_file.read_text(encoding="utf-8"), filename=str(py_file))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                for alias in node.names:
+                    top_level = alias.name.split(".")[0]
+                    if top_level in FORBIDDEN_DOMAIN_TOP_LEVEL_IMPORTS:
+                        violations.append(f"{py_file.name}:{node.lineno} imports '{alias.name}'")
+            elif isinstance(node, ast.ImportFrom) and node.module is not None:
+                top_level = node.module.split(".")[0]
+                if top_level in FORBIDDEN_DOMAIN_TOP_LEVEL_IMPORTS:
+                    violations.append(f"{py_file.name}:{node.lineno} imports from '{node.module}'")
+    return violations
+
+
+def _run_import_linter_on_copy(
+    tmp_path: Path,
+    relative_target: str,
+    injected_code: str,
+) -> subprocess.CompletedProcess[str]:
+    """Copy the real package + .importlinter into tmp_path, inject code, and run lint-imports."""
+    src_copy = tmp_path / "src" / "swarm_harness"
+    shutil.copytree(REPO_ROOT / "src" / "swarm_harness", src_copy)
+    shutil.copy2(REPO_ROOT / ".importlinter", tmp_path / ".importlinter")
+
+    target_file = src_copy / relative_target
+    target_file.write_text(injected_code, encoding="utf-8")
+
+    env = os.environ.copy()
+    existing_pythonpath = env.get("PYTHONPATH", "")
+    new_src = str(tmp_path / "src")
+    env["PYTHONPATH"] = (
+        f"{new_src}{os.pathsep}{existing_pythonpath}" if existing_pythonpath else new_src
+    )
+
+    return subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "from importlinter.cli import lint_imports_command; lint_imports_command()",
+            str(tmp_path / ".importlinter"),
+            "--no-cache",
+        ],
+        cwd=tmp_path,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+@pytest.mark.arch
+def test_domain_has_no_forbidden_external_imports() -> None:
+    violations = find_forbidden_domain_imports(DOMAIN_DIR)
+    assert violations == [], f"Forbidden imports found in core/domain: {violations}"
+
+
+@pytest.mark.arch
+def test_ast_guard_catches_forbidden_domain_imports(tmp_path: Path) -> None:
+    bad_file = tmp_path / "bad_domain_module.py"
+    bad_file.write_text(
+        "import sqlite3\nimport hc\nfrom httpx import Client\nfrom textual.app import App\n",
+        encoding="utf-8",
+    )
+    violations = find_forbidden_domain_imports(tmp_path)
+    assert len(violations) == 4
+    joined = "\n".join(violations)
+    assert "sqlite3" in joined
+    assert "hc" in joined
+    assert "httpx" in joined
+    assert "textual" in joined
+
+
+@pytest.mark.arch
+@pytest.mark.parametrize(
+    ("relative_target", "injected_code", "expected_contract"),
+    [
+        (
+            "core/domain/_bad_import.py",
+            "import swarm_harness.adapters.session_hc\n",
+            "Domain imports nothing internal",
+        ),
+        (
+            "core/planes/execution/_bad_cross_plane.py",
+            "import swarm_harness.core.planes.control\n",
+            "Planes are isolated from each other",
+        ),
+        (
+            "core/kernel/_bad_daemon_import.py",
+            "import swarm_harness.core.daemon\n",
+            "Nothing imports the daemon composition root",
+        ),
+        (
+            "clients/cli/_bad_core_import.py",
+            "import swarm_harness.core.kernel\n",
+            "Clients communicate via wire protocol only",
+        ),
+        (
+            "core/domain/_bad_db_import.py",
+            "import sqlite3\n",
+            "Domain never imports tech dependencies",
+        ),
+    ],
+)
+def test_import_linter_rejects_forbidden_imports(
+    tmp_path: Path,
+    relative_target: str,
+    injected_code: str,
+    expected_contract: str,
+) -> None:
+    result = _run_import_linter_on_copy(tmp_path, relative_target, injected_code)
+    combined_output = result.stdout + "\n" + result.stderr
+    assert result.returncode != 0, (
+        f"Expected lint-imports to fail for {relative_target}, but it succeeded:\n{combined_output}"
+    )
+    assert expected_contract in combined_output
+    assert "BROKEN" in combined_output

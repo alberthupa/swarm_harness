@@ -1,0 +1,47 @@
+# Module Map
+
+This document explains how the codebase realizes the hexagonal, event-sourced
+architecture defined in [arch_summary.md](../../arch_summary.md) (§5 and §15).
+
+## Package layout (`src/swarm_harness/`)
+
+| Architecture block (§5 / §15) | Package path | Allowed internal imports | Responsibility |
+| --- | --- | --- | --- |
+| Domain vocabulary & ports | `swarm_harness.core.domain` | *(none)* | Primitives, `Envelope`, `Event`, `Effect`, `Actor`, typed IDs, driven `Port` protocols, `PluginInterface`. Pure Python 3.11+ stdlib only. |
+| Run kernel | `swarm_harness.core.kernel` | `core.domain` | Command bus, authority guard, append-only event log, projections, scheduler, plugin registry. |
+| Execution plane | `swarm_harness.core.planes.execution` | `core.kernel`, `core.domain` | Agent manager, health monitor, topology service, message router, interaction engine, shared state, workspace manager. |
+| Control plane | `swarm_harness.core.planes.control` | `core.kernel`, `core.domain` | Objective manager, control policy engine, decision engine, resource governor, lifecycle/termination. |
+| Evaluation plane | `swarm_harness.core.planes.evaluation` | `core.kernel`, `core.domain` | Evaluation gateway, artifact evaluators, process diagnostics. |
+| Learning & history | `swarm_harness.core.learning` | `core.domain` | Run registry, artifact store, analytics, lesson extractor, prior store. |
+| Control API gateway | `swarm_harness.core.api` | `core.kernel`, `core.domain` | Primitive registry export, framed JSON-RPC 2.0, MCP mapping, WebSocket/SSE. |
+| Composition root | `swarm_harness.core.daemon` | any internal package | Wires concrete adapters and discovered plugins into domain ports. Never imported by any other package. |
+| Dimension plugins | `swarm_harness.plugins.*` | `core.domain` | `topology`, `interaction`, `decision`, `evaluator`, `diagnostic`, `health`, `policy`. Reactive, side-effect-free (`Effects` only). |
+| Driven adapters | `swarm_harness.adapters.*` | `core.domain` | Leaves implementing domain ports: `session_hc`, `harness_{claude,codex,opencode,pi,agy}`, `storage_sqlite`, `workspace_git`, `evaluator_{shell,llm}`. |
+| Stateless clients | `swarm_harness.clients.*` | *(wire protocol only)* | `cli`, `tui`, `agent_tool`, `operator`. Must not import `core`, `plugins`, or `adapters`. |
+
+## Enforced architectural boundaries
+
+All dependency rules above are executable and enforced on every commit and CI run via:
+
+1. **Import-graph contracts** in [.importlinter](../../.importlinter) (11 contracts checked by `lint-imports`):
+   - `domain` imports nothing internal and no DB/HTTP/UI/process/socket tech libraries.
+   - `kernel` imports only `domain`.
+   - `planes` import only `kernel` and `domain`, and the three planes (`execution`, `control`, `evaluation`) are mutually independent.
+   - `plugins`, `adapters`, and `learning` import only `domain`.
+   - `api` imports only `kernel` and `domain`.
+   - `clients` import none of `core`, `plugins`, or `adapters`.
+   - Nothing imports `core.daemon`.
+2. **AST + negative architecture tests** in [tests/arch/test_architecture_guards.py](../../tests/arch/test_architecture_guards.py):
+   - Verifies `core/domain` never imports forbidden external/stdlib packages (including uninstalled ones like `hc`, `httpx`, `textual`, `sqlalchemy`).
+   - Programmatically injects deliberate violations into isolated copies of the repository and verifies `lint-imports` fails on the expected contract.
+
+## Driven ports (`core/domain/ports.py` & `plugins.py`)
+
+| Port | Purpose |
+| --- | --- |
+| `Clock` | Deterministic time source (`now`, `monotonic`) for schedulers and staleness monitors. |
+| `SessionPort` | Agent terminal lifecycle (`spawn`, `send`, `interrupt`, `stop`, `read`, `status`, `subscribe`). |
+| `EvaluatorPort` | Independent artifact/process evaluation (`evaluate(EvaluationRequest) -> EvaluationResult`). |
+| `StoragePort` | Append-only event persistence, rebuildable projections, and artifact blobs. |
+| `WorkspacePort` | Multi-tree git/directory workspace operations (`create`, `checkout`, `branch`, `merge`, `diff`, `promote`, `list_trees`). |
+| `PluginInterface` | Side-effect-free dimension plugin contract (`on_activate`, `on_event`, `on_deactivate -> Effects`). |

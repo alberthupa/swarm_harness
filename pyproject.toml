@@ -1,0 +1,76 @@
+[build-system]
+requires = ["hatchling==1.33.0"]
+build-backend = "hatchling.build"
+
+[project]
+name = "swarm-harness"
+version = "0.1.0"
+description = "Hexagonal outer-loop runtime for heterogeneous coding-agent swarms"
+readme = "README.md"
+license = "Apache-2.0"
+requires-python = ">=3.11"
+dependencies = []
+
+[dependency-groups]
+dev = [
+  "go-task-bin==3.55.0",
+  "import-linter==2.17",
+  "mypy==2.4.1",
+  "pre-commit==4.7.0",
+  "pytest==9.2.0",
+  "ruff==0.17.6",
+]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/swarm_harness"]
+
+[tool.ruff]
+target-version = "py311"
+line-length = 100
+src = ["src", "tests", "scripts"]
+
+[tool.ruff.lint]
+select = [
+  "E",
+  "F",
+  "I",
+  "UP",
+  "B",
+  "SIM",
+  "RUF",
+  "N",
+]
+
+[tool.ruff.lint.isort]
+known-first-party = ["swarm_harness", "scripts"]
+
+[tool.ruff.format]
+quote-style = "double"
+indent-style = "space"
+
+[tool.mypy]
+python_version = "3.11"
+strict = true
+mypy_path = "src"
+warn_unreachable = true
+warn_unused_ignores = true
+
+[[tool.mypy.overrides]]
+module = ["importlinter.*"]
+ignore_missing_imports = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = ["-ra", "--strict-markers", "--strict-config"]
+markers = [
+  "unit: pure I/O-free unit tests",
+  "module: single-plane module tests on fakes",
+  "contract: plugin, adapter, and schema contract tests",
+  "schema: event and primitive schema compatibility tests",
+  "replay: projection and event-log replay tests",
+  "arch: executable architecture guard tests",
+  "integration: multi-plane integration tests on fakes",
+  "e2e: end-to-end tests against real harnesses",
+  "bench: research and benchmark suites",
+  "cross: cross-platform compatibility tests",
+]

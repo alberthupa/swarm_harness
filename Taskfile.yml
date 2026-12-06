@@ -1,0 +1,99 @@
+version: "3"
+
+tasks:
+  setup:
+    desc: Create virtualenv, sync pinned dependencies, and install pre-commit hook
+    cmds:
+      - uv sync --frozen
+      - uv run pre-commit install
+
+  format:
+    desc: Auto-format Python code with ruff
+    cmds:
+      - uv run ruff format src tests scripts
+
+  format:check:
+    desc: Check Python formatting with ruff (no changes)
+    cmds:
+      - uv run ruff format --check src tests scripts
+
+  lint:
+    desc: Run ruff linter
+    cmds:
+      - uv run ruff check src tests scripts
+
+  typecheck:
+    desc: Run mypy strict typecheck
+    cmds:
+      - uv run mypy src tests scripts
+
+  arch:
+    desc: Run executable architecture guards (import-linter + tests/arch)
+    cmds:
+      - uv run lint-imports
+      - uv run pytest tests/arch {{if .JUNIT_DIR}}--junitxml={{.JUNIT_DIR}}/arch.xml{{end}}
+
+  test:unit:
+    desc: Run pure I/O-free unit tests
+    cmds:
+      - uv run pytest tests/unit
+
+  test:core:
+    desc: Run unit, module, contract, schema, and replay tests
+    cmds:
+      - uv run pytest tests/unit tests/module tests/contract {{if .JUNIT_DIR}}--junitxml={{.JUNIT_DIR}}/core.xml{{end}}
+
+  test:integration:
+    desc: Run integration tests on fakes
+    cmds:
+      - uv run pytest tests/integration {{if .JUNIT_DIR}}--junitxml={{.JUNIT_DIR}}/integration.xml{{end}}
+
+  test:event-contract:
+    desc: Run event-contract schema compatibility checks
+    cmds:
+      - uv run pytest -m schema tests/contract {{if .JUNIT_DIR}}--junitxml={{.JUNIT_DIR}}/event-contract.xml{{end}}
+
+  test:
+    desc: Run all default test suites (unit, module, contract, integration)
+    cmds:
+      - uv run pytest tests/unit tests/module tests/contract tests/integration
+
+  test:e2e:
+    desc: Run tagged end-to-end tests against real harnesses
+    cmds:
+      - uv run python scripts/run_tagged_tests.py e2e
+
+  test:bench:
+    desc: Run tagged research and benchmark tests
+    cmds:
+      - uv run python scripts/run_tagged_tests.py bench
+
+  test:cross:
+    desc: Run tagged cross-platform compatibility tests
+    cmds:
+      - uv run python scripts/run_tagged_tests.py cross
+
+  check:fast:
+    desc: Fast local quality gate (format, lint, typecheck, unit, arch)
+    cmds:
+      - task: format:check
+      - task: lint
+      - task: typecheck
+      - task: test:unit
+      - task: arch
+
+  check:
+    desc: Full build & quality gate (identical locally and in CI)
+    cmds:
+      - task: format:check
+      - task: lint
+      - task: typecheck
+      - task: test:core
+      - task: arch
+      - task: test:integration
+      - task: test:event-contract
+
+  progress:new:
+    desc: "Create a new milestone progress file from template (usage: task progress:new -- M0)"
+    cmds:
+      - uv run python scripts/new_progress.py {{.CLI_ARGS}}
