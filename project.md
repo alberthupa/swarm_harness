@@ -95,7 +95,7 @@ blocked. Update the *Status* and *Reviewed by* columns when a milestone closes.
 | M0 — Repo bootstrap & `task check` gate | [x] | [x] | PASS | Reviewed & PASS ([M0-check.md](progress/checks/M0-check.md)); tag `m0-done` |
 | M1 — Domain, registry, command bus, event log | [x] | [x] | PASS | Re-checked ([M1-check.md](progress/checks/M1-check.md)); both prior findings fixed, repro 8/8 green; tag `m1-done` @ `d062a39` |
 | M2 — Persistence, projections, replay | [x] | [x] | PASS | Reviewed & PASS ([M2-check.md](progress/checks/M2-check.md)); tag `m2-done` @ `e30d7e5` |
-| M3 — Session port + `hc` adapter + fake harness | [~] | [x] | — | Code landed (`m3-done`); awaiting checker review |
+| M3 — Session port + `hc` adapter + fake harness | [x] | [x] | PASS | Reviewed & accepted ([M3-check.md](progress/checks/M3-check.md), PASS-WITH-NITS); fake/hc share kit, real-hc e2e 8/8; tag `m3-done` @ `2df409c`. Follow-up nit tracked as M4-T6 |
 | M4 — Execution plane: agents, topology, router, shared state | [ ] | [ ] | — | |
 | M5 — Control + evaluation planes; first end-to-end loop | [ ] | [ ] | — | |
 | M6 — Prototype parity, health, limits, durability | [ ] | [ ] | — | |
@@ -434,7 +434,7 @@ Reference: arch_summary §13.1–13.4, §8.5, §15.
 **Goal:** the only way agents are launched is through a session port; `hc` is one
 adapter; a fake harness makes everything testable without live models.
 
-Status: [~]
+Status: [x]  (checker: PASS-WITH-NITS accepted as PASS, [M3-check.md](progress/checks/M3-check.md); nit tracked as M4-T6)
 
 Reference: arch_summary §10.6 (`hc` contract), §10.7 (capability descriptor),
 §5.1 driven adapters, §10.8 (harness matrix as adapter-owned data).
@@ -510,9 +510,19 @@ Reference: arch_summary §10.1, §10.3 (topology matrix), §10.4 (interactions),
   - DoD: plugin conformance suite passed by each; engine emits
   `phase.exit_condition_met` correctly.
 
+- [ ] **M4-T6 — Trust journal lifecycle & startup wiring (M3 follow-up).** Wire
+  `HarnessDriverPort.setup_trust` / `teardown_trust` around `session.spawn` and
+  session stop/kill in the execution plane / `SessionSpawnEffectDispatcher`, and
+  invoke `reconcile_trust(active_run_ids=...)` during startup reconciliation
+  (`core/daemon` / `AgentManager`).
+  - DoD: bus-driven test spawns and stops a `CodexHarnessDriver` agent and
+  asserts trust lease acquisition and teardown; startup reconciliation test
+  proves stale trust leases are cleaned on daemon boot.
+
 **Milestone M4 DoD**
 - [ ] Topology + router enforcement proven by the matrix tests.
 - [ ] Shared-state primitives go only through the bus.
+- [ ] Harness trust journal wired into spawn/stop lifecycle and startup reconciliation (M4-T6).
 - [ ] Tag `m4-done` pushed; progress logged.
 
 ---
