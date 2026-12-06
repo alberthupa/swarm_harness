@@ -1,0 +1,826 @@
+"""Execution-plane AgentManager: lifecycle state machine & session orchestration (M4-T1, M4-T6)."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping, Sequence
+from typing import Any
+
+from swarm_harness.core.domain import (
+    ACTIVE_AGENT_STATES,
+    Actor,
+    ActorKind,
+    AgentLifecycleState,
+    AgentRecord,
+    CommandId,
+    CommandReply,
+    CommandStatus,
+    Envelope,
+    EnvelopeId,
+    EventId,
+    HarnessDriverError,
+    HarnessDriverPort,
+    InvalidAgentTransitionError,
+    PrimitiveMode,
+    RunId,
+    SessionEvent,
+    SessionEventKind,
+    SessionPort,
+    TrustReconciliationReport,
+    parse_agent_state,
+    session_state_to_agent_state,
+    validate_agent_transition,
+)
+from swarm_harness.core.kernel import (
+    CommandBus,
+    CommandContext,
+    EmittedEvent,
+    HandlerOutput,
+    PendingEffectSpec,
+    SessionSpawnEffectDispatcher,
+    build_launch_request,
+    serialize_spawn_spec,
+)
+
+
+def _reject(
+    ctx: CommandContext,
+    *,
+    reason: str,
+    error_code: str,
+) -> HandlerOutput:
+    return HandlerOutput(
+        events=(
+            EmittedEvent(
+                event_type="primitive.rejected",
+                payload={
+                    "command_id": str(ctx.envelope.command_id),
+                    "envelope_id": str(ctx.envelope.envelope_id),
+                    "primitive": ctx.envelope.primitive,
+                    "reason": reason,
+                    "error_code": error_code,
+                },
+            ),
+        ),
+        status=CommandStatus.REJECTED,
+        reason=reason,
+        error_code=error_code,
+    )
+
+
+class AgentManager:
+    """Manages agent lifecycle transitions and session-port dispatch strictly via CommandBus.
+
+    Invariants (arch_summary.md §3.2, §10.1, §10.6):
+    - Never mutates projections or event logs directly; all state changes flow through bus handlers.
+    - Every session spawn, stop, send, and interrupt runs strictly post-commit via SessionPort.
+    - Every HarnessDriverPort trust lease is acquired before spawn and torn down on stop/kill.
+    """
+
+    def __init__(
+        self,
+        bus: CommandBus,
+        session_port: SessionPort,
+        *,
+        drivers: Mapping[str, HarnessDriverPort] | None = None,
+        effect_dispatcher: SessionSpawnEffectDispatcher | None = None,
+        attach_dispatcher: bool = True,
+    ) -> None:
+        self._bus = bus
+        self._session_port = session_port
+        self._drivers: dict[str, HarnessDriverPort] = dict(drivers) if drivers is not None else {}
+        self._dispatcher = (
+            effect_dispatcher
+            if effect_dispatcher is not None
+            else SessionSpawnEffectDispatcher(session_port, drivers=self._drivers)
+        )
+        self._seq_counter = 0
+
+        if attach_dispatcher:
+            self._bus.set_effect_dispatcher(self._dispatcher)
+
+        self._register_handlers()
+
+    @property
+    def effect_dispatcher(self) -> SessionSpawnEffectDispatcher:
+        return self._dispatcher
+
+    @property
+    def drivers(self) -> Mapping[str, HarnessDriverPort]:
+        return dict(self._drivers)
+
+    def register_driver(self, driver: HarnessDriverPort) -> None:
+        """Register an additional HarnessDriverPort."""
+        self._drivers[driver.harness_id] = driver
+
+    def session_id_for(self, run_id: RunId, agent_id: str) -> str | None:
+        """Return the current bound session_id for `(run_id, agent_id)` if known."""
+        live_sid = self._dispatcher.session_id_for(run_id, agent_id)
+        if live_sid is not None:
+            return live_sid
+        proj = self._bus.state_store.projections(run_id)
+        rec = proj.roster.agents.get(agent_id)
+        if rec is not None and rec.session_id is not None:
+            return rec.session_id
+        return None
+
+    def get_agent(self, run_id: RunId, agent_id: str) -> AgentRecord | None:
+        """Return the projected AgentRecord for `(run_id, agent_id)` if present."""
+        return self._bus.state_store.projections(run_id).roster.agents.get(agent_id)
+
+    def reconcile_trust(
+        self,
+        *,
+        active_run_ids: Sequence[RunId] | None = None,
+    ) -> dict[str, TrustReconciliationReport]:
+        """Invoke `reconcile_trust` on every registered HarnessDriverPort (M4-T6)."""
+        reports: dict[str, TrustReconciliationReport] = {}
+        for harness_id, driver in sorted(self._drivers.items()):
+            reports[harness_id] = driver.reconcile_trust(active_run_ids=active_run_ids)
+        return reports
+
+    def _next_cmd_ids(self, prefix: str) -> tuple[EnvelopeId, CommandId]:
+        self._seq_counter += 1
+        token = f"{prefix}_{self._seq_counter:06d}"
+        return EnvelopeId(f"env_{token}"), CommandId(f"cmd_{token}")
+
+    def _resolve_session_owner(
+        self,
+        event: SessionEvent,
+        *,
+        explicit_agent_id: str | None = None,
+    ) -> tuple[RunId | None, str | None]:
+        run_id = event.run_id
+        agent_id = explicit_agent_id
+        if agent_id is None and isinstance(event.data.get("agent_id"), str):
+            agent_id = str(event.data["agent_id"])
+        if agent_id is None:
+            raw_labels = event.data.get("labels")
+            if isinstance(raw_labels, Mapping) and isinstance(raw_labels.get("swarm_agent"), str):
+                agent_id = str(raw_labels["swarm_agent"])
+        if run_id is None or agent_id is None:
+            for (rid, aid), sid in self._dispatcher.sessions_by_agent.items():
+                if sid == event.session_id:
+                    run_id = run_id if run_id is not None else rid
+                    agent_id = agent_id if agent_id is not None else aid
+                    break
+        if run_id is None or agent_id is None:
+            try:
+                status = self._session_port.status(event.session_id)
+            except Exception:
+                return run_id, agent_id
+            run_id = run_id if run_id is not None else status.run_id
+            agent_id = agent_id if agent_id is not None else status.agent_id
+        return run_id, agent_id
+
+    def ingest_session_event(
+        self,
+        event: SessionEvent,
+        *,
+        agent_id: str | None = None,
+        cause: EventId | None = None,
+    ) -> CommandReply | None:
+        """Translate a SessionPort push event into an `observe_session` primitive on CommandBus."""
+        if event.kind not in {
+            SessionEventKind.CREATED,
+            SessionEventKind.STATUS,
+            SessionEventKind.FINISHED,
+            SessionEventKind.LOST,
+            SessionEventKind.RESTARTED,
+        }:
+            return None
+        if event.state is None:
+            return None
+
+        run_id, resolved_agent_id = self._resolve_session_owner(event, explicit_agent_id=agent_id)
+        if run_id is None or resolved_agent_id is None:
+            return None
+
+        target_state = session_state_to_agent_state(event.state)
+        summary_parts: list[str] = []
+        if event.reason:
+            summary_parts.append(event.reason)
+        if event.blocked_kind:
+            summary_parts.append(f"blocked:{event.blocked_kind}")
+        if isinstance(event.data.get("message"), str) and event.data["message"]:
+            summary_parts.append(str(event.data["message"]))
+        if event.exit_code is not None:
+            summary_parts.append(f"exit_code={event.exit_code}")
+
+        params: dict[str, Any] = {
+            "session_id": event.session_id,
+            "agent_id": resolved_agent_id,
+            "state": target_state.value,
+        }
+        if summary_parts:
+            params["summary"] = "; ".join(summary_parts)
+
+        env_id, cmd_id = self._next_cmd_ids("obs")
+        return self._bus.dispatch(
+            Envelope(
+                envelope_id=env_id,
+                command_id=cmd_id,
+                run_id=run_id,
+                actor=Actor(kind=ActorKind.SERVICE, id="session_observer"),
+                mode=PrimitiveMode.COMMAND,
+                primitive="observe_session",
+                params=params,
+                cause=cause,
+            )
+        )
+
+    def report_stall(
+        self,
+        run_id: RunId,
+        agent_id: str,
+        *,
+        reason: str,
+        previous_state: str = "healthy",
+        cause: EventId | None = None,
+    ) -> CommandReply:
+        """Emit a stall health transition through `agent.health.changed` via CommandBus."""
+        env_id, cmd_id = self._next_cmd_ids("stall")
+        return self._bus.dispatch(
+            Envelope(
+                envelope_id=env_id,
+                command_id=cmd_id,
+                run_id=run_id,
+                actor=Actor(kind=ActorKind.SERVICE, id="health_monitor"),
+                mode=PrimitiveMode.COMMAND,
+                primitive="agent.health.changed",
+                params={
+                    "agent_id": agent_id,
+                    "previous_state": previous_state,
+                    "new_state": "stalled",
+                    "reason": reason,
+                },
+                cause=cause,
+            )
+        )
+
+    def _require_driver(self, harness: str) -> HarnessDriverPort:
+        driver = self._drivers.get(harness)
+        if driver is None:
+            known = sorted(self._drivers.keys())
+            msg = f"No HarnessDriverPort registered for harness '{harness}' (registered: {known})"
+            raise HarnessDriverError(msg)
+        return driver
+
+    def _build_spawn_events_and_effect(
+        self,
+        run_id: RunId,
+        params: Mapping[str, Any],
+    ) -> tuple[EmittedEvent, PendingEffectSpec, dict[str, Any]]:
+        agent_id = str(params["agent_id"])
+        harness = str(params["harness"])
+        driver = self._require_driver(harness)
+        plan = driver.resolve_launch(build_launch_request(run_id, params))
+
+        resolved_dict = plan.resolved_settings.to_dict()
+        descriptor_dict = plan.capability_descriptor.to_dict()
+        fingerprint = plan.resolved_settings.pairing_fingerprint()
+
+        payload: dict[str, Any] = {
+            "agent_id": agent_id,
+            "harness": harness,
+            "model": plan.resolved_settings.resolved_model,
+            "effort": plan.resolved_settings.resolved_effort,
+            "options": (
+                dict(params.get("options", {}))
+                if isinstance(params.get("options"), Mapping)
+                else {}
+            ),
+            "status": AgentLifecycleState.STARTING.value,
+            "resolved_settings": resolved_dict,
+            "capability_descriptor": descriptor_dict,
+            "pairing_fingerprint": fingerprint,
+        }
+        if params.get("role") is not None:
+            payload["role"] = str(params["role"])
+
+        event = EmittedEvent(event_type="agent.spawned", payload=payload)
+        effect = PendingEffectSpec(
+            kind="session.spawn",
+            target_id=agent_id,
+            payload={"spawn_spec": serialize_spawn_spec(plan.spawn_spec)},
+            supports_dedup=True,
+        )
+        result = {
+            "agent_id": agent_id,
+            "harness": harness,
+            "status": AgentLifecycleState.STARTING.value,
+            "resolved_settings": resolved_dict,
+            "capability_descriptor": descriptor_dict,
+            "pairing_fingerprint": fingerprint,
+        }
+        return event, effect, result
+
+    def _register_handlers(self) -> None:
+        self._bus.register_handler("agent.spawn", self._handle_agent_spawn)
+        self._bus.register_handler("agent.kill", self._handle_agent_kill)
+        self._bus.register_handler("agent.restart", self._handle_agent_restart)
+        self._bus.register_handler("agents.expand", self._handle_agents_expand)
+        self._bus.register_handler("agents.reduce", self._handle_agents_reduce)
+        self._bus.register_handler("agent.send", self._handle_agent_send)
+        self._bus.register_handler("pairing.replace", self._handle_pairing_replace)
+        self._bus.register_handler("observe_session", self._handle_observe_session)
+        self._bus.register_handler("agent.health.changed", self._handle_agent_health_changed)
+
+    def _roster_for(self, ctx: CommandContext) -> Mapping[str, AgentRecord]:
+        proj = (
+            ctx.projections
+            if ctx.projections is not None
+            else self._bus.state_store.projections(ctx.envelope.run_id)
+        )
+        return proj.roster.agents
+
+    def _handle_agent_spawn(self, ctx: CommandContext) -> HandlerOutput:
+        agent_id = str(ctx.envelope.params["agent_id"])
+        existing = self._roster_for(ctx).get(agent_id)
+        if existing is not None:
+            cur_state = parse_agent_state(existing.status)
+            if cur_state in ACTIVE_AGENT_STATES:
+                return _reject(
+                    ctx,
+                    reason=f"Agent '{agent_id}' is already active (state={cur_state.value})",
+                    error_code="agent_already_active",
+                )
+            try:
+                validate_agent_transition(agent_id, cur_state, AgentLifecycleState.STARTING)
+            except InvalidAgentTransitionError as exc:
+                return _reject(ctx, reason=str(exc), error_code="invalid_agent_transition")
+
+        event, effect, result = self._build_spawn_events_and_effect(
+            ctx.envelope.run_id,
+            ctx.envelope.params,
+        )
+        return HandlerOutput(events=(event,), pending_effects=(effect,), result=result)
+
+    def _handle_agent_kill(self, ctx: CommandContext) -> HandlerOutput:
+        params = ctx.envelope.params
+        agent_id = str(params["agent_id"])
+        reason = str(params.get("reason", "killed"))
+        existing = self._roster_for(ctx).get(agent_id)
+        if existing is None:
+            return _reject(
+                ctx,
+                reason=f"Unknown agent '{agent_id}'",
+                error_code="agent_not_found",
+            )
+
+        cur_state = parse_agent_state(existing.status)
+        if cur_state is AgentLifecycleState.EXITED:
+            return _reject(
+                ctx,
+                reason=f"Agent '{agent_id}' has already exited",
+                error_code="agent_already_exited",
+            )
+
+        session_id = self.session_id_for(ctx.envelope.run_id, agent_id)
+        killed_payload: dict[str, Any] = {
+            "agent_id": agent_id,
+            "reason": reason,
+            "status": AgentLifecycleState.EXITED.value,
+        }
+        exited_payload: dict[str, Any] = {
+            "agent_id": agent_id,
+            "reason": reason,
+        }
+        if session_id is not None:
+            exited_payload["session_id"] = session_id
+
+        stop_payload: dict[str, Any] = {"agent_id": agent_id, "remove": True}
+        if session_id is not None:
+            stop_payload["session_id"] = session_id
+
+        return HandlerOutput(
+            events=(
+                EmittedEvent(event_type="agent.killed", payload=killed_payload),
+                EmittedEvent(event_type="agent.exited", payload=exited_payload),
+            ),
+            pending_effects=(
+                PendingEffectSpec(
+                    kind="session.stop",
+                    target_id=agent_id,
+                    payload=stop_payload,
+                    supports_dedup=True,
+                ),
+            ),
+            result={
+                "agent_id": agent_id,
+                "status": AgentLifecycleState.EXITED.value,
+                "reason": reason,
+            },
+        )
+
+    def _handle_agent_restart(self, ctx: CommandContext) -> HandlerOutput:
+        params = ctx.envelope.params
+        agent_id = str(params["agent_id"])
+        reason = str(params.get("reason", "restarted"))
+        existing = self._roster_for(ctx).get(agent_id)
+        if existing is None:
+            return _reject(
+                ctx,
+                reason=f"Unknown agent '{agent_id}'",
+                error_code="agent_not_found",
+            )
+
+        driver = self._require_driver(existing.harness)
+        relaunch_params: dict[str, Any] = {
+            "agent_id": agent_id,
+            "harness": existing.harness,
+            "model": existing.model,
+            "effort": existing.effort,
+            "options": dict(existing.options),
+        }
+        plan = driver.resolve_launch(build_launch_request(ctx.envelope.run_id, relaunch_params))
+
+        old_session_id = self.session_id_for(ctx.envelope.run_id, agent_id)
+        effects: list[PendingEffectSpec] = []
+        if old_session_id is not None:
+            effects.append(
+                PendingEffectSpec(
+                    kind="session.stop",
+                    target_id=agent_id,
+                    payload={"agent_id": agent_id, "session_id": old_session_id, "remove": True},
+                    supports_dedup=True,
+                )
+            )
+        effects.append(
+            PendingEffectSpec(
+                kind="session.spawn",
+                target_id=agent_id,
+                payload={"spawn_spec": serialize_spawn_spec(plan.spawn_spec)},
+                supports_dedup=True,
+            )
+        )
+
+        return HandlerOutput(
+            events=(
+                EmittedEvent(
+                    event_type="agent.restarted",
+                    payload={
+                        "agent_id": agent_id,
+                        "reason": reason,
+                        "status": AgentLifecycleState.STARTING.value,
+                    },
+                ),
+            ),
+            pending_effects=tuple(effects),
+            result={
+                "agent_id": agent_id,
+                "status": AgentLifecycleState.STARTING.value,
+                "restarts": existing.restarts + 1,
+            },
+        )
+
+    def _handle_agents_expand(self, ctx: CommandContext) -> HandlerOutput:
+        raw_agents = ctx.envelope.params["agents"]
+        roster = self._roster_for(ctx)
+        events: list[EmittedEvent] = []
+        effects: list[PendingEffectSpec] = []
+        spawned_ids: list[str] = []
+        seen_ids: set[str] = set()
+
+        for item in raw_agents:
+            if not isinstance(item, Mapping):
+                return _reject(
+                    ctx,
+                    reason="Each item in 'agents' must be an object",
+                    error_code="invalid_agent_spec",
+                )
+            if not all(k in item for k in ("agent_id", "harness", "model")):
+                return _reject(
+                    ctx,
+                    reason="Each agent spec requires 'agent_id', 'harness', and 'model'",
+                    error_code="invalid_agent_spec",
+                )
+            aid = str(item["agent_id"])
+            if aid in seen_ids or (
+                aid in roster and parse_agent_state(roster[aid].status) in ACTIVE_AGENT_STATES
+            ):
+                return _reject(
+                    ctx,
+                    reason=f"Agent '{aid}' is duplicate or already active",
+                    error_code="agent_already_active",
+                )
+            seen_ids.add(aid)
+            ev, eff, _ = self._build_spawn_events_and_effect(ctx.envelope.run_id, item)
+            events.append(ev)
+            effects.append(eff)
+            spawned_ids.append(aid)
+
+        return HandlerOutput(
+            events=tuple(events),
+            pending_effects=tuple(effects),
+            result={"spawned_agent_ids": spawned_ids},
+        )
+
+    def _handle_agents_reduce(self, ctx: CommandContext) -> HandlerOutput:
+        agent_ids = [str(aid) for aid in ctx.envelope.params["agent_ids"]]
+        reason = str(ctx.envelope.params.get("reason", "reduced"))
+        roster = self._roster_for(ctx)
+
+        events: list[EmittedEvent] = []
+        effects: list[PendingEffectSpec] = []
+        for aid in agent_ids:
+            existing = roster.get(aid)
+            if existing is None:
+                return _reject(
+                    ctx,
+                    reason=f"Unknown agent '{aid}'",
+                    error_code="agent_not_found",
+                )
+            session_id = self.session_id_for(ctx.envelope.run_id, aid)
+            events.append(
+                EmittedEvent(
+                    event_type="agent.killed",
+                    payload={
+                        "agent_id": aid,
+                        "reason": reason,
+                        "status": AgentLifecycleState.EXITED.value,
+                    },
+                )
+            )
+            exited_payload: dict[str, Any] = {"agent_id": aid, "reason": reason}
+            stop_payload: dict[str, Any] = {"agent_id": aid, "remove": True}
+            if session_id is not None:
+                exited_payload["session_id"] = session_id
+                stop_payload["session_id"] = session_id
+            events.append(EmittedEvent(event_type="agent.exited", payload=exited_payload))
+            effects.append(
+                PendingEffectSpec(
+                    kind="session.stop",
+                    target_id=aid,
+                    payload=stop_payload,
+                    supports_dedup=True,
+                )
+            )
+
+        return HandlerOutput(
+            events=tuple(events),
+            pending_effects=tuple(effects),
+            result={"reduced_agent_ids": agent_ids},
+        )
+
+    def _handle_agent_send(self, ctx: CommandContext) -> HandlerOutput:
+        params = ctx.envelope.params
+        agent_id = str(params["agent_id"])
+        text = str(params["text"])
+        existing = self._roster_for(ctx).get(agent_id)
+        if existing is None:
+            return _reject(
+                ctx,
+                reason=f"Unknown agent '{agent_id}'",
+                error_code="agent_not_found",
+            )
+        cur_state = parse_agent_state(existing.status)
+        if cur_state in {
+            AgentLifecycleState.EXITED,
+            AgentLifecycleState.FAILED,
+            AgentLifecycleState.DONE,
+        }:
+            return _reject(
+                ctx,
+                reason=f"Cannot send to agent '{agent_id}' in terminal state '{cur_state.value}'",
+                error_code="agent_not_running",
+            )
+
+        send_payload: dict[str, Any] = {
+            "agent_id": agent_id,
+            "text": text,
+            "wait_until_idle": True,
+            "force": False,
+        }
+        live_sid = self.session_id_for(ctx.envelope.run_id, agent_id)
+        if live_sid is not None:
+            send_payload["session_id"] = live_sid
+
+        return HandlerOutput(
+            events=(
+                EmittedEvent(
+                    event_type="agent.directive.sent",
+                    payload={"agent_id": agent_id, "text": text},
+                ),
+            ),
+            pending_effects=(
+                PendingEffectSpec(
+                    kind="session.send",
+                    target_id=agent_id,
+                    payload=send_payload,
+                    supports_dedup=False,
+                ),
+            ),
+            result={"agent_id": agent_id, "queued": True},
+        )
+
+    def _handle_pairing_replace(self, ctx: CommandContext) -> HandlerOutput:
+        params = ctx.envelope.params
+        agent_id = str(params["agent_id"])
+        harness = str(params["harness"])
+        existing = self._roster_for(ctx).get(agent_id)
+        if existing is None:
+            return _reject(
+                ctx,
+                reason=f"Unknown agent '{agent_id}'",
+                error_code="agent_not_found",
+            )
+
+        driver = self._require_driver(harness)
+        plan = driver.resolve_launch(build_launch_request(ctx.envelope.run_id, params))
+
+        resolved_dict = plan.resolved_settings.to_dict()
+        descriptor_dict = plan.capability_descriptor.to_dict()
+        fingerprint = plan.resolved_settings.pairing_fingerprint()
+
+        payload: dict[str, Any] = {
+            "agent_id": agent_id,
+            "harness": harness,
+            "model": plan.resolved_settings.resolved_model,
+            "reason": str(params.get("reason", "pairing_replaced")),
+            "options": (
+                dict(params.get("options", {}))
+                if isinstance(params.get("options"), Mapping)
+                else {}
+            ),
+            "resolved_settings": resolved_dict,
+            "capability_descriptor": descriptor_dict,
+            "pairing_fingerprint": fingerprint,
+        }
+
+        effects: list[PendingEffectSpec] = []
+        old_session_id = self.session_id_for(ctx.envelope.run_id, agent_id)
+        if old_session_id is not None:
+            effects.append(
+                PendingEffectSpec(
+                    kind="session.stop",
+                    target_id=agent_id,
+                    payload={"agent_id": agent_id, "session_id": old_session_id, "remove": True},
+                    supports_dedup=True,
+                )
+            )
+        effects.append(
+            PendingEffectSpec(
+                kind="session.spawn",
+                target_id=agent_id,
+                payload={"spawn_spec": serialize_spawn_spec(plan.spawn_spec)},
+                supports_dedup=True,
+            )
+        )
+
+        return HandlerOutput(
+            events=(
+                EmittedEvent(event_type="pairing.replaced", payload=payload),
+                EmittedEvent(
+                    event_type="agent.state.changed",
+                    payload={
+                        "agent_id": agent_id,
+                        "previous_state": parse_agent_state(existing.status).value,
+                        "state": AgentLifecycleState.STARTING.value,
+                    },
+                ),
+            ),
+            pending_effects=tuple(effects),
+            result={
+                "agent_id": agent_id,
+                "harness": harness,
+                "resolved_settings": resolved_dict,
+                "capability_descriptor": descriptor_dict,
+                "pairing_fingerprint": fingerprint,
+            },
+        )
+
+    def _handle_observe_session(self, ctx: CommandContext) -> HandlerOutput:
+        params = ctx.envelope.params
+        agent_id = str(params["agent_id"])
+        session_id = str(params["session_id"])
+        raw_state = str(params["state"])
+        summary = str(params["summary"]) if params.get("summary") is not None else None
+
+        existing = self._roster_for(ctx).get(agent_id)
+        if existing is None:
+            return _reject(
+                ctx,
+                reason=f"Unknown agent '{agent_id}'",
+                error_code="agent_not_found",
+            )
+
+        try:
+            current_state = parse_agent_state(existing.status)
+            target_state = validate_agent_transition(agent_id, current_state, raw_state)
+        except (ValueError, InvalidAgentTransitionError) as exc:
+            return _reject(
+                ctx,
+                reason=str(exc),
+                error_code="invalid_agent_transition",
+            )
+
+        state_payload: dict[str, Any] = {
+            "agent_id": agent_id,
+            "previous_state": current_state.value,
+            "state": target_state.value,
+            "session_id": session_id,
+        }
+        if summary is not None:
+            state_payload["summary"] = summary
+
+        emitted: list[EmittedEvent] = [
+            EmittedEvent(event_type="agent.state.changed", payload=state_payload)
+        ]
+
+        if target_state is AgentLifecycleState.BLOCKED:
+            blocked_payload: dict[str, Any] = {
+                "agent_id": agent_id,
+                "session_id": session_id,
+            }
+            if summary is not None:
+                blocked_payload["reason"] = summary
+            emitted.append(EmittedEvent(event_type="agent.blocked", payload=blocked_payload))
+        elif target_state is AgentLifecycleState.EXITED:
+            exited_payload: dict[str, Any] = {
+                "agent_id": agent_id,
+                "session_id": session_id,
+            }
+            if summary is not None:
+                exited_payload["reason"] = summary
+                if "exit_code=" in summary:
+                    code_part = summary.split("exit_code=", 1)[1].split(";", 1)[0].strip()
+                    if code_part.lstrip("-").isdigit():
+                        exited_payload["exit_code"] = int(code_part)
+            emitted.append(EmittedEvent(event_type="agent.exited", payload=exited_payload))
+        elif target_state is AgentLifecycleState.LOST:
+            lost_payload: dict[str, Any] = {"agent_id": agent_id, "session_id": session_id}
+            if summary is not None:
+                lost_payload["reason"] = summary
+            emitted.append(EmittedEvent(event_type="agent.lost", payload=lost_payload))
+        elif target_state is AgentLifecycleState.FAILED:
+            failed_payload: dict[str, Any] = {"agent_id": agent_id, "session_id": session_id}
+            if summary is not None:
+                failed_payload["reason"] = summary
+            emitted.append(EmittedEvent(event_type="agent.failed", payload=failed_payload))
+        elif target_state is AgentLifecycleState.DONE:
+            emitted.append(
+                EmittedEvent(
+                    event_type="agent.done",
+                    payload={"agent_id": agent_id, "session_id": session_id},
+                )
+            )
+
+        return HandlerOutput(
+            events=tuple(emitted),
+            result={
+                "agent_id": agent_id,
+                "previous_state": current_state.value,
+                "state": target_state.value,
+                "session_id": session_id,
+            },
+        )
+
+    def _handle_agent_health_changed(self, ctx: CommandContext) -> HandlerOutput:
+        params = ctx.envelope.params
+        agent_id = str(params["agent_id"])
+        previous_state = str(params["previous_state"])
+        new_state = str(params["new_state"])
+        reason = str(params["reason"])
+
+        existing = self._roster_for(ctx).get(agent_id)
+        if existing is None:
+            return _reject(
+                ctx,
+                reason=f"Unknown agent '{agent_id}'",
+                error_code="agent_not_found",
+            )
+
+        emitted: list[EmittedEvent] = [
+            EmittedEvent(
+                event_type="agent.health.changed",
+                payload={
+                    "agent_id": agent_id,
+                    "previous_state": previous_state,
+                    "new_state": new_state,
+                    "reason": reason,
+                },
+            )
+        ]
+        if new_state == "stalled":
+            emitted.append(
+                EmittedEvent(
+                    event_type="agent.stalled",
+                    payload={
+                        "agent_id": agent_id,
+                        "reason": reason,
+                        "previous_state": previous_state,
+                    },
+                )
+            )
+
+        return HandlerOutput(
+            events=tuple(emitted),
+            result={
+                "agent_id": agent_id,
+                "previous_state": previous_state,
+                "new_state": new_state,
+            },
+        )
+
+
+__all__ = ["AgentManager"]

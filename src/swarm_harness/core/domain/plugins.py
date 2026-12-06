@@ -10,6 +10,7 @@ from swarm_harness.core.domain.effects import Effects
 from swarm_harness.core.domain.events import Event
 from swarm_harness.core.domain.ids import PhaseId, RunId
 from swarm_harness.core.domain.ports import Clock
+from swarm_harness.core.domain.topology import TopologyConfig, TopologyGraph, TopologyKind
 
 
 class PluginKind(StrEnum):
@@ -64,4 +65,14 @@ class PluginInterface(Protocol):
     def on_deactivate(self, ctx: PluginContext) -> Effects: ...
 
 
-__all__ = ["PluginContext", "PluginInterface", "PluginKind"]
+@runtime_checkable
+class TopologyPlugin(PluginInterface, Protocol):
+    """Topology plugin specialization: pure `config -> TopologyGraph` builder (arch §9)."""
+
+    @property
+    def topology_kind(self) -> TopologyKind: ...
+
+    def build_graph(self, config: TopologyConfig, *, revision: int = 0) -> TopologyGraph: ...
+
+
+__all__ = ["PluginContext", "PluginInterface", "PluginKind", "TopologyPlugin"]

@@ -139,6 +139,31 @@ class HarnessDriverError(SwarmDomainError):
     """Raised when a harness driver cannot resolve launch settings or trust setup."""
 
 
+class InvalidAgentTransitionError(SwarmDomainError):
+    """Raised when an agent lifecycle state transition violates the state machine (arch §10.1)."""
+
+    def __init__(self, agent_id: str, current_state: str, target_state: str) -> None:
+        super().__init__(
+            f"Invalid lifecycle transition for agent '{agent_id}': "
+            f"'{current_state}' -> '{target_state}'"
+        )
+        self.agent_id = agent_id
+        self.current_state = current_state
+        self.target_state = target_state
+
+
+class TopologyViolationError(SwarmDomainError):
+    """Raised when a topology configuration or graph evaluation is invalid."""
+
+
+class PluginError(SwarmDomainError):
+    """Raised when plugin discovery, registration, or config validation fails."""
+
+
+class SharedStateError(SwarmDomainError):
+    """Raised when a shared-state operation violates domain invariants."""
+
+
 __all__ = [
     "AuthorizationError",
     "BlobNotFoundError",
@@ -147,15 +172,19 @@ __all__ = [
     "EventSchemaCompatibilityError",
     "HarnessDriverError",
     "InternalPrincipalRequiredError",
+    "InvalidAgentTransitionError",
     "InvalidParamsError",
+    "PluginError",
     "SequenceConflictError",
     "SessionBlockedError",
     "SessionError",
     "SessionNotFoundError",
     "SessionNotReadyError",
     "SessionTransportError",
+    "SharedStateError",
     "StaleRevisionError",
     "StorageError",
     "SwarmDomainError",
+    "TopologyViolationError",
     "UnknownPrimitiveError",
 ]

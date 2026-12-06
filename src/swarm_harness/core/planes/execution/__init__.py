@@ -1,1 +1,21 @@
-"""Execution plane: agent manager, topology, router, interaction engine, shared state, workspace."""
+"""Execution plane: agent manager, topology, message router, shared state, interaction engine."""
+
+from swarm_harness.core.planes.execution.agent_manager import AgentManager
+from swarm_harness.core.planes.execution.interaction_engine import InteractionProtocolEngine
+from swarm_harness.core.planes.execution.router import (
+    BROADCAST_TARGETS,
+    MessageRouter,
+    format_routed_message,
+)
+from swarm_harness.core.planes.execution.shared_state import SharedStateService
+from swarm_harness.core.planes.execution.topology import TopologyService
+
+__all__ = [
+    "BROADCAST_TARGETS",
+    "AgentManager",
+    "InteractionProtocolEngine",
+    "MessageRouter",
+    "SharedStateService",
+    "TopologyService",
+    "format_routed_message",
+]

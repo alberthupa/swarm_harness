@@ -1,4 +1,50 @@
 {
+  "agent.blocked": {
+    "event_type": "agent.blocked",
+    "fields": [
+      {"name": "agent_id", "required": true, "type": "string"},
+      {"name": "session_id", "required": false, "type": "string"},
+      {"name": "reason", "required": false, "type": "string"}
+    ],
+    "schema_version": 1
+  },
+  "agent.directive.sent": {
+    "event_type": "agent.directive.sent",
+    "fields": [
+      {"name": "agent_id", "required": true, "type": "string"},
+      {"name": "text", "required": true, "type": "string"}
+    ],
+    "schema_version": 1
+  },
+  "agent.exited": {
+    "event_type": "agent.exited",
+    "fields": [
+      {"name": "agent_id", "required": true, "type": "string"},
+      {"name": "session_id", "required": false, "type": "string"},
+      {"name": "exit_code", "required": false, "type": "integer"},
+      {"name": "reason", "required": false, "type": "string"}
+    ],
+    "schema_version": 1
+  },
+  "agent.killed": {
+    "event_type": "agent.killed",
+    "fields": [
+      {"name": "agent_id", "required": true, "type": "string"},
+      {"name": "reason", "required": false, "type": "string"},
+      {"name": "status", "required": false, "type": "string"}
+    ],
+    "schema_version": 1
+  },
+  "agent.restarted": {
+    "event_type": "agent.restarted",
+    "fields": [
+      {"name": "agent_id", "required": true, "type": "string"},
+      {"name": "reason", "required": false, "type": "string"},
+      {"name": "status", "required": false, "type": "string"},
+      {"name": "session_id", "required": false, "type": "string"}
+    ],
+    "schema_version": 1
+  },
   "agent.spawned": {
     "event_type": "agent.spawned",
     "fields": [
@@ -13,6 +59,83 @@
       {"name": "resolved_settings", "required": false, "type": "object"},
       {"name": "capability_descriptor", "required": false, "type": "object"},
       {"name": "pairing_fingerprint", "required": false, "type": "string"}
+    ],
+    "schema_version": 1
+  },
+  "agent.stalled": {
+    "event_type": "agent.stalled",
+    "fields": [
+      {"name": "agent_id", "required": true, "type": "string"},
+      {"name": "reason", "required": true, "type": "string"},
+      {"name": "previous_state", "required": false, "type": "string"}
+    ],
+    "schema_version": 1
+  },
+  "agent.state.changed": {
+    "event_type": "agent.state.changed",
+    "fields": [
+      {"name": "agent_id", "required": true, "type": "string"},
+      {"name": "previous_state", "required": true, "type": "string"},
+      {"name": "state", "required": true, "type": "string"},
+      {"name": "session_id", "required": false, "type": "string"},
+      {"name": "summary", "required": false, "type": "string"}
+    ],
+    "schema_version": 1
+  },
+  "blackboard.claimed": {
+    "event_type": "blackboard.claimed",
+    "fields": [
+      {"name": "item_id", "required": true, "type": "string"},
+      {"name": "claimer_id", "required": true, "type": "string"},
+      {"name": "claimer_kind", "required": true, "type": "string"},
+      {"name": "note", "required": false, "type": "string"}
+    ],
+    "schema_version": 1
+  },
+  "blackboard.posted": {
+    "event_type": "blackboard.posted",
+    "fields": [
+      {"name": "post_id", "required": true, "type": "string"},
+      {"name": "topic", "required": true, "type": "string"},
+      {"name": "body", "required": true, "type": "string"},
+      {"name": "tags", "required": false, "type": "array"},
+      {"name": "author_id", "required": true, "type": "string"},
+      {"name": "author_kind", "required": true, "type": "string"}
+    ],
+    "schema_version": 1
+  },
+  "candidate.approved": {
+    "event_type": "candidate.approved",
+    "fields": [
+      {"name": "candidate_id", "required": true, "type": "string"},
+      {"name": "revision", "required": true, "type": "integer"},
+      {"name": "approver_id", "required": true, "type": "string"},
+      {"name": "approver_kind", "required": true, "type": "string"},
+      {"name": "note", "required": false, "type": "string"}
+    ],
+    "schema_version": 1
+  },
+  "candidate.objected": {
+    "event_type": "candidate.objected",
+    "fields": [
+      {"name": "candidate_id", "required": true, "type": "string"},
+      {"name": "revision", "required": true, "type": "integer"},
+      {"name": "reason", "required": true, "type": "string"},
+      {"name": "objector_id", "required": true, "type": "string"},
+      {"name": "objector_kind", "required": true, "type": "string"}
+    ],
+    "schema_version": 1
+  },
+  "candidate.published": {
+    "event_type": "candidate.published",
+    "fields": [
+      {"name": "candidate_id", "required": true, "type": "string"},
+      {"name": "revision", "required": true, "type": "integer"},
+      {"name": "summary", "required": true, "type": "string"},
+      {"name": "author_id", "required": true, "type": "string"},
+      {"name": "author_kind", "required": true, "type": "string"},
+      {"name": "artifact_ref", "required": false, "type": "string"},
+      {"name": "tree_commit", "required": false, "type": "string"}
     ],
     "schema_version": 1
   },
@@ -32,11 +155,44 @@
     ],
     "schema_version": 1
   },
+  "hypothesis.added": {
+    "event_type": "hypothesis.added",
+    "fields": [
+      {"name": "hypothesis_id", "required": true, "type": "string"},
+      {"name": "statement", "required": true, "type": "string"},
+      {"name": "evidence", "required": false, "type": "array"},
+      {"name": "author_id", "required": true, "type": "string"},
+      {"name": "author_kind", "required": true, "type": "string"}
+    ],
+    "schema_version": 1
+  },
+  "hypothesis.dismissed": {
+    "event_type": "hypothesis.dismissed",
+    "fields": [
+      {"name": "hypothesis_id", "required": true, "type": "string"},
+      {"name": "reason", "required": true, "type": "string"},
+      {"name": "dismissed_by_id", "required": true, "type": "string"},
+      {"name": "dismissed_by_kind", "required": true, "type": "string"}
+    ],
+    "schema_version": 1
+  },
+  "hypothesis.reopened": {
+    "event_type": "hypothesis.reopened",
+    "fields": [
+      {"name": "hypothesis_id", "required": true, "type": "string"},
+      {"name": "reason", "required": true, "type": "string"},
+      {"name": "reopened_by_id", "required": true, "type": "string"},
+      {"name": "reopened_by_kind", "required": true, "type": "string"}
+    ],
+    "schema_version": 1
+  },
   "interaction.switched": {
     "event_type": "interaction.switched",
     "fields": [
       {"name": "protocol", "required": true, "type": "string"},
-      {"name": "preserve_competing", "required": false, "type": "boolean"}
+      {"name": "preserve_competing", "required": false, "type": "boolean"},
+      {"name": "config", "required": false, "type": "object"},
+      {"name": "plugin_version", "required": false, "type": "string"}
     ],
     "schema_version": 1
   },
@@ -57,6 +213,33 @@
     ],
     "schema_version": 1
   },
+  "message.denied": {
+    "event_type": "message.denied",
+    "fields": [
+      {"name": "from_id", "required": true, "type": "string"},
+      {"name": "from_kind", "required": true, "type": "string"},
+      {"name": "to", "required": true, "type": "string"},
+      {"name": "operation", "required": true, "type": "string"},
+      {"name": "topology", "required": true, "type": "string"},
+      {"name": "reason", "required": true, "type": "string"},
+      {"name": "code", "required": true, "type": "string"}
+    ],
+    "schema_version": 1
+  },
+  "message.sent": {
+    "event_type": "message.sent",
+    "fields": [
+      {"name": "from_id", "required": true, "type": "string"},
+      {"name": "from_kind", "required": true, "type": "string"},
+      {"name": "to", "required": true, "type": "string"},
+      {"name": "recipients", "required": true, "type": "array"},
+      {"name": "body", "required": true, "type": "string"},
+      {"name": "channel", "required": false, "type": "string"},
+      {"name": "topology", "required": false, "type": "string"},
+      {"name": "topology_revision", "required": false, "type": "integer"}
+    ],
+    "schema_version": 1
+  },
   "pairing.replaced": {
     "event_type": "pairing.replaced",
     "fields": [
@@ -68,6 +251,19 @@
       {"name": "resolved_settings", "required": false, "type": "object"},
       {"name": "capability_descriptor", "required": false, "type": "object"},
       {"name": "pairing_fingerprint", "required": false, "type": "string"}
+    ],
+    "schema_version": 1
+  },
+  "phase.exit_condition_met": {
+    "event_type": "phase.exit_condition_met",
+    "fields": [
+      {"name": "protocol", "required": true, "type": "string"},
+      {"name": "reason", "required": true, "type": "string"},
+      {"name": "candidate_id", "required": false, "type": "string"},
+      {"name": "candidate_ids", "required": false, "type": "array"},
+      {"name": "hypothesis_ids", "required": false, "type": "array"},
+      {"name": "revision", "required": false, "type": "integer"},
+      {"name": "approvers", "required": false, "type": "array"}
     ],
     "schema_version": 1
   },
@@ -110,6 +306,20 @@
     "fields": [
       {"name": "aim", "required": true, "type": "string"},
       {"name": "approval_mode", "required": true, "type": "string"}
+    ],
+    "schema_version": 1
+  },
+  "topology.access_denied": {
+    "event_type": "topology.access_denied",
+    "fields": [
+      {"name": "actor_id", "required": true, "type": "string"},
+      {"name": "actor_kind", "required": true, "type": "string"},
+      {"name": "operation", "required": true, "type": "string"},
+      {"name": "topology", "required": true, "type": "string"},
+      {"name": "reason", "required": true, "type": "string"},
+      {"name": "code", "required": true, "type": "string"},
+      {"name": "target", "required": false, "type": "string"},
+      {"name": "namespace", "required": false, "type": "string"}
     ],
     "schema_version": 1
   },

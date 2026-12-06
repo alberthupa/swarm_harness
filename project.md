@@ -96,7 +96,7 @@ blocked. Update the *Status* and *Reviewed by* columns when a milestone closes.
 | M1 — Domain, registry, command bus, event log | [x] | [x] | PASS | Re-checked ([M1-check.md](progress/checks/M1-check.md)); both prior findings fixed, repro 8/8 green; tag `m1-done` @ `d062a39` |
 | M2 — Persistence, projections, replay | [x] | [x] | PASS | Reviewed & PASS ([M2-check.md](progress/checks/M2-check.md)); tag `m2-done` @ `e30d7e5` |
 | M3 — Session port + `hc` adapter + fake harness | [x] | [x] | PASS | Reviewed & accepted ([M3-check.md](progress/checks/M3-check.md), PASS-WITH-NITS); fake/hc share kit, real-hc e2e 8/8; tag `m3-done` @ `2df409c`. Follow-up nit tracked as M4-T6 |
-| M4 — Execution plane: agents, topology, router, shared state | [ ] | [ ] | — | |
+| M4 — Execution plane: agents, topology, router, shared state | [~] | [x] | — | Code landed (`m4-done`); awaiting checker review |
 | M5 — Control + evaluation planes; first end-to-end loop | [ ] | [ ] | — | |
 | M6 — Prototype parity, health, limits, durability | [ ] | [ ] | — | |
 | M7 — Git multi-tree model + workspace manager | [ ] | [ ] | — | |
@@ -479,38 +479,38 @@ Reference: arch_summary §10.6 (`hc` contract), §10.7 (capability descriptor),
 **Goal:** the runtime enforces topology and shared-state access; agents can only
 talk through the router.
 
-Status: [ ]
+Status: [~]
 
 Reference: arch_summary §10.1, §10.3 (topology matrix), §10.4 (interactions),
 §5.1 execution plane.
 
 **Tasks**
 
-- [ ] **M4-T1 — Agent manager.** Lifecycle state machine
+- [x] **M4-T1 — Agent manager.** Lifecycle state machine
   (`created→starting→working→idle→done`, `blocked/exited/lost/failed`); spawn via
   session port; emit lifecycle events.
   - DoD: state-machine tests for all transitions; spawn/kill go through the port.
 
-- [ ] **M4-T2 — Topology service.** Graph model; `config → graph`; all nine
+- [x] **M4-T2 — Topology service.** Graph model; `config → graph`; all nine
   topologies representable (v1 subset per arch §17.1 active first).
   - DoD: pure unit tests per topology; `topology.reconfigure` updates the graph
   via the bus.
 
-- [ ] **M4-T3 — Message router.** Enforce the topology matrix on
+- [x] **M4-T3 — Message router.** Enforce the topology matrix on
   `message.send`/blackboard ops; deny with reason; log denials.
   - DoD: table tests covering arch §10.3 rows for the v1 topologies; denied
   messages never delivered.
 
-- [ ] **M4-T4 — Shared state.** Blackboard posts, hypotheses (open/dismiss/
+- [x] **M4-T4 — Shared state.** Blackboard posts, hypotheses (open/dismiss/
   reopen), candidates (revisions, approvals) with provenance, all via primitives.
   - DoD: primitives produce correct events; provenance asserted.
 
-- [ ] **M4-T5 — Interaction protocol engine + 2–3 plugins.** e.g. independent
+- [x] **M4-T5 — Interaction protocol engine + 2–3 plugins.** e.g. independent
   exploration, deliberation, peer review; directives + exit conditions.
   - DoD: plugin conformance suite passed by each; engine emits
   `phase.exit_condition_met` correctly.
 
-- [ ] **M4-T6 — Trust journal lifecycle & startup wiring (M3 follow-up).** Wire
+- [x] **M4-T6 — Trust journal lifecycle & startup wiring (M3 follow-up).** Wire
   `HarnessDriverPort.setup_trust` / `teardown_trust` around `session.spawn` and
   session stop/kill in the execution plane / `SessionSpawnEffectDispatcher`, and
   invoke `reconcile_trust(active_run_ids=...)` during startup reconciliation
@@ -520,10 +520,10 @@ Reference: arch_summary §10.1, §10.3 (topology matrix), §10.4 (interactions),
   proves stale trust leases are cleaned on daemon boot.
 
 **Milestone M4 DoD**
-- [ ] Topology + router enforcement proven by the matrix tests.
-- [ ] Shared-state primitives go only through the bus.
-- [ ] Harness trust journal wired into spawn/stop lifecycle and startup reconciliation (M4-T6).
-- [ ] Tag `m4-done` pushed; progress logged.
+- [x] Topology + router enforcement proven by the matrix tests.
+- [x] Shared-state primitives go only through the bus.
+- [x] Harness trust journal wired into spawn/stop lifecycle and startup reconciliation (M4-T6).
+- [x] Tag `m4-done` pushed; progress logged.
 
 ---
 
