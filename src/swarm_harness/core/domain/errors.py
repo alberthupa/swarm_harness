@@ -100,15 +100,60 @@ class BlobNotFoundError(StorageError):
         self.key = key
 
 
+class SessionError(SwarmDomainError):
+    """Base error for SessionPort operations."""
+
+
+class SessionNotFoundError(SessionError):
+    """Raised when an operation references an unknown session id."""
+
+    def __init__(self, session_id: str) -> None:
+        super().__init__(f"Session '{session_id}' not found")
+        self.session_id = session_id
+
+
+class SessionBlockedError(SessionError):
+    """Raised when sending to a blocked session without force (arch §10.6)."""
+
+    def __init__(self, session_id: str, blocked_kind: str | None = None) -> None:
+        detail = f" ({blocked_kind})" if blocked_kind else ""
+        super().__init__(f"Session '{session_id}' is blocked{detail}; refusing unforced send")
+        self.session_id = session_id
+        self.blocked_kind = blocked_kind
+
+
+class SessionNotReadyError(SessionError):
+    """Raised when a turn-gated send times out waiting for the session to become idle/done."""
+
+    def __init__(self, session_id: str, state: str) -> None:
+        super().__init__(f"Session '{session_id}' is not ready for send (state={state})")
+        self.session_id = session_id
+        self.state = state
+
+
+class SessionTransportError(SessionError):
+    """Raised on wire/process transport failures talking to the session substrate."""
+
+
+class HarnessDriverError(SwarmDomainError):
+    """Raised when a harness driver cannot resolve launch settings or trust setup."""
+
+
 __all__ = [
     "AuthorizationError",
     "BlobNotFoundError",
     "BusOnlyMutationError",
     "EnvelopeValidationError",
     "EventSchemaCompatibilityError",
+    "HarnessDriverError",
     "InternalPrincipalRequiredError",
     "InvalidParamsError",
     "SequenceConflictError",
+    "SessionBlockedError",
+    "SessionError",
+    "SessionNotFoundError",
+    "SessionNotReadyError",
+    "SessionTransportError",
     "StaleRevisionError",
     "StorageError",
     "SwarmDomainError",

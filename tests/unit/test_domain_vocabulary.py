@@ -28,6 +28,8 @@ from swarm_harness.core.domain import (
     EvaluatorPort,
     Event,
     EventId,
+    HarnessCapabilityDescriptor,
+    InterruptResult,
     PendingEffect,
     PendingEffectStatus,
     PhaseId,
@@ -38,7 +40,13 @@ from swarm_harness.core.domain import (
     PrimitiveMode,
     ProposedPrimitive,
     RunId,
+    SendReceipt,
+    SessionEvent,
     SessionPort,
+    SessionSpawnSpec,
+    SessionState,
+    SessionStatus,
+    SessionSubscription,
     StoragePort,
     WorkspacePort,
 )
@@ -168,27 +176,62 @@ def test_port_and_plugin_protocols_are_structurally_implementable() -> None:
         def monotonic(self) -> float:
             return 1.0
 
+    class FakeSubscription:
+        def __iter__(self) -> Iterator[SessionEvent]:
+            return self
+
+        def __next__(self) -> SessionEvent:
+            raise StopIteration
+
+        def close(self) -> None:
+            return None
+
     class FakeSession:
-        def spawn(self, spec: Mapping[str, Any]) -> str:
+        def spawn(self, spec: SessionSpawnSpec) -> str:
             return "sess_1"
 
-        def send(self, session_id: str, message: str) -> None:
-            return None
+        def send(
+            self,
+            session_id: str,
+            message: str,
+            *,
+            wait_until_idle: bool = True,
+            force: bool = False,
+            timeout_s: float | None = None,
+        ) -> SendReceipt:
+            return SendReceipt(session_id=session_id, delivered=True)
 
-        def interrupt(self, session_id: str) -> None:
-            return None
+        def interrupt(
+            self,
+            session_id: str,
+            *,
+            timeout_s: float | None = None,
+        ) -> InterruptResult:
+            return InterruptResult(session_id=session_id, outcome="stopped")
 
-        def stop(self, session_id: str) -> None:
-            return None
+        def stop(self, session_id: str, *, remove: bool = True) -> SessionStatus:
+            return SessionStatus(session_id=session_id, state=SessionState.EXITED)
 
         def read(self, session_id: str, *, tail_lines: int | None = None) -> str:
             return ""
 
-        def status(self, session_id: str) -> Mapping[str, Any]:
-            return {"state": "idle"}
+        def status(self, session_id: str) -> SessionStatus:
+            return SessionStatus(session_id=session_id, state=SessionState.IDLE)
 
-        def subscribe(self, run_id: RunId) -> Iterator[Mapping[str, Any]]:
-            return iter(())
+        def list_sessions(
+            self,
+            *,
+            run_id: RunId | None = None,
+            labels: Mapping[str, str] | None = None,
+            include_finished: bool = False,
+        ) -> Sequence[SessionStatus]:
+            return ()
+
+        def subscribe(self, run_id: RunId) -> SessionSubscription:
+            return FakeSubscription()
+
+        def capability_descriptor(self, harness: str) -> HarnessCapabilityDescriptor | None:
+            return None
 
     class FakeEvaluator:
         def evaluate(self, request: EvaluationRequest) -> EvaluationResult:
