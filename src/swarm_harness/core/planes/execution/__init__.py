@@ -6,12 +6,14 @@ from swarm_harness.core.planes.execution.router import (
     MessageRouter,
     format_routed_message,
 )
+from swarm_harness.core.planes.execution.shared_state import SharedStateService
 from swarm_harness.core.planes.execution.topology import TopologyService
 
 __all__ = [
     "BROADCAST_TARGETS",
     "AgentManager",
     "MessageRouter",
+    "SharedStateService",
     "TopologyService",
     "format_routed_message",
 ]

@@ -367,6 +367,94 @@ CORE_EVENT_SCHEMAS: Mapping[str, EventSchemaSpec] = MappingProxyType(
                 EventFieldSpec("namespace", "string", required=False),
             ),
         ),
+        "blackboard.posted": EventSchemaSpec(
+            event_type="blackboard.posted",
+            schema_version=EVENT_SCHEMA_VERSION,
+            fields=(
+                EventFieldSpec("post_id", "string", required=True),
+                EventFieldSpec("topic", "string", required=True),
+                EventFieldSpec("body", "string", required=True),
+                EventFieldSpec("tags", "array", required=False),
+                EventFieldSpec("author_id", "string", required=True),
+                EventFieldSpec("author_kind", "string", required=True),
+            ),
+        ),
+        "blackboard.claimed": EventSchemaSpec(
+            event_type="blackboard.claimed",
+            schema_version=EVENT_SCHEMA_VERSION,
+            fields=(
+                EventFieldSpec("item_id", "string", required=True),
+                EventFieldSpec("claimer_id", "string", required=True),
+                EventFieldSpec("claimer_kind", "string", required=True),
+                EventFieldSpec("note", "string", required=False),
+            ),
+        ),
+        "hypothesis.added": EventSchemaSpec(
+            event_type="hypothesis.added",
+            schema_version=EVENT_SCHEMA_VERSION,
+            fields=(
+                EventFieldSpec("hypothesis_id", "string", required=True),
+                EventFieldSpec("statement", "string", required=True),
+                EventFieldSpec("evidence", "array", required=False),
+                EventFieldSpec("author_id", "string", required=True),
+                EventFieldSpec("author_kind", "string", required=True),
+            ),
+        ),
+        "hypothesis.dismissed": EventSchemaSpec(
+            event_type="hypothesis.dismissed",
+            schema_version=EVENT_SCHEMA_VERSION,
+            fields=(
+                EventFieldSpec("hypothesis_id", "string", required=True),
+                EventFieldSpec("reason", "string", required=True),
+                EventFieldSpec("dismissed_by_id", "string", required=True),
+                EventFieldSpec("dismissed_by_kind", "string", required=True),
+            ),
+        ),
+        "hypothesis.reopened": EventSchemaSpec(
+            event_type="hypothesis.reopened",
+            schema_version=EVENT_SCHEMA_VERSION,
+            fields=(
+                EventFieldSpec("hypothesis_id", "string", required=True),
+                EventFieldSpec("reason", "string", required=True),
+                EventFieldSpec("reopened_by_id", "string", required=True),
+                EventFieldSpec("reopened_by_kind", "string", required=True),
+            ),
+        ),
+        "candidate.published": EventSchemaSpec(
+            event_type="candidate.published",
+            schema_version=EVENT_SCHEMA_VERSION,
+            fields=(
+                EventFieldSpec("candidate_id", "string", required=True),
+                EventFieldSpec("revision", "integer", required=True),
+                EventFieldSpec("summary", "string", required=True),
+                EventFieldSpec("author_id", "string", required=True),
+                EventFieldSpec("author_kind", "string", required=True),
+                EventFieldSpec("artifact_ref", "string", required=False),
+                EventFieldSpec("tree_commit", "string", required=False),
+            ),
+        ),
+        "candidate.approved": EventSchemaSpec(
+            event_type="candidate.approved",
+            schema_version=EVENT_SCHEMA_VERSION,
+            fields=(
+                EventFieldSpec("candidate_id", "string", required=True),
+                EventFieldSpec("revision", "integer", required=True),
+                EventFieldSpec("approver_id", "string", required=True),
+                EventFieldSpec("approver_kind", "string", required=True),
+                EventFieldSpec("note", "string", required=False),
+            ),
+        ),
+        "candidate.objected": EventSchemaSpec(
+            event_type="candidate.objected",
+            schema_version=EVENT_SCHEMA_VERSION,
+            fields=(
+                EventFieldSpec("candidate_id", "string", required=True),
+                EventFieldSpec("revision", "integer", required=True),
+                EventFieldSpec("reason", "string", required=True),
+                EventFieldSpec("objector_id", "string", required=True),
+                EventFieldSpec("objector_kind", "string", required=True),
+            ),
+        ),
     }
 )
 

@@ -20,6 +20,7 @@ PROJECTION_ROSTER = "roster"
 PROJECTION_TOPOLOGY = "topology"
 PROJECTION_BUDGET = "budget"
 PROJECTION_CANDIDATES = "candidates"
+PROJECTION_SHARED_STATE = "shared_state"
 
 ALL_PROJECTION_NAMES: tuple[str, ...] = (
     PROJECTION_RUN_STATE,
@@ -27,6 +28,7 @@ ALL_PROJECTION_NAMES: tuple[str, ...] = (
     PROJECTION_TOPOLOGY,
     PROJECTION_BUDGET,
     PROJECTION_CANDIDATES,
+    PROJECTION_SHARED_STATE,
 )
 
 DEFAULT_REVISIONS: Mapping[str, int] = MappingProxyType(
@@ -575,8 +577,191 @@ class CandidatesProjection:
 
 
 @dataclass(frozen=True, slots=True)
+class BlackboardPostRecord:
+    """Projected blackboard entry with full provenance (M4-T4, arch §5.1, §13.1)."""
+
+    post_id: str
+    topic: str
+    body: str
+    author_id: str
+    author_kind: str
+    at_seq: int
+    timestamp: str
+    tags: tuple[str, ...] = ()
+    cause: str | None = None
+    phase_id: str | None = None
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "tags", tuple(str(t) for t in self.tags))
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "post_id": self.post_id,
+            "topic": self.topic,
+            "body": self.body,
+            "tags": list(self.tags),
+            "author_id": self.author_id,
+            "author_kind": self.author_kind,
+            "at_seq": self.at_seq,
+            "timestamp": self.timestamp,
+            "cause": self.cause,
+            "phase_id": self.phase_id,
+        }
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, Any]) -> BlackboardPostRecord:
+        return cls(
+            post_id=str(data["post_id"]),
+            topic=str(data["topic"]),
+            body=str(data["body"]),
+            tags=tuple(str(t) for t in data.get("tags", ())),
+            author_id=str(data["author_id"]),
+            author_kind=str(data["author_kind"]),
+            at_seq=int(data["at_seq"]),
+            timestamp=str(data["timestamp"]),
+            cause=str(data["cause"]) if data.get("cause") is not None else None,
+            phase_id=str(data["phase_id"]) if data.get("phase_id") is not None else None,
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class BlackboardClaimRecord:
+    """Projected work-item claim with provenance (M4-T4)."""
+
+    item_id: str
+    claimer_id: str
+    claimer_kind: str
+    at_seq: int
+    timestamp: str
+    note: str | None = None
+    cause: str | None = None
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "item_id": self.item_id,
+            "claimer_id": self.claimer_id,
+            "claimer_kind": self.claimer_kind,
+            "note": self.note,
+            "at_seq": self.at_seq,
+            "timestamp": self.timestamp,
+            "cause": self.cause,
+        }
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, Any]) -> BlackboardClaimRecord:
+        return cls(
+            item_id=str(data["item_id"]),
+            claimer_id=str(data["claimer_id"]),
+            claimer_kind=str(data["claimer_kind"]),
+            note=str(data["note"]) if data.get("note") is not None else None,
+            at_seq=int(data["at_seq"]),
+            timestamp=str(data["timestamp"]),
+            cause=str(data["cause"]) if data.get("cause") is not None else None,
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class HypothesisRecord:
+    """Projected tracked hypothesis with open/dismiss/reopen provenance history (M4-T4)."""
+
+    hypothesis_id: str
+    statement: str
+    status: str
+    author_id: str
+    author_kind: str
+    evidence: tuple[str, ...] = ()
+    created_at_seq: int = 0
+    updated_at_seq: int = 0
+    history: tuple[Mapping[str, Any], ...] = ()
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "evidence", tuple(str(e) for e in self.evidence))
+        object.__setattr__(
+            self,
+            "history",
+            tuple(_freeze_mapping(item) for item in self.history),
+        )
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "hypothesis_id": self.hypothesis_id,
+            "statement": self.statement,
+            "status": self.status,
+            "author_id": self.author_id,
+            "author_kind": self.author_kind,
+            "evidence": list(self.evidence),
+            "created_at_seq": self.created_at_seq,
+            "updated_at_seq": self.updated_at_seq,
+            "history": [copy.deepcopy(dict(h)) for h in self.history],
+        }
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, Any]) -> HypothesisRecord:
+        return cls(
+            hypothesis_id=str(data["hypothesis_id"]),
+            statement=str(data["statement"]),
+            status=str(data["status"]),
+            author_id=str(data["author_id"]),
+            author_kind=str(data["author_kind"]),
+            evidence=tuple(str(e) for e in data.get("evidence", ())),
+            created_at_seq=int(data.get("created_at_seq", 0)),
+            updated_at_seq=int(data.get("updated_at_seq", 0)),
+            history=tuple(dict(h) for h in data.get("history", ())),
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class SharedStateProjection:
+    """Projected blackboard posts, work-item claims, and tracked hypotheses (M4-T4)."""
+
+    run_id: RunId
+    at_seq: int = 0
+    posts: tuple[BlackboardPostRecord, ...] = ()
+    claims: Mapping[str, BlackboardClaimRecord] = field(
+        default_factory=lambda: MappingProxyType({})
+    )
+    hypotheses: Mapping[str, HypothesisRecord] = field(default_factory=lambda: MappingProxyType({}))
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.claims, MappingProxyType):
+            object.__setattr__(
+                self,
+                "claims",
+                MappingProxyType(dict(sorted(self.claims.items()))),
+            )
+        if not isinstance(self.hypotheses, MappingProxyType):
+            object.__setattr__(
+                self,
+                "hypotheses",
+                MappingProxyType(dict(sorted(self.hypotheses.items()))),
+            )
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "run_id": str(self.run_id),
+            "at_seq": self.at_seq,
+            "posts": [p.to_dict() for p in self.posts],
+            "claims": {cid: rec.to_dict() for cid, rec in sorted(self.claims.items())},
+            "hypotheses": {hid: rec.to_dict() for hid, rec in sorted(self.hypotheses.items())},
+        }
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, Any]) -> SharedStateProjection:
+        raw_posts = data.get("posts", ())
+        raw_claims = dict(data.get("claims", {}))
+        raw_hyps = dict(data.get("hypotheses", {}))
+        return cls(
+            run_id=RunId(str(data["run_id"])),
+            at_seq=int(data.get("at_seq", 0)),
+            posts=tuple(BlackboardPostRecord.from_dict(p) for p in raw_posts),
+            claims={cid: BlackboardClaimRecord.from_dict(rec) for cid, rec in raw_claims.items()},
+            hypotheses={hid: HypothesisRecord.from_dict(rec) for hid, rec in raw_hyps.items()},
+        )
+
+
+@dataclass(frozen=True, slots=True)
 class RunProjectionSet:
-    """Coherent bundle of all five rebuildable projections at a single sequence number."""
+    """Coherent bundle of all rebuildable projections at a single sequence number."""
 
     run_id: RunId
     at_seq: int
@@ -585,6 +770,7 @@ class RunProjectionSet:
     topology: TopologyProjection
     budget: BudgetProjection
     candidates: CandidatesProjection
+    shared_state: SharedStateProjection
 
     def as_projection_map(self) -> dict[str, dict[str, Any]]:
         """Serialize as named projection dicts suitable for StoragePort persistence."""
@@ -594,6 +780,7 @@ class RunProjectionSet:
             PROJECTION_TOPOLOGY: self.topology.to_dict(),
             PROJECTION_BUDGET: self.budget.to_dict(),
             PROJECTION_CANDIDATES: self.candidates.to_dict(),
+            PROJECTION_SHARED_STATE: self.shared_state.to_dict(),
         }
 
     def to_dict(self) -> dict[str, Any]:
@@ -614,7 +801,20 @@ class RunProjectionSet:
         topology = TopologyProjection.from_dict(data[PROJECTION_TOPOLOGY])
         budget = BudgetProjection.from_dict(data[PROJECTION_BUDGET])
         candidates = CandidatesProjection.from_dict(data[PROJECTION_CANDIDATES])
-        seqs = {run_state.at_seq, roster.at_seq, topology.at_seq, budget.at_seq, candidates.at_seq}
+        raw_shared = data.get(PROJECTION_SHARED_STATE)
+        shared_state = (
+            SharedStateProjection.from_dict(raw_shared)
+            if raw_shared is not None
+            else SharedStateProjection(run_id=run_id, at_seq=run_state.at_seq)
+        )
+        seqs = {
+            run_state.at_seq,
+            roster.at_seq,
+            topology.at_seq,
+            budget.at_seq,
+            candidates.at_seq,
+            shared_state.at_seq,
+        }
         if len(seqs) != 1:
             msg = f"Inconsistent projection at_seq values for run '{run_id}': {sorted(seqs)}"
             raise ValueError(msg)
@@ -626,6 +826,7 @@ class RunProjectionSet:
             topology=topology,
             budget=budget,
             candidates=candidates,
+            shared_state=shared_state,
         )
 
     @classmethod
@@ -641,16 +842,21 @@ __all__ = [
     "PROJECTION_CANDIDATES",
     "PROJECTION_ROSTER",
     "PROJECTION_RUN_STATE",
+    "PROJECTION_SHARED_STATE",
     "PROJECTION_TOPOLOGY",
     "AgentRecord",
     "AgentSettingsComparison",
     "AgentUsageRecord",
+    "BlackboardClaimRecord",
+    "BlackboardPostRecord",
     "BudgetProjection",
     "CandidateRecord",
     "CandidatesProjection",
+    "HypothesisRecord",
     "RosterProjection",
     "RunProjectionSet",
     "RunStateProjection",
+    "SharedStateProjection",
     "TopologyProjection",
     "compare_agent_settings",
 ]

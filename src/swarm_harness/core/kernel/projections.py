@@ -12,11 +12,14 @@ from swarm_harness.core.domain import (
     AgentRecord,
     AgentUsageRecord,
     ApprovalMode,
+    BlackboardClaimRecord,
+    BlackboardPostRecord,
     BudgetProjection,
     CandidateRecord,
     CandidatesProjection,
     Event,
     HarnessCapabilityDescriptor,
+    HypothesisRecord,
     PhaseId,
     ResolvedLaunchSettings,
     RosterProjection,
@@ -24,6 +27,7 @@ from swarm_harness.core.domain import (
     RunProjectionSet,
     RunStateProjection,
     SequenceConflictError,
+    SharedStateProjection,
     StoragePort,
     TopologyProjection,
 )
@@ -39,6 +43,7 @@ def initial_projections(run_id: RunId) -> RunProjectionSet:
         topology=TopologyProjection(run_id=run_id, at_seq=0),
         budget=BudgetProjection(run_id=run_id, at_seq=0),
         candidates=CandidatesProjection(run_id=run_id, at_seq=0),
+        shared_state=SharedStateProjection(run_id=run_id, at_seq=0),
     )
 
 
@@ -659,6 +664,118 @@ def _fold_candidates(cands: CandidatesProjection, event: Event) -> CandidatesPro
     )
 
 
+def _fold_shared_state(shared: SharedStateProjection, event: Event) -> SharedStateProjection:
+    posts = list(shared.posts)
+    claims = dict(shared.claims)
+    hypotheses = dict(shared.hypotheses)
+    etype = event.type
+    payload = event.payload
+    cause_str = str(event.cause) if event.cause is not None else None
+    phase_str = str(event.phase_id) if event.phase_id is not None else None
+
+    if etype == "blackboard.posted":
+        post_id = str(payload.get("post_id", f"post_{event.run_id}_{event.seq:06d}"))
+        raw_tags = payload.get("tags", ())
+        tags = tuple(str(t) for t in raw_tags) if isinstance(raw_tags, (list, tuple)) else ()
+        posts.append(
+            BlackboardPostRecord(
+                post_id=post_id,
+                topic=str(payload.get("topic", "")),
+                body=str(payload.get("body", "")),
+                tags=tags,
+                author_id=event.actor.id,
+                author_kind=event.actor.kind.value,
+                at_seq=event.seq,
+                timestamp=event.timestamp,
+                cause=cause_str,
+                phase_id=phase_str,
+            )
+        )
+    elif etype == "blackboard.claimed":
+        item_id = str(payload["item_id"])
+        claims[item_id] = BlackboardClaimRecord(
+            item_id=item_id,
+            claimer_id=event.actor.id,
+            claimer_kind=event.actor.kind.value,
+            note=str(payload["note"]) if payload.get("note") is not None else None,
+            at_seq=event.seq,
+            timestamp=event.timestamp,
+            cause=cause_str,
+        )
+    elif etype == "hypothesis.added":
+        hid = str(payload["hypothesis_id"])
+        raw_ev = payload.get("evidence", ())
+        evidence = tuple(str(e) for e in raw_ev) if isinstance(raw_ev, (list, tuple)) else ()
+        entry: dict[str, Any] = {
+            "action": "opened",
+            "actor_id": event.actor.id,
+            "actor_kind": event.actor.kind.value,
+            "at_seq": event.seq,
+            "timestamp": event.timestamp,
+        }
+        if cause_str is not None:
+            entry["cause"] = cause_str
+        hypotheses[hid] = HypothesisRecord(
+            hypothesis_id=hid,
+            statement=str(payload["statement"]),
+            status="open",
+            author_id=event.actor.id,
+            author_kind=event.actor.kind.value,
+            evidence=evidence,
+            created_at_seq=event.seq,
+            updated_at_seq=event.seq,
+            history=(entry,),
+        )
+    elif etype == "hypothesis.dismissed":
+        hid = str(payload["hypothesis_id"])
+        existing = hypotheses.get(hid)
+        if existing is not None:
+            entry = {
+                "action": "dismissed",
+                "actor_id": event.actor.id,
+                "actor_kind": event.actor.kind.value,
+                "reason": str(payload["reason"]),
+                "at_seq": event.seq,
+                "timestamp": event.timestamp,
+            }
+            if cause_str is not None:
+                entry["cause"] = cause_str
+            hypotheses[hid] = replace(
+                existing,
+                status="dismissed",
+                updated_at_seq=event.seq,
+                history=(*existing.history, entry),
+            )
+    elif etype == "hypothesis.reopened":
+        hid = str(payload["hypothesis_id"])
+        existing = hypotheses.get(hid)
+        if existing is not None:
+            entry = {
+                "action": "reopened",
+                "actor_id": event.actor.id,
+                "actor_kind": event.actor.kind.value,
+                "reason": str(payload["reason"]),
+                "at_seq": event.seq,
+                "timestamp": event.timestamp,
+            }
+            if cause_str is not None:
+                entry["cause"] = cause_str
+            hypotheses[hid] = replace(
+                existing,
+                status="open",
+                updated_at_seq=event.seq,
+                history=(*existing.history, entry),
+            )
+
+    return SharedStateProjection(
+        run_id=shared.run_id,
+        at_seq=event.seq,
+        posts=tuple(posts),
+        claims=claims,
+        hypotheses=hypotheses,
+    )
+
+
 def apply_event_to_projections(state: RunProjectionSet, event: Event) -> RunProjectionSet:
     """Pure deterministic fold of one committed Event into a RunProjectionSet."""
     if event.run_id != state.run_id:
@@ -676,6 +793,7 @@ def apply_event_to_projections(state: RunProjectionSet, event: Event) -> RunProj
         topology=_fold_topology(state.topology, event),
         budget=_fold_budget(state.budget, event),
         candidates=_fold_candidates(state.candidates, event),
+        shared_state=_fold_shared_state(state.shared_state, event),
     )
 
 

@@ -82,6 +82,63 @@
     ],
     "schema_version": 1
   },
+  "blackboard.claimed": {
+    "event_type": "blackboard.claimed",
+    "fields": [
+      {"name": "item_id", "required": true, "type": "string"},
+      {"name": "claimer_id", "required": true, "type": "string"},
+      {"name": "claimer_kind", "required": true, "type": "string"},
+      {"name": "note", "required": false, "type": "string"}
+    ],
+    "schema_version": 1
+  },
+  "blackboard.posted": {
+    "event_type": "blackboard.posted",
+    "fields": [
+      {"name": "post_id", "required": true, "type": "string"},
+      {"name": "topic", "required": true, "type": "string"},
+      {"name": "body", "required": true, "type": "string"},
+      {"name": "tags", "required": false, "type": "array"},
+      {"name": "author_id", "required": true, "type": "string"},
+      {"name": "author_kind", "required": true, "type": "string"}
+    ],
+    "schema_version": 1
+  },
+  "candidate.approved": {
+    "event_type": "candidate.approved",
+    "fields": [
+      {"name": "candidate_id", "required": true, "type": "string"},
+      {"name": "revision", "required": true, "type": "integer"},
+      {"name": "approver_id", "required": true, "type": "string"},
+      {"name": "approver_kind", "required": true, "type": "string"},
+      {"name": "note", "required": false, "type": "string"}
+    ],
+    "schema_version": 1
+  },
+  "candidate.objected": {
+    "event_type": "candidate.objected",
+    "fields": [
+      {"name": "candidate_id", "required": true, "type": "string"},
+      {"name": "revision", "required": true, "type": "integer"},
+      {"name": "reason", "required": true, "type": "string"},
+      {"name": "objector_id", "required": true, "type": "string"},
+      {"name": "objector_kind", "required": true, "type": "string"}
+    ],
+    "schema_version": 1
+  },
+  "candidate.published": {
+    "event_type": "candidate.published",
+    "fields": [
+      {"name": "candidate_id", "required": true, "type": "string"},
+      {"name": "revision", "required": true, "type": "integer"},
+      {"name": "summary", "required": true, "type": "string"},
+      {"name": "author_id", "required": true, "type": "string"},
+      {"name": "author_kind", "required": true, "type": "string"},
+      {"name": "artifact_ref", "required": false, "type": "string"},
+      {"name": "tree_commit", "required": false, "type": "string"}
+    ],
+    "schema_version": 1
+  },
   "event.envelope": {
     "event_type": "event.envelope",
     "fields": [
@@ -95,6 +152,37 @@
       {"name": "payload", "required": true, "type": "object"},
       {"name": "phase_id", "required": false, "type": "string"},
       {"name": "cause", "required": false, "type": "string"}
+    ],
+    "schema_version": 1
+  },
+  "hypothesis.added": {
+    "event_type": "hypothesis.added",
+    "fields": [
+      {"name": "hypothesis_id", "required": true, "type": "string"},
+      {"name": "statement", "required": true, "type": "string"},
+      {"name": "evidence", "required": false, "type": "array"},
+      {"name": "author_id", "required": true, "type": "string"},
+      {"name": "author_kind", "required": true, "type": "string"}
+    ],
+    "schema_version": 1
+  },
+  "hypothesis.dismissed": {
+    "event_type": "hypothesis.dismissed",
+    "fields": [
+      {"name": "hypothesis_id", "required": true, "type": "string"},
+      {"name": "reason", "required": true, "type": "string"},
+      {"name": "dismissed_by_id", "required": true, "type": "string"},
+      {"name": "dismissed_by_kind", "required": true, "type": "string"}
+    ],
+    "schema_version": 1
+  },
+  "hypothesis.reopened": {
+    "event_type": "hypothesis.reopened",
+    "fields": [
+      {"name": "hypothesis_id", "required": true, "type": "string"},
+      {"name": "reason", "required": true, "type": "string"},
+      {"name": "reopened_by_id", "required": true, "type": "string"},
+      {"name": "reopened_by_kind", "required": true, "type": "string"}
     ],
     "schema_version": 1
   },
