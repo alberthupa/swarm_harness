@@ -1,0 +1,1465 @@
+# Single source of truth for Swarm Harness primitives (arch_summary.md §8.3, §8.4, §15.1).
+# Regenerate Python types after edits via: task primitives:gen
+version: 1
+
+primitives:
+  # ---------------------------------------------------------------------------
+  # Run
+  # ---------------------------------------------------------------------------
+  - name: run.create
+    category: run
+    description: Create a new swarm run from an initial aim.
+    structural: true
+    default_permissions:
+      user: allow
+      operator: allow
+      swarm_agent: deny
+      policy: deny
+      service: deny
+    params:
+      - name: aim
+        type: string
+        required: true
+        description: Short user aim that initiates the run.
+      - name: approval_mode
+        type: string
+        required: false
+        enum: [autonomous, supervised, manual]
+        description: Initial approval mode (defaults to supervised).
+      - name: working_dir
+        type: string
+        required: false
+      - name: budget
+        type: object
+        required: false
+      - name: metadata
+        type: object
+        required: false
+
+  - name: run.pause
+    category: run
+    description: Pause an active run and quiesce agent sessions.
+    structural: true
+    default_permissions:
+      user: allow
+      operator: allow
+      swarm_agent: by_mode
+      policy: by_mode
+      service: deny
+    params:
+      - name: reason
+        type: string
+        required: false
+
+  - name: run.resume
+    category: run
+    description: Resume a paused run.
+    structural: true
+    default_permissions:
+      user: allow
+      operator: allow
+      swarm_agent: by_mode
+      policy: by_mode
+      service: deny
+    params:
+      - name: reason
+        type: string
+        required: false
+
+  - name: run.terminate
+    category: run
+    description: Terminate the run and stop all sessions with a recorded outcome.
+    structural: true
+    policy_action: TERMINATE
+    default_permissions:
+      user: allow
+      operator: allow
+      swarm_agent: by_mode
+      policy: by_mode
+      service: deny
+    params:
+      - name: outcome
+        type: string
+        required: true
+        enum: [accepted, aborted, budget_exhausted]
+      - name: reason
+        type: string
+        required: false
+      - name: selected_candidate_id
+        type: string
+        required: false
+
+  - name: run.fork
+    category: run
+    description: Fork a run or spawn a scoped child sub-run at a sequence point.
+    structural: true
+    policy_action: FORK
+    default_permissions:
+      user: allow
+      operator: allow
+      swarm_agent: by_mode
+      policy: by_mode
+      service: deny
+    params:
+      - name: at_seq
+        type: integer
+        required: false
+      - name: purpose
+        type: string
+        required: false
+      - name: config_overrides
+        type: object
+        required: false
+      - name: budget_slice
+        type: object
+        required: false
+
+  - name: run.status
+    category: run
+    description: Query current run status and summary projections.
+    read_only: true
+    default_permissions:
+      user: allow
+      operator: allow
+      swarm_agent: allow
+      policy: allow
+      service: deny
+    params:
+      - name: include_agents
+        type: boolean
+        required: false
+
+  # ---------------------------------------------------------------------------
+  # Objective
+  # ---------------------------------------------------------------------------
+  - name: objective.propose
+    category: objective
+    description: Propose a hardened objective, constraints, and success criteria.
+    lock_dimension: objective
+    default_permissions:
+      user: allow
+      operator: allow
+      swarm_agent: allow
+      policy: allow
+      service: deny
+    params:
+      - name: statement
+        type: string
+        required: true
+      - name: constraints
+        type: array
+        items_type: string
+        required: false
+      - name: success_criteria
+        type: array
+        items_type: string
+        required: false
+      - name: termination_conditions
+        type: array
+        items_type: string
+        required: false
+
+  - name: objective.amend
+    category: objective
+    description: Amend the active objective, constraints, or success criteria.
+    structural: true
+    lock_dimension: objective
+    default_permissions:
+      user: allow
+      operator: allow
+      swarm_agent: by_mode
+      policy: by_mode
+      service: deny
+    params:
+      - name: statement
+        type: string
+        required: false
+      - name: constraints
+        type: array
+        items_type: string
+        required: false
+      - name: success_criteria
+        type: array
+        items_type: string
+        required: false
+      - name: termination_conditions
+        type: array
+        items_type: string
+        required: false
+
+  - name: objective.approve
+    category: objective
+    description: Approve a proposed objective revision.
+    structural: true
+    lock_dimension: objective
+    default_permissions:
+      user: allow
+      operator: allow
+      swarm_agent: deny
+      policy: deny
+      service: deny
+    params:
+      - name: revision
+        type: integer
+        required: true
+
+  - name: objective.show
+    category: objective
+    description: Inspect the current or specified objective revision.
+    read_only: true
+    default_permissions:
+      user: allow
+      operator: allow
+      swarm_agent: allow
+      policy: allow
+      service: deny
+    params:
+      - name: revision
+        type: integer
+        required: false
+
+  # ---------------------------------------------------------------------------
+  # Config
+  # ---------------------------------------------------------------------------
+  - name: config.propose
+    category: config
+    description: Propose a swarm configuration (topology, interaction, decision, agents).
+    lock_dimension: config
+    default_permissions:
+      user: allow
+      operator: allow
+      swarm_agent: allow
+      policy: allow
+      service: deny
+    params:
+      - name: topology
+        type: string
+        required: true
+      - name: interaction
+        type: string
+        required: true
+      - name: decision
+        type: string
+        required: true
+      - name: agents
+        type: array
+        items_type: object
+        required: true
+      - name: control_policy
+        type: string
+        required: false
+      - name: evaluators
+        type: array
+        items_type: object
+        required: false
+
+  - name: config.amend
+    category: config
+    description: Amend the proposed or active swarm configuration.
+    structural: true
+    lock_dimension: config
+    default_permissions:
+      user: allow
+      operator: allow
+      swarm_agent: by_mode
+      policy: by_mode
+      service: deny
+    params:
+      - name: changes
+        type: object
+        required: true
+
+  - name: config.approve
+    category: config
+    description: Approve a swarm configuration revision and authorize initial agent spawn.
+    structural: true
+    lock_dimension: config
+    default_permissions:
+      user: allow
+      operator: allow
+      swarm_agent: deny
+      policy: deny
+      service: deny
+    params:
+      - name: revision
+        type: integer
+        required: true
+
+  - name: config.show
+    category: config
+    description: Inspect the current or specified swarm configuration revision.
+    read_only: true
+    default_permissions:
+      user: allow
+      operator: allow
+      swarm_agent: allow
+      policy: allow
+      service: deny
+    params:
+      - name: revision
+        type: integer
+        required: false
+
+  # ---------------------------------------------------------------------------
+  # Agents
+  # ---------------------------------------------------------------------------
+  - name: agent.spawn
+    category: agents
+    description: Spawn a single agent session with a resolved pairing.
+    structural: true
+    lock_dimension: agents
+    default_permissions:
+      user: allow
+      operator: allow
+      swarm_agent: by_mode
+      policy: by_mode
+      service: deny
+    params:
+      - name: agent_id
+        type: string
+        required: true
+      - name: harness
+        type: string
+        required: true
+      - name: model
+        type: string
+        required: true
+      - name: role
+        type: string
+        required: false
+      - name: effort
+        type: string
+        required: false
+      - name: options
+        type: object
+        required: false
+
+  - name: agent.kill
+    category: agents
+    description: Stop and remove a single agent session.
+    structural: true
+    lock_dimension: agents
+    default_permissions:
+      user: allow
+      operator: allow
+      swarm_agent: by_mode
+      policy: by_mode
+      service: deny
+    params:
+      - name: agent_id
+        type: string
+        required: true
+      - name: reason
+        type: string
+        required: false
+
+  - name: agent.restart
+    category: agents
+    description: Restart a single agent session while preserving identity.
+    structural: true
+    lock_dimension: agents
+    default_permissions:
+      user: allow
+      operator: allow
+      swarm_agent: by_mode
+      policy: by_mode
+      service: deny
+    params:
+      - name: agent_id
+        type: string
+        required: true
+      - name: reason
+        type: string
+        required: false
+
+  - name: agents.expand
+    category: agents
+    description: Add one or more new agents to the active swarm roster.
+    structural: true
+    lock_dimension: agents
+    policy_action: EXPAND
+    default_permissions:
+      user: allow
+      operator: allow
+      swarm_agent: by_mode
+      policy: by_mode
+      service: deny
+    params:
+      - name: agents
+        type: array
+        items_type: object
+        required: true
+      - name: reason
+        type: string
+        required: false
+
+  - name: agents.reduce
+    category: agents
+    description: Remove one or more agents from the active swarm roster.
+    structural: true
+    lock_dimension: agents
+    policy_action: REDUCE
+    default_permissions:
+      user: allow
+      operator: allow
+      swarm_agent: by_mode
+      policy: by_mode
+      service: deny
+    params:
+      - name: agent_ids
+        type: array
+        items_type: string
+        required: true
+      - name: reason
+        type: string
+        required: false
+
+  - name: agent.send
+    category: agents
+    description: Send a direct runtime or operator prompt to a specific agent session.
+    default_permissions:
+      user: allow
+      operator: allow
+      swarm_agent: deny
+      policy: allow
+      service: deny
+    params:
+      - name: agent_id
+        type: string
+        required: true
+      - name: text
+        type: string
+        required: true
+
+  - name: pairing.replace
+    category: agents
+    description: Replace an agent's harness/model pairing while preserving continuity.
+    structural: true
+    lock_dimension: agents
+    default_permissions:
+      user: allow
+      operator: allow
+      swarm_agent: by_mode
+      policy: by_mode
+      service: deny
+    params:
+      - name: agent_id
+        type: string
+        required: true
+      - name: harness
+        type: string
+        required: true
+      - name: model
+        type: string
+        required: true
+      - name: reason
+        type: string
+        required: false
+      - name: options
+        type: object
+        required: false
+
+  # ---------------------------------------------------------------------------
+  # Health
+  # ---------------------------------------------------------------------------
+  - name: health.check
+    category: health
+    description: Preflight-check a pairing, model, and working directory before spawning.
+    default_permissions:
+      user: allow
+      operator: allow
+      swarm_agent: deny
+      policy: allow
+      service: deny
+    params:
+      - name: harness
+        type: string
+        required: true
+      - name: model
+        type: string
+        required: true
+      - name: working_dir
+        type: string
+        required: false
+      - name: probe_timeout_seconds
+        type: integer
+        required: false
+
+  - name: health.status
+    category: health
+    description: Query preflight and live health status for agents.
+    read_only: true
+    default_permissions:
+      user: allow
+      operator: allow
+      swarm_agent: allow
+      policy: allow
+      service: deny
+    params:
+      - name: agent_id
+        type: string
+        required: false
+
+  - name: health.probe
+    category: health
+    description: Run a bounded responsiveness probe against a live agent session.
+    default_permissions:
+      user: allow
+      operator: allow
+      swarm_agent: deny
+      policy: allow
+      service: deny
+    params:
+      - name: agent_id
+        type: string
+        required: true
+      - name: timeout_seconds
+        type: integer
+        required: false
+
+  - name: agent.nudge
+    category: health
+    description: Send a non-destructive progress nudge to a stalled agent session.
+    default_permissions:
+      user: allow
+      operator: allow
+      swarm_agent: deny
+      policy: allow
+      service: deny
+    params:
+      - name: agent_id
+        type: string
+        required: true
+      - name: prompt
+        type: string
+        required: false
+
+  # ---------------------------------------------------------------------------
+  # Topology
+  # ---------------------------------------------------------------------------
+  - name: topology.reconfigure
+    category: topology
+    description: Reconfigure the active inter-agent communication topology graph.
+    structural: true
+    lock_dimension: topology
+    policy_action: RECONFIGURE
+    default_permissions:
+      user: allow
+      operator: allow
+      swarm_agent: by_mode
+      policy: by_mode
+      service: deny
+    params:
+      - name: graph
+        type: string
+        required: true
+      - name: edges
+        type: array
+        items_type: object
+        required: false
+      - name: roles
+        type: object
+        required: false
+
+  - name: topology.show
+    category: topology
+    description: Inspect the active communication topology graph.
+    read_only: true
+    default_permissions:
+      user: allow
+      operator: allow
+      swarm_agent: allow
+      policy: allow
+      service: deny
+    params: []
+
+  # ---------------------------------------------------------------------------
+  # Interaction
+  # ---------------------------------------------------------------------------
+  - name: interaction.switch
+    category: interaction
+    description: Switch the active interaction protocol plugin for the next phase.
+    structural: true
+    lock_dimension: interaction
+    policy_action: SWITCH_INTERACTION
+    default_permissions:
+      user: allow
+      operator: allow
+      swarm_agent: by_mode
+      policy: by_mode
+      service: deny
+    params:
+      - name: protocol
+        type: string
+        required: true
+      - name: preserve_competing
+        type: boolean
+        required: false
+      - name: config
+        type: object
+        required: false
+
+  - name: interaction.show
+    category: interaction
+    description: Inspect the active interaction protocol and configuration.
+    read_only: true
+    default_permissions:
+      user: allow
+      operator: allow
+      swarm_agent: allow
+      policy: allow
+      service: deny
+    params: []
+
+  # ---------------------------------------------------------------------------
+  # Decision
+  # ---------------------------------------------------------------------------
+  - name: decision.switch
+    category: decision
+    description: Switch the active decision protocol plugin.
+    structural: true
+    lock_dimension: decision
+    policy_action: SWITCH_DECISION
+    default_permissions:
+      user: allow
+      operator: allow
+      swarm_agent: by_mode
+      policy: by_mode
+      service: deny
+    params:
+      - name: protocol
+        type: string
+        required: true
+      - name: config
+        type: object
+        required: false
+
+  - name: decision.request
+    category: decision
+    description: Request execution of the active decision protocol on current candidates.
+    default_permissions:
+      user: allow
+      operator: allow
+      swarm_agent: allow
+      policy: allow
+      service: deny
+    params:
+      - name: candidate_ids
+        type: array
+        items_type: string
+        required: false
+      - name: reason
+        type: string
+        required: false
+
+  - name: decision.result
+    category: decision
+    description: Record the resolved decision outcome and rationale.
+    default_permissions:
+      user: allow
+      operator: allow
+      swarm_agent: deny
+      policy: allow
+      service: deny
+    params:
+      - name: selected_candidate_id
+        type: string
+        required: false
+      - name: preserved_candidate_ids
+        type: array
+        items_type: string
+        required: false
+      - name: rationale
+        type: string
+        required: true
+
+  # ---------------------------------------------------------------------------
+  # Evaluation
+  # ---------------------------------------------------------------------------
+  - name: evaluation.request
+    category: evaluation
+    description: Request an independent artifact or process evaluation.
+    policy_action: EVALUATE
+    default_permissions:
+      user: allow
+      operator: allow
+      swarm_agent: allow
+      policy: allow
+      service: deny
+    params:
+      - name: category
+        type: string
+        required: true
+        enum: [artifact, process]
+      - name: candidate_ids
+        type: array
+        items_type: string
+        required: false
+      - name: evaluator_id
+        type: string
+        required: false
+      - name: criteria_revision
+        type: integer
+        required: false
+
+  - name: evaluation.show
+    category: evaluation
+    description: Inspect recorded evaluation results.
+    read_only: true
+    default_permissions:
+      user: allow
+      operator: allow
+      swarm_agent: allow
+      policy: allow
+      service: deny
+    params:
+      - name: eval_id
+        type: string
+        required: false
+
+  - name: evaluation.configure
+    category: evaluation
+    description: Configure independent evaluators for the run.
+    structural: true
+    lock_dimension: evaluation
+    default_permissions:
+      user: allow
+      operator: allow
+      swarm_agent: by_mode
+      policy: by_mode
+      service: deny
+    params:
+      - name: evaluators
+        type: array
+        items_type: object
+        required: true
+
+  # ---------------------------------------------------------------------------
+  # Shared state
+  # ---------------------------------------------------------------------------
+  - name: message.send
+    category: shared_state
+    description: Send a topology-checked message to another agent or channel.
+    default_permissions:
+      user: allow
+      operator: allow
+      swarm_agent: allow
+      policy: allow
+      service: deny
+    params:
+      - name: to
+        type: string
+        required: true
+      - name: body
+        type: string
+        required: true
+      - name: channel
+        type: string
+        required: false
+
+  - name: blackboard.post
+    category: shared_state
+    description: Post an entry to the shared blackboard with provenance.
+    default_permissions:
+      user: allow
+      operator: allow
+      swarm_agent: allow
+      policy: allow
+      service: deny
+    params:
+      - name: topic
+        type: string
+        required: true
+      - name: body
+        type: string
+        required: true
+      - name: tags
+        type: array
+        items_type: string
+        required: false
+
+  - name: blackboard.read
+    category: shared_state
+    description: Read entries from the shared blackboard.
+    read_only: true
+    default_permissions:
+      user: allow
+      operator: allow
+      swarm_agent: allow
+      policy: allow
+      service: deny
+    params:
+      - name: topic
+        type: string
+        required: false
+      - name: since_seq
+        type: integer
+        required: false
+      - name: limit
+        type: integer
+        required: false
+
+  - name: blackboard.claim
+    category: shared_state
+    description: Claim a task or work item listed on the blackboard.
+    default_permissions:
+      user: allow
+      operator: allow
+      swarm_agent: allow
+      policy: allow
+      service: deny
+    params:
+      - name: item_id
+        type: string
+        required: true
+      - name: note
+        type: string
+        required: false
+
+  - name: candidate.publish
+    category: shared_state
+    description: Publish a new candidate or revision with provenance and optional commit id.
+    default_permissions:
+      user: allow
+      operator: allow
+      swarm_agent: allow
+      policy: allow
+      service: deny
+    params:
+      - name: candidate_id
+        type: string
+        required: true
+      - name: summary
+        type: string
+        required: true
+      - name: artifact_ref
+        type: string
+        required: false
+      - name: tree_commit
+        type: string
+        required: false
+      - name: revision
+        type: integer
+        required: false
+
+  - name: candidate.approve
+    category: shared_state
+    description: Record peer or human approval of a specific candidate revision.
+    default_permissions:
+      user: allow
+      operator: allow
+      swarm_agent: allow
+      policy: allow
+      service: deny
+    params:
+      - name: candidate_id
+        type: string
+        required: true
+      - name: revision
+        type: integer
+        required: true
+      - name: note
+        type: string
+        required: false
+
+  - name: candidate.object
+    category: shared_state
+    description: Record a reasoned objection against a specific candidate revision.
+    default_permissions:
+      user: allow
+      operator: allow
+      swarm_agent: allow
+      policy: allow
+      service: deny
+    params:
+      - name: candidate_id
+        type: string
+        required: true
+      - name: revision
+        type: integer
+        required: true
+      - name: reason
+        type: string
+        required: true
+
+  - name: hypothesis.add
+    category: shared_state
+    description: Add a tracked hypothesis to shared state.
+    default_permissions:
+      user: allow
+      operator: allow
+      swarm_agent: allow
+      policy: allow
+      service: deny
+    params:
+      - name: hypothesis_id
+        type: string
+        required: true
+      - name: statement
+        type: string
+        required: true
+      - name: evidence
+        type: array
+        items_type: string
+        required: false
+
+  - name: hypothesis.dismiss
+    category: shared_state
+    description: Dismiss a hypothesis with recorded rationale.
+    default_permissions:
+      user: allow
+      operator: allow
+      swarm_agent: allow
+      policy: allow
+      service: deny
+    params:
+      - name: hypothesis_id
+        type: string
+        required: true
+      - name: reason
+        type: string
+        required: true
+
+  - name: hypothesis.reopen
+    category: shared_state
+    description: Reopen a previously dismissed hypothesis.
+    policy_action: REOPEN
+    default_permissions:
+      user: allow
+      operator: allow
+      swarm_agent: allow
+      policy: allow
+      service: deny
+    params:
+      - name: hypothesis_id
+        type: string
+        required: true
+      - name: reason
+        type: string
+        required: true
+
+  # ---------------------------------------------------------------------------
+  # Workspace
+  # ---------------------------------------------------------------------------
+  - name: workspace.isolate
+    category: workspace
+    description: Assign an isolated workspace or worktree to an agent.
+    structural: true
+    lock_dimension: workspace
+    default_permissions:
+      user: allow
+      operator: allow
+      swarm_agent: by_mode
+      policy: by_mode
+      service: deny
+    params:
+      - name: agent_id
+        type: string
+        required: true
+      - name: base_ref
+        type: string
+        required: false
+
+  - name: workspace.share
+    category: workspace
+    description: Share a workspace across specified agents.
+    structural: true
+    lock_dimension: workspace
+    default_permissions:
+      user: allow
+      operator: allow
+      swarm_agent: by_mode
+      policy: by_mode
+      service: deny
+    params:
+      - name: agent_ids
+        type: array
+        items_type: string
+        required: true
+      - name: workspace_id
+        type: string
+        required: true
+
+  - name: workspace.merge
+    category: workspace
+    description: Merge changes from a source workspace into a target workspace.
+    structural: true
+    lock_dimension: workspace
+    default_permissions:
+      user: allow
+      operator: allow
+      swarm_agent: by_mode
+      policy: by_mode
+      service: deny
+    params:
+      - name: source
+        type: string
+        required: true
+      - name: target
+        type: string
+        required: true
+      - name: strategy
+        type: string
+        required: false
+
+  - name: workspace.promote
+    category: workspace
+    description: Promote a verified workspace state to a target ref.
+    structural: true
+    lock_dimension: workspace
+    default_permissions:
+      user: allow
+      operator: allow
+      swarm_agent: by_mode
+      policy: by_mode
+      service: deny
+    params:
+      - name: source
+        type: string
+        required: true
+      - name: target_ref
+        type: string
+        required: true
+
+  # ---------------------------------------------------------------------------
+  # Git trees
+  # ---------------------------------------------------------------------------
+  - name: tree.create
+    category: git_trees
+    description: Create a new git tree branched from a recorded base ref.
+    structural: true
+    lock_dimension: workspace
+    default_permissions:
+      user: allow
+      operator: allow
+      swarm_agent: by_mode
+      policy: by_mode
+      service: deny
+    params:
+      - name: name
+        type: string
+        required: true
+      - name: base_ref
+        type: string
+        required: true
+      - name: owner_agent_id
+        type: string
+        required: false
+
+  - name: tree.checkout
+    category: git_trees
+    description: Check out a specific ref in a managed git tree.
+    structural: true
+    lock_dimension: workspace
+    default_permissions:
+      user: allow
+      operator: allow
+      swarm_agent: by_mode
+      policy: by_mode
+      service: deny
+    params:
+      - name: tree_id
+        type: string
+        required: true
+      - name: ref
+        type: string
+        required: true
+
+  - name: tree.branch
+    category: git_trees
+    description: Branch a new managed git tree from an existing tree.
+    structural: true
+    lock_dimension: workspace
+    default_permissions:
+      user: allow
+      operator: allow
+      swarm_agent: by_mode
+      policy: by_mode
+      service: deny
+    params:
+      - name: source_tree
+        type: string
+        required: true
+      - name: new_name
+        type: string
+        required: true
+
+  - name: tree.merge
+    category: git_trees
+    description: Merge a source ref into a managed git tree and record commit or conflicts.
+    structural: true
+    lock_dimension: workspace
+    default_permissions:
+      user: allow
+      operator: allow
+      swarm_agent: by_mode
+      policy: by_mode
+      service: deny
+    params:
+      - name: target_tree
+        type: string
+        required: true
+      - name: source_ref
+        type: string
+        required: true
+
+  - name: tree.diff
+    category: git_trees
+    description: Compute the diff between two refs in the run git forest.
+    read_only: true
+    default_permissions:
+      user: allow
+      operator: allow
+      swarm_agent: allow
+      policy: allow
+      service: deny
+    params:
+      - name: base_ref
+        type: string
+        required: true
+      - name: head_ref
+        type: string
+        required: true
+
+  - name: tree.promote
+    category: git_trees
+    description: Promote a tree's commit to a target ref.
+    structural: true
+    lock_dimension: workspace
+    default_permissions:
+      user: allow
+      operator: allow
+      swarm_agent: by_mode
+      policy: by_mode
+      service: deny
+    params:
+      - name: tree_id
+        type: string
+        required: true
+      - name: target_ref
+        type: string
+        required: true
+
+  - name: tree.list
+    category: git_trees
+    description: List managed git trees in the run forest.
+    read_only: true
+    default_permissions:
+      user: allow
+      operator: allow
+      swarm_agent: allow
+      policy: allow
+      service: deny
+    params:
+      - name: owner_agent_id
+        type: string
+        required: false
+
+  # ---------------------------------------------------------------------------
+  # Human governance
+  # ---------------------------------------------------------------------------
+  - name: escalate
+    category: human
+    description: Escalate a decision, conflict, or failure to the human operator.
+    policy_action: ESCALATE
+    default_permissions:
+      user: allow
+      operator: allow
+      swarm_agent: allow
+      policy: allow
+      service: deny
+    params:
+      - name: reason
+        type: string
+        required: true
+      - name: severity
+        type: string
+        required: false
+        enum: [info, warning, critical]
+      - name: options
+        type: array
+        items_type: string
+        required: false
+
+  - name: approval.grant
+    category: human
+    description: Grant approval for a pending structural primitive.
+    default_permissions:
+      user: allow
+      operator: allow
+      swarm_agent: deny
+      policy: deny
+      service: deny
+    params:
+      - name: command_id
+        type: string
+        required: true
+      - name: note
+        type: string
+        required: false
+
+  - name: approval.deny
+    category: human
+    description: Deny and cancel a pending structural primitive.
+    default_permissions:
+      user: allow
+      operator: allow
+      swarm_agent: deny
+      policy: deny
+      service: deny
+    params:
+      - name: command_id
+        type: string
+        required: true
+      - name: reason
+        type: string
+        required: true
+
+  - name: lock.set
+    category: human
+    description: Lock a swarm dimension so non-user actors cannot mutate it.
+    default_permissions:
+      user: allow
+      operator: allow
+      swarm_agent: deny
+      policy: deny
+      service: deny
+    params:
+      - name: dimension
+        type: string
+        required: true
+      - name: reason
+        type: string
+        required: false
+
+  - name: lock.clear
+    category: human
+    description: Clear a previously set dimension lock.
+    default_permissions:
+      user: allow
+      operator: allow
+      swarm_agent: deny
+      policy: deny
+      service: deny
+    params:
+      - name: dimension
+        type: string
+        required: true
+      - name: reason
+        type: string
+        required: false
+
+  # ---------------------------------------------------------------------------
+  # Budget
+  # ---------------------------------------------------------------------------
+  - name: budget.set
+    category: budget
+    description: Set or update hard resource budgets for the run.
+    structural: true
+    lock_dimension: budget
+    default_permissions:
+      user: allow
+      operator: allow
+      swarm_agent: deny
+      policy: deny
+      service: deny
+    params:
+      - name: max_tokens
+        type: integer
+        required: false
+      - name: max_cost_usd
+        type: number
+        required: false
+      - name: max_wall_seconds
+        type: integer
+        required: false
+      - name: max_turns
+        type: integer
+        required: false
+
+  - name: budget.show
+    category: budget
+    description: Inspect current budget limits and usage totals.
+    read_only: true
+    default_permissions:
+      user: allow
+      operator: allow
+      swarm_agent: allow
+      policy: allow
+      service: deny
+    params: []
+
+  # ---------------------------------------------------------------------------
+  # Internal service-principal primitives (arch_summary.md §8.3, M1-T7)
+  # ---------------------------------------------------------------------------
+  - name: observe_session
+    category: internal
+    description: Record an observed session state transition from the session adapter.
+    internal_only: true
+    default_permissions:
+      user: deny
+      operator: deny
+      swarm_agent: deny
+      policy: deny
+      service: allow
+    params:
+      - name: session_id
+        type: string
+        required: true
+      - name: agent_id
+        type: string
+        required: true
+      - name: state
+        type: string
+        required: true
+      - name: summary
+        type: string
+        required: false
+
+  - name: agent.heartbeat
+    category: internal
+    description: Record a liveness and progress heartbeat from the health monitor.
+    internal_only: true
+    default_permissions:
+      user: deny
+      operator: deny
+      swarm_agent: deny
+      policy: deny
+      service: allow
+    params:
+      - name: agent_id
+        type: string
+        required: true
+      - name: session_id
+        type: string
+        required: true
+      - name: status
+        type: string
+        required: true
+      - name: progress_marker
+        type: string
+        required: false
+
+  - name: agent.health.changed
+    category: internal
+    description: Record a runtime health transition emitted by the health monitor.
+    internal_only: true
+    default_permissions:
+      user: deny
+      operator: deny
+      swarm_agent: deny
+      policy: deny
+      service: allow
+    params:
+      - name: agent_id
+        type: string
+        required: true
+      - name: previous_state
+        type: string
+        required: true
+      - name: new_state
+        type: string
+        required: true
+      - name: reason
+        type: string
+        required: true
+
+  - name: agent.usage
+    category: internal
+    description: Record token and cost usage reported by a session or harness adapter.
+    internal_only: true
+    default_permissions:
+      user: deny
+      operator: deny
+      swarm_agent: deny
+      policy: deny
+      service: allow
+    params:
+      - name: agent_id
+        type: string
+        required: true
+      - name: input_tokens
+        type: integer
+        required: true
+      - name: output_tokens
+        type: integer
+        required: true
+      - name: cost_usd
+        type: number
+        required: false
+
+  - name: limit.detected
+    category: internal
+    description: Record a provider or harness limit classified by the session monitor.
+    internal_only: true
+    default_permissions:
+      user: deny
+      operator: deny
+      swarm_agent: deny
+      policy: deny
+      service: allow
+    params:
+      - name: agent_id
+        type: string
+        required: true
+      - name: limit_kind
+        type: string
+        required: true
+        enum: [rate_limit, quota_exhausted, context_window, auth_error]
+      - name: detail
+        type: string
+        required: true
+      - name: retry_after_seconds
+        type: integer
+        required: false
+
+  - name: evaluation.completed
+    category: internal
+    description: Record a completed evaluation result submitted by the evaluation gateway.
+    internal_only: true
+    default_permissions:
+      user: deny
+      operator: deny
+      swarm_agent: deny
+      policy: deny
+      service: allow
+    params:
+      - name: eval_id
+        type: string
+        required: true
+      - name: category
+        type: string
+        required: true
+      - name: at_seq
+        type: integer
+        required: true
+      - name: artifact
+        type: object
+        required: false
+      - name: process
+        type: object
+        required: false
+      - name: recommended_action
+        type: string
+        required: false
+
+  - name: deadline.reached
+    category: internal
+    description: Record a timer or deadline trigger fired by the kernel scheduler.
+    internal_only: true
+    default_permissions:
+      user: deny
+      operator: deny
+      swarm_agent: deny
+      policy: deny
+      service: allow
+    params:
+      - name: timer_id
+        type: string
+        required: true
+      - name: kind
+        type: string
+        required: true
+      - name: target_id
+        type: string
+        required: false

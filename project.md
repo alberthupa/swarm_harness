@@ -93,7 +93,7 @@ blocked. Update the *Status* and *Reviewed by* columns when a milestone closes.
 | Milestone | Status | Code landed | Checker verdict | Notes |
 | --- | --- | --- | --- | --- |
 | M0 — Repo bootstrap & `task check` gate | [x] | [x] | PASS | Reviewed & PASS ([M0-check.md](progress/checks/M0-check.md)); tag `m0-done` |
-| M1 — Domain, registry, command bus, event log | [ ] | [ ] | — | |
+| M1 — Domain, registry, command bus, event log | [~] | [x] | — | Code landed, tag `m1-done`, awaiting checker (§7) |
 | M2 — Persistence, projections, replay | [ ] | [ ] | — | |
 | M3 — Session port + `hc` adapter + fake harness | [ ] | [ ] | — | |
 | M4 — Execution plane: agents, topology, router, shared state | [ ] | [ ] | — | |
@@ -328,60 +328,60 @@ Status: [x]
 **Goal:** the spine. Primitives are the only write path; the bus validates,
 authorizes, applies, and appends events atomically.
 
-Status: [ ]
+Status: [~]
 
 Reference: arch_summary §8 (primitive contract), §3.2 (design rules), §8.5
 (durability), §9 (plugin shape).
 
 **Tasks**
 
-- [ ] **M1-T1 — Primitive registry.** `primitives.yaml` as the single source of
+- [x] **M1-T1 — Primitive registry.** `primitives.yaml` as the single source of
   truth; a loader that builds typed definitions (name, params schema, category,
   default permissions per actor class). Generate Python types from it.
   - DoD: registry loads; a unit test asserts every catalogued primitive from
     arch_summary §8.3 exists with a schema; a schema round-trip test passes.
 
-- [ ] **M1-T2 — Envelope validation.** Parse/validate an `Envelope` against the
+- [x] **M1-T2 — Envelope validation.** Parse/validate an `Envelope` against the
   registry; reject unknown primitives/params with typed errors; support
   `command_id`, `expected_revision`, `cause`, `idempotency_key`.
   - DoD: unit tests for valid, unknown-primitive, bad-params, stale-revision,
     idempotent-replay cases.
 
-- [ ] **M1-T3 — Authority guard.** Implement actor-class rights + approval modes
+- [x] **M1-T3 — Authority guard.** Implement actor-class rights + approval modes
   (`autonomous`/`supervised`/`manual`) + locks + budget hook. Decision:
   allow/deny/pending. No persistence yet — operate on an injected state view.
   - DoD: table-driven unit tests across actors × modes × locks matching
     arch_summary §8.4; denied and pending outcomes are representable.
 
-- [ ] **M1-T4 — Command bus pipeline.** `parse → validate → authorize → apply →
+- [x] **M1-T4 — Command bus pipeline.** `parse → validate → authorize → apply →
   emit events → reply`, with the single-write-path rule. Applying a command
   produces events via typed handlers (stub handlers allowed for now).
   - DoD: `tests/arch/test_only_bus_mutates.py` proves state cannot change except
     through the bus; a module test drives one primitive through the pipeline and
     asserts the event sequence and reply.
 
-- [ ] **M1-T5 — Event model + in-memory event log.** Append-only, per-run,
+- [x] **M1-T5 — Event model + in-memory event log.** Append-only, per-run,
   ordered, with `actor`/`cause`/`run_id`/`phase_id`; per-run sequence numbers;
   event schema versioning.
   - DoD: events carry all provenance fields; an event-schema golden test passes;
     a version-bump lint fails on incompatible change without a bump.
 
-- [ ] **M1-T6 — Idempotency & conditional apply.** Replaying a `command_id`
+- [x] **M1-T6 — Idempotency & conditional apply.** Replaying a `command_id`
   returns the recorded outcome; `expected_revision` mismatch is rejected.
   - DoD: unit tests prove both behaviors.
 
-- [ ] **M1-T7 — Internal-principal primitive protection.**
+- [x] **M1-T7 — Internal-principal primitive protection.**
   `observe_session`, `agent.heartbeat`, `agent.health.changed`, `agent.usage`,
   `limit.detected`, `evaluation.completed`, `deadline.reached` callable only by
   service principals.
   - DoD: tests prove non-service actors are rejected.
 
 **Milestone M1 DoD**
-- [ ] All tasks checked.
-- [ ] Architecture guards extended: nothing mutates state outside the bus; plugin
+- [x] All tasks checked.
+- [x] Architecture guards extended: nothing mutates state outside the bus; plugin
   purity test in place.
-- [ ] Registry/surface parity guard stub exists (full surfaces arrive in M8).
-- [ ] `task check` green; `progress/M1.md` complete; status board updated; tag
+- [x] Registry/surface parity guard stub exists (full surfaces arrive in M8).
+- [x] `task check` green; `progress/M1.md` complete; status board updated; tag
   `m1-done` pushed.
 
 ---

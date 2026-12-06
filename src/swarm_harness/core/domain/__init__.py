@@ -1,6 +1,15 @@
 """Domain vocabulary: primitives, envelopes, events, effects, ports, and plugin interfaces."""
 
 from swarm_harness.core.domain.actor import Actor, ActorKind
+from swarm_harness.core.domain.authority import (
+    ApprovalMode,
+    AuthDecision,
+    AuthorityStateView,
+    AuthOutcome,
+    BudgetCheckResult,
+    BudgetHook,
+)
+from swarm_harness.core.domain.bus import CommandReply, CommandStatus
 from swarm_harness.core.domain.effects import (
     AgentDirective,
     Done,
@@ -9,7 +18,33 @@ from swarm_harness.core.domain.effects import (
     Emit,
     ProposedPrimitive,
 )
+from swarm_harness.core.domain.errors import (
+    AuthorizationError,
+    BusOnlyMutationError,
+    EnvelopeValidationError,
+    EventSchemaCompatibilityError,
+    InternalPrincipalRequiredError,
+    InvalidParamsError,
+    StaleRevisionError,
+    SwarmDomainError,
+    UnknownPrimitiveError,
+)
+from swarm_harness.core.domain.event_schemas import (
+    CORE_EVENT_SCHEMAS,
+    EVENT_SCHEMA_VERSION,
+    EventFieldSpec,
+    EventSchemaSpec,
+    assert_schema_compatible,
+    check_schema_compatibility,
+)
 from swarm_harness.core.domain.events import Event
+from swarm_harness.core.domain.generated_primitives import (
+    ALL_PRIMITIVE_NAMES,
+    INTERNAL_PRIMITIVE_NAMES,
+    PRIMITIVE_PARAM_TYPES,
+    PRIMITIVE_REGISTRY_VERSION,
+    PrimitiveName,
+)
 from swarm_harness.core.domain.ids import (
     AgentId,
     CandidateId,
@@ -31,36 +66,76 @@ from swarm_harness.core.domain.ports import (
     WorkspacePort,
 )
 from swarm_harness.core.domain.primitives import Envelope, Primitive, PrimitiveMode
+from swarm_harness.core.domain.registry import (
+    ParamSchema,
+    ParamType,
+    PermissionRule,
+    PrimitiveCategory,
+    PrimitiveSpec,
+)
 
 __all__ = [
+    "ALL_PRIMITIVE_NAMES",
+    "CORE_EVENT_SCHEMAS",
+    "EVENT_SCHEMA_VERSION",
+    "INTERNAL_PRIMITIVE_NAMES",
+    "PRIMITIVE_PARAM_TYPES",
+    "PRIMITIVE_REGISTRY_VERSION",
     "Actor",
     "ActorKind",
     "AgentDirective",
     "AgentId",
+    "ApprovalMode",
+    "AuthDecision",
+    "AuthOutcome",
+    "AuthorityStateView",
+    "AuthorizationError",
+    "BudgetCheckResult",
+    "BudgetHook",
+    "BusOnlyMutationError",
     "CandidateId",
     "Clock",
     "CommandId",
+    "CommandReply",
+    "CommandStatus",
     "Done",
     "Effect",
     "Effects",
     "Emit",
     "Envelope",
     "EnvelopeId",
+    "EnvelopeValidationError",
     "EvalId",
     "EvaluationRequest",
     "EvaluationResult",
     "EvaluatorPort",
     "Event",
+    "EventFieldSpec",
     "EventId",
+    "EventSchemaCompatibilityError",
+    "EventSchemaSpec",
+    "InternalPrincipalRequiredError",
+    "InvalidParamsError",
+    "ParamSchema",
+    "ParamType",
+    "PermissionRule",
     "PhaseId",
     "PluginContext",
     "PluginInterface",
     "PluginKind",
     "Primitive",
+    "PrimitiveCategory",
     "PrimitiveMode",
+    "PrimitiveName",
+    "PrimitiveSpec",
     "ProposedPrimitive",
     "RunId",
     "SessionPort",
+    "StaleRevisionError",
     "StoragePort",
+    "SwarmDomainError",
+    "UnknownPrimitiveError",
     "WorkspacePort",
+    "assert_schema_compatible",
+    "check_schema_compatibility",
 ]

@@ -1,0 +1,243 @@
+"""Event schema definitions and backward-compatibility checker (M1-T5, arch §13.1, §16.2)."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from dataclasses import dataclass
+from types import MappingProxyType
+from typing import Any
+
+from swarm_harness.core.domain.errors import EventSchemaCompatibilityError
+
+EVENT_SCHEMA_VERSION = 1
+
+
+@dataclass(frozen=True, slots=True)
+class EventFieldSpec:
+    """Typed specification for one field in a versioned event payload or envelope."""
+
+    name: str
+    type: str
+    required: bool = True
+
+    def to_dict(self) -> dict[str, Any]:
+        return {"name": self.name, "type": self.type, "required": self.required}
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, Any]) -> EventFieldSpec:
+        return cls(
+            name=str(data["name"]),
+            type=str(data["type"]),
+            required=bool(data.get("required", True)),
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class EventSchemaSpec:
+    """Versioned schema contract for a single domain event type."""
+
+    event_type: str
+    schema_version: int
+    fields: tuple[EventFieldSpec, ...]
+
+    def field_map(self) -> Mapping[str, EventFieldSpec]:
+        return MappingProxyType({f.name: f for f in self.fields})
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "event_type": self.event_type,
+            "schema_version": self.schema_version,
+            "fields": [f.to_dict() for f in self.fields],
+        }
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, Any]) -> EventSchemaSpec:
+        return cls(
+            event_type=str(data["event_type"]),
+            schema_version=int(data["schema_version"]),
+            fields=tuple(EventFieldSpec.from_dict(f) for f in data.get("fields", ())),
+        )
+
+
+def check_schema_compatibility(
+    previous: Mapping[str, EventSchemaSpec],
+    current: Mapping[str, EventSchemaSpec],
+) -> list[str]:
+    """Return compatibility violations when comparing `current` against a golden `previous` set.
+
+    Rules:
+    - Removing an event type is breaking.
+    - Decreasing schema_version is breaking.
+    - At the same schema_version:
+      - Removing an existing field is breaking.
+      - Changing a field's type is breaking.
+      - Making an optional field required or adding a new required field is breaking.
+    - Adding a new optional field at the same schema_version is compatible.
+    - Bumping schema_version (> previous.schema_version) explicitly permits schema evolution.
+    """
+    violations: list[str] = []
+    for event_type, prev_spec in sorted(previous.items()):
+        cur_spec = current.get(event_type)
+        if cur_spec is None:
+            violations.append(f"Event type '{event_type}' was removed without migration")
+            continue
+
+        if cur_spec.schema_version < prev_spec.schema_version:
+            violations.append(
+                f"Event '{event_type}' schema_version regressed from "
+                f"{prev_spec.schema_version} to {cur_spec.schema_version}"
+            )
+            continue
+
+        if cur_spec.schema_version > prev_spec.schema_version:
+            # Explicit version bump acknowledges a schema change.
+            continue
+
+        prev_fields = prev_spec.field_map()
+        cur_fields = cur_spec.field_map()
+
+        for fname, pf in prev_fields.items():
+            cf = cur_fields.get(fname)
+            if cf is None:
+                violations.append(
+                    f"Event '{event_type}' v{prev_spec.schema_version} removed field '{fname}' "
+                    "without bumping schema_version"
+                )
+                continue
+            if cf.type != pf.type:
+                violations.append(
+                    f"Event '{event_type}' v{prev_spec.schema_version} changed field '{fname}' "
+                    f"type from '{pf.type}' to '{cf.type}' without bumping schema_version"
+                )
+            if not pf.required and cf.required:
+                violations.append(
+                    f"Event '{event_type}' v{prev_spec.schema_version} tightened field '{fname}' "
+                    "from optional to required without bumping schema_version"
+                )
+
+        for fname, cf in cur_fields.items():
+            if fname not in prev_fields and cf.required:
+                violations.append(
+                    f"Event '{event_type}' v{prev_spec.schema_version} added required field "
+                    f"'{fname}' without bumping schema_version"
+                )
+
+    return violations
+
+
+def assert_schema_compatible(
+    previous: Mapping[str, EventSchemaSpec],
+    current: Mapping[str, EventSchemaSpec],
+) -> None:
+    """Raise EventSchemaCompatibilityError if `current` breaks `previous` without version bump."""
+    violations = check_schema_compatibility(previous, current)
+    if violations:
+        raise EventSchemaCompatibilityError(tuple(violations))
+
+
+CORE_EVENT_SCHEMAS: Mapping[str, EventSchemaSpec] = MappingProxyType(
+    {
+        "event.envelope": EventSchemaSpec(
+            event_type="event.envelope",
+            schema_version=EVENT_SCHEMA_VERSION,
+            fields=(
+                EventFieldSpec("event_id", "string", required=True),
+                EventFieldSpec("run_id", "string", required=True),
+                EventFieldSpec("seq", "integer", required=True),
+                EventFieldSpec("type", "string", required=True),
+                EventFieldSpec("schema_version", "integer", required=True),
+                EventFieldSpec("timestamp", "string", required=True),
+                EventFieldSpec("actor", "object", required=True),
+                EventFieldSpec("payload", "object", required=True),
+                EventFieldSpec("phase_id", "string", required=False),
+                EventFieldSpec("cause", "string", required=False),
+            ),
+        ),
+        "primitive.applied": EventSchemaSpec(
+            event_type="primitive.applied",
+            schema_version=EVENT_SCHEMA_VERSION,
+            fields=(
+                EventFieldSpec("command_id", "string", required=True),
+                EventFieldSpec("envelope_id", "string", required=True),
+                EventFieldSpec("primitive", "string", required=True),
+                EventFieldSpec("params", "object", required=True),
+                EventFieldSpec("justification", "string", required=False),
+            ),
+        ),
+        "primitive.rejected": EventSchemaSpec(
+            event_type="primitive.rejected",
+            schema_version=EVENT_SCHEMA_VERSION,
+            fields=(
+                EventFieldSpec("command_id", "string", required=True),
+                EventFieldSpec("envelope_id", "string", required=True),
+                EventFieldSpec("primitive", "string", required=True),
+                EventFieldSpec("reason", "string", required=True),
+                EventFieldSpec("error_code", "string", required=True),
+            ),
+        ),
+        "primitive.pending_approval": EventSchemaSpec(
+            event_type="primitive.pending_approval",
+            schema_version=EVENT_SCHEMA_VERSION,
+            fields=(
+                EventFieldSpec("command_id", "string", required=True),
+                EventFieldSpec("envelope_id", "string", required=True),
+                EventFieldSpec("primitive", "string", required=True),
+                EventFieldSpec("params", "object", required=True),
+                EventFieldSpec("reason", "string", required=True),
+                EventFieldSpec("code", "string", required=True),
+            ),
+        ),
+        "run.created": EventSchemaSpec(
+            event_type="run.created",
+            schema_version=EVENT_SCHEMA_VERSION,
+            fields=(
+                EventFieldSpec("aim", "string", required=True),
+                EventFieldSpec("approval_mode", "string", required=True),
+            ),
+        ),
+        "topology.reconfigured": EventSchemaSpec(
+            event_type="topology.reconfigured",
+            schema_version=EVENT_SCHEMA_VERSION,
+            fields=(
+                EventFieldSpec("graph", "string", required=True),
+                EventFieldSpec("edges", "array", required=False),
+                EventFieldSpec("roles", "object", required=False),
+            ),
+        ),
+        "interaction.switched": EventSchemaSpec(
+            event_type="interaction.switched",
+            schema_version=EVENT_SCHEMA_VERSION,
+            fields=(
+                EventFieldSpec("protocol", "string", required=True),
+                EventFieldSpec("preserve_competing", "boolean", required=False),
+            ),
+        ),
+        "lock.updated": EventSchemaSpec(
+            event_type="lock.updated",
+            schema_version=EVENT_SCHEMA_VERSION,
+            fields=(
+                EventFieldSpec("dimension", "string", required=True),
+                EventFieldSpec("locked", "boolean", required=True),
+                EventFieldSpec("reason", "string", required=False),
+            ),
+        ),
+        "internal.signal.recorded": EventSchemaSpec(
+            event_type="internal.signal.recorded",
+            schema_version=EVENT_SCHEMA_VERSION,
+            fields=(
+                EventFieldSpec("primitive", "string", required=True),
+                EventFieldSpec("params", "object", required=True),
+            ),
+        ),
+    }
+)
+
+
+__all__ = [
+    "CORE_EVENT_SCHEMAS",
+    "EVENT_SCHEMA_VERSION",
+    "EventFieldSpec",
+    "EventSchemaSpec",
+    "assert_schema_compatible",
+    "check_schema_compatibility",
+]

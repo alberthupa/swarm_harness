@@ -9,7 +9,9 @@ description = "Hexagonal outer-loop runtime for heterogeneous coding-agent swarm
 readme = "README.md"
 license = "Apache-2.0"
 requires-python = ">=3.11"
-dependencies = []
+dependencies = [
+  "pyyaml==6.0.4",
+]
 
 [dependency-groups]
 dev = [
@@ -23,6 +25,9 @@ dev = [
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/swarm_harness"]
+
+[tool.hatch.build.targets.wheel.force-include]
+"primitives.yaml" = "swarm_harness/primitives.yaml"
 
 [tool.ruff]
 target-version = "py311"
@@ -56,7 +61,7 @@ warn_unreachable = true
 warn_unused_ignores = true
 
 [[tool.mypy.overrides]]
-module = ["importlinter.*"]
+module = ["importlinter.*", "yaml", "yaml.*"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]

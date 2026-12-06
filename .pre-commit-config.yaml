@@ -3,7 +3,7 @@ repos:
     hooks:
       - id: task-check-fast
         name: task check:fast
-        entry: uv run task check:fast
+        entry: uv run --no-sync task check:fast
         language: system
         pass_filenames: false
         always_run: true

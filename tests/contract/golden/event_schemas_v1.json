@@ -1,0 +1,94 @@
+{
+  "event.envelope": {
+    "event_type": "event.envelope",
+    "fields": [
+      {"name": "event_id", "required": true, "type": "string"},
+      {"name": "run_id", "required": true, "type": "string"},
+      {"name": "seq", "required": true, "type": "integer"},
+      {"name": "type", "required": true, "type": "string"},
+      {"name": "schema_version", "required": true, "type": "integer"},
+      {"name": "timestamp", "required": true, "type": "string"},
+      {"name": "actor", "required": true, "type": "object"},
+      {"name": "payload", "required": true, "type": "object"},
+      {"name": "phase_id", "required": false, "type": "string"},
+      {"name": "cause", "required": false, "type": "string"}
+    ],
+    "schema_version": 1
+  },
+  "interaction.switched": {
+    "event_type": "interaction.switched",
+    "fields": [
+      {"name": "protocol", "required": true, "type": "string"},
+      {"name": "preserve_competing", "required": false, "type": "boolean"}
+    ],
+    "schema_version": 1
+  },
+  "internal.signal.recorded": {
+    "event_type": "internal.signal.recorded",
+    "fields": [
+      {"name": "primitive", "required": true, "type": "string"},
+      {"name": "params", "required": true, "type": "object"}
+    ],
+    "schema_version": 1
+  },
+  "lock.updated": {
+    "event_type": "lock.updated",
+    "fields": [
+      {"name": "dimension", "required": true, "type": "string"},
+      {"name": "locked", "required": true, "type": "boolean"},
+      {"name": "reason", "required": false, "type": "string"}
+    ],
+    "schema_version": 1
+  },
+  "primitive.applied": {
+    "event_type": "primitive.applied",
+    "fields": [
+      {"name": "command_id", "required": true, "type": "string"},
+      {"name": "envelope_id", "required": true, "type": "string"},
+      {"name": "primitive", "required": true, "type": "string"},
+      {"name": "params", "required": true, "type": "object"},
+      {"name": "justification", "required": false, "type": "string"}
+    ],
+    "schema_version": 1
+  },
+  "primitive.pending_approval": {
+    "event_type": "primitive.pending_approval",
+    "fields": [
+      {"name": "command_id", "required": true, "type": "string"},
+      {"name": "envelope_id", "required": true, "type": "string"},
+      {"name": "primitive", "required": true, "type": "string"},
+      {"name": "params", "required": true, "type": "object"},
+      {"name": "reason", "required": true, "type": "string"},
+      {"name": "code", "required": true, "type": "string"}
+    ],
+    "schema_version": 1
+  },
+  "primitive.rejected": {
+    "event_type": "primitive.rejected",
+    "fields": [
+      {"name": "command_id", "required": true, "type": "string"},
+      {"name": "envelope_id", "required": true, "type": "string"},
+      {"name": "primitive", "required": true, "type": "string"},
+      {"name": "reason", "required": true, "type": "string"},
+      {"name": "error_code", "required": true, "type": "string"}
+    ],
+    "schema_version": 1
+  },
+  "run.created": {
+    "event_type": "run.created",
+    "fields": [
+      {"name": "aim", "required": true, "type": "string"},
+      {"name": "approval_mode", "required": true, "type": "string"}
+    ],
+    "schema_version": 1
+  },
+  "topology.reconfigured": {
+    "event_type": "topology.reconfigured",
+    "fields": [
+      {"name": "graph", "required": true, "type": "string"},
+      {"name": "edges", "required": false, "type": "array"},
+      {"name": "roles", "required": false, "type": "object"}
+    ],
+    "schema_version": 1
+  }
+}
