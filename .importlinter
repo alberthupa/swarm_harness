@@ -158,3 +158,15 @@ modules =
     swarm_harness.adapters.harness_codex
     swarm_harness.adapters.storage_memory
     swarm_harness.adapters.storage_sqlite
+
+[importlinter:contract:plugins-are-independent-dimensions]
+name = Dimension plugins are mutually independent
+type = independence
+modules =
+    swarm_harness.plugins.topology
+    swarm_harness.plugins.interaction
+    swarm_harness.plugins.decision
+    swarm_harness.plugins.evaluator
+    swarm_harness.plugins.diagnostic
+    swarm_harness.plugins.health
+    swarm_harness.plugins.policy

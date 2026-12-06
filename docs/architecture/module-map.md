@@ -23,11 +23,11 @@ architecture defined in [arch_summary.md](../../arch_summary.md) (§5 and §15).
 
 All dependency rules above are executable and enforced on every commit and CI run via:
 
-1. **Import-graph contracts** in [.importlinter](../../.importlinter) (12 contracts checked by `lint-imports`):
+1. **Import-graph contracts** in [.importlinter](../../.importlinter) (13 contracts checked by `lint-imports`):
    - `domain` imports nothing internal and no DB/HTTP/UI/process/socket/lock tech libraries.
    - `kernel` imports only `domain`.
    - `planes` import only `kernel` and `domain`, and the three planes (`execution`, `control`, `evaluation`) are mutually independent.
-   - `plugins`, `adapters`, and `learning` import only `domain`, and concrete adapters are mutually independent leaves.
+   - `plugins`, `adapters`, and `learning` import only `domain`; concrete adapters are mutually independent leaves; dimension plugin packages (`topology`, `interaction`, `decision`, `evaluator`, `diagnostic`, `health`, `policy`) are mutually independent.
    - `api` imports only `kernel` and `domain`.
    - `clients` import none of `core`, `plugins`, or `adapters`.
    - Nothing imports `core.daemon`.

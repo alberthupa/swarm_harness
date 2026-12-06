@@ -158,6 +158,16 @@ def test_ast_guard_catches_forbidden_domain_imports(tmp_path: Path) -> None:
             "import sqlite3\n",
             "Domain never imports tech dependencies",
         ),
+        (
+            "core/planes/execution/_bad_plugin_import.py",
+            "import swarm_harness.plugins.interaction\n",
+            "Planes import only kernel and domain internally",
+        ),
+        (
+            "plugins/interaction/_bad_cross_plugin.py",
+            "import swarm_harness.plugins.topology\n",
+            "Dimension plugins are mutually independent",
+        ),
     ],
 )
 def test_import_linter_rejects_forbidden_imports(

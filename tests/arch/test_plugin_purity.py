@@ -155,3 +155,51 @@ def test_plugin_purity_harness_accepts_pure_effects_and_rejects_impure_output() 
     # Returning a non-Effect object must be rejected by the purity guard.
     with pytest.raises(TypeError, match="forbidden non-Effect"):
         assert_plugin_effects_pure([{"direct_mutation": True}])
+
+
+@pytest.mark.arch
+def test_all_builtin_plugins_return_only_pure_effects_under_frozen_context() -> None:
+    """Every built-in topology and interaction plugin must be strictly pure (arch §3.2, §9)."""
+    from swarm_harness.core.kernel import ReadOnlyPluginContext
+    from swarm_harness.plugins.interaction import create_builtin_interaction_plugins
+    from swarm_harness.plugins.topology import create_all_topology_plugins
+
+    class _Clock:
+        def now(self) -> datetime:
+            return datetime(2026, 12, 6, 18, 0, tzinfo=UTC)
+
+        def monotonic(self) -> float:
+            return 1.0
+
+    ctx = ReadOnlyPluginContext(
+        run_id=RunId("run_arch_purity"),
+        phase_id=PhaseId("phase_1"),
+        clock=_Clock(),
+        state={
+            "aim": "Purity verification",
+            "active_agents": ["ada", "bo"],
+            "candidates": {},
+            "hypotheses": {},
+            "posts": [],
+        },
+    )
+    sample_event = Event(
+        event_id=EventId("ev_purity_1"),
+        run_id=RunId("run_arch_purity"),
+        seq=1,
+        type="candidate.published",
+        timestamp="2026-12-06T18:00:00Z",
+        actor=Actor(kind=ActorKind.SWARM_AGENT, id="ada"),
+        payload={"candidate_id": "cand-1", "revision": 1, "summary": "Draft"},
+    )
+
+    all_plugins: tuple[PluginInterface, ...] = (
+        *create_all_topology_plugins(),
+        *create_builtin_interaction_plugins(),
+    )
+    assert len(all_plugins) == 12
+    for plugin in all_plugins:
+        assert isinstance(plugin, PluginInterface)
+        assert_plugin_effects_pure(plugin.on_activate(ctx, {}))
+        assert_plugin_effects_pure(plugin.on_event(ctx, sample_event))
+        assert_plugin_effects_pure(plugin.on_deactivate(ctx))
