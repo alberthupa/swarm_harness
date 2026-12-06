@@ -104,7 +104,7 @@ class _FakeDriver:
     def reconcile_trust(
         self,
         *,
-        active_run_ids: Sequence[RunId] = (),
+        active_run_ids: Sequence[RunId] | None = None,
     ) -> TrustReconciliationReport:
         _ = active_run_ids
         return TrustReconciliationReport()

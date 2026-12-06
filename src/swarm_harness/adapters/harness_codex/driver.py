@@ -305,11 +305,9 @@ class CodexHarnessDriver:
     def reconcile_trust(
         self,
         *,
-        active_run_ids: Sequence[RunId] = (),
+        active_run_ids: Sequence[RunId] | None = None,
     ) -> TrustReconciliationReport:
-        return self._trust_journal.reconcile(
-            active_run_ids=active_run_ids if active_run_ids else None,
-        )
+        return self._trust_journal.reconcile(active_run_ids=active_run_ids)
 
 
 __all__ = [

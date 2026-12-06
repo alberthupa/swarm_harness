@@ -130,7 +130,7 @@ class AgentManager:
     def reconcile_trust(
         self,
         *,
-        active_run_ids: Sequence[RunId] = (),
+        active_run_ids: Sequence[RunId] | None = None,
     ) -> dict[str, TrustReconciliationReport]:
         """Invoke `reconcile_trust` on every registered HarnessDriverPort (M4-T6)."""
         reports: dict[str, TrustReconciliationReport] = {}

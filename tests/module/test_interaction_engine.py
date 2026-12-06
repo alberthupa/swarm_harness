@@ -88,7 +88,9 @@ class _SimpleDriver:
     def teardown_trust(self, lease: TrustLease) -> None:
         _ = lease
 
-    def reconcile_trust(self, *, active_run_ids: Sequence[RunId] = ()) -> TrustReconciliationReport:
+    def reconcile_trust(
+        self, *, active_run_ids: Sequence[RunId] | None = None
+    ) -> TrustReconciliationReport:
         _ = active_run_ids
         return TrustReconciliationReport()
 
