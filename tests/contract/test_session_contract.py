@@ -1,4 +1,4 @@
-"""Shared SessionPort adapter contract tests (M3-T2 fake; M3-T3 adds hc)."""
+"""Shared SessionPort adapter contract tests for FakeSessionAdapter and HcSessionAdapter."""
 
 from __future__ import annotations
 
@@ -7,7 +7,9 @@ from collections.abc import Iterator
 import pytest
 
 from swarm_harness.adapters.session_fake import FakeSessionAdapter, FakeSessionScript
+from swarm_harness.adapters.session_hc import HcSessionAdapter
 from swarm_harness.core.domain import RunId, SessionSpawnSpec, SessionState
+from tests.contract.mock_hc_server import MockHcFramedServer
 from tests.contract.session_conformance import (
     SessionConformanceContext,
     assert_capability_descriptor_populated,
@@ -70,10 +72,62 @@ def _make_fake_context() -> SessionConformanceContext:
     )
 
 
-@pytest.fixture(params=["fake"])
+def _make_hc_wire_context() -> tuple[
+    SessionConformanceContext, HcSessionAdapter, MockHcFramedServer
+]:
+    server = MockHcFramedServer()
+    adapter = HcSessionAdapter(transport=server.client_transport)
+
+    def make_echo_spec(run_id: RunId, agent_id: str) -> SessionSpawnSpec:
+        return SessionSpawnSpec(
+            run_id=run_id,
+            agent_id=agent_id,
+            harness="codex",
+            argv=("codex", "--echo"),
+        )
+
+    def make_working_spec(run_id: RunId, agent_id: str) -> SessionSpawnSpec:
+        return SessionSpawnSpec(
+            run_id=run_id,
+            agent_id=agent_id,
+            harness="codex",
+            argv=("codex", "--working"),
+        )
+
+    def make_blocked_spec(run_id: RunId, agent_id: str) -> SessionSpawnSpec:
+        return SessionSpawnSpec(
+            run_id=run_id,
+            agent_id=agent_id,
+            harness="codex",
+            argv=("codex", "--blocked"),
+        )
+
+    def release_working(session_id: str) -> None:
+        server.set_terminal_status(session_id, "idle")
+
+    ctx = SessionConformanceContext(
+        port=adapter,
+        expected_harness="codex",
+        make_echo_spec=make_echo_spec,
+        make_working_spec=make_working_spec,
+        make_blocked_spec=make_blocked_spec,
+        release_working_session=release_working,
+    )
+    return ctx, adapter, server
+
+
+@pytest.fixture(params=["fake", "hc_wire"])
 def session_ctx(request: pytest.FixtureRequest) -> Iterator[SessionConformanceContext]:
     if request.param == "fake":
         yield _make_fake_context()
+        return
+    if request.param == "hc_wire":
+        ctx, adapter, server = _make_hc_wire_context()
+        try:
+            yield ctx
+        finally:
+            adapter.close()
+            server.close()
         return
     msg = f"Unknown session adapter param: {request.param}"
     raise ValueError(msg)
