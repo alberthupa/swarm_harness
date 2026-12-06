@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Protocol, runtime_checkable
@@ -14,6 +14,18 @@ from swarm_harness.core.domain.persistence import (
     CommitBatch,
     PendingEffect,
     PendingEffectStatus,
+)
+from swarm_harness.core.domain.session import (
+    HarnessCapabilityDescriptor,
+    HarnessLaunchRequest,
+    InterruptResult,
+    ResolvedLaunchPlan,
+    SendReceipt,
+    SessionSpawnSpec,
+    SessionStatus,
+    SessionSubscription,
+    TrustLease,
+    TrustReconciliationReport,
 )
 
 
@@ -30,19 +42,70 @@ class Clock(Protocol):
 class SessionPort(Protocol):
     """Port for launching, steering, inspecting, and stopping individual agent sessions."""
 
-    def spawn(self, spec: Mapping[str, Any]) -> str: ...
+    def spawn(self, spec: SessionSpawnSpec) -> str: ...
 
-    def send(self, session_id: str, message: str) -> None: ...
+    def send(
+        self,
+        session_id: str,
+        message: str,
+        *,
+        wait_until_idle: bool = True,
+        force: bool = False,
+        timeout_s: float | None = None,
+    ) -> SendReceipt: ...
 
-    def interrupt(self, session_id: str) -> None: ...
+    def interrupt(
+        self,
+        session_id: str,
+        *,
+        timeout_s: float | None = None,
+    ) -> InterruptResult: ...
 
-    def stop(self, session_id: str) -> None: ...
+    def stop(self, session_id: str, *, remove: bool = True) -> SessionStatus: ...
 
     def read(self, session_id: str, *, tail_lines: int | None = None) -> str: ...
 
-    def status(self, session_id: str) -> Mapping[str, Any]: ...
+    def status(self, session_id: str) -> SessionStatus: ...
 
-    def subscribe(self, run_id: RunId) -> Iterator[Mapping[str, Any]]: ...
+    def list_sessions(
+        self,
+        *,
+        run_id: RunId | None = None,
+        labels: Mapping[str, str] | None = None,
+        include_finished: bool = False,
+    ) -> Sequence[SessionStatus]: ...
+
+    def subscribe(self, run_id: RunId) -> SessionSubscription: ...
+
+    def capability_descriptor(self, harness: str) -> HarnessCapabilityDescriptor | None: ...
+
+
+@runtime_checkable
+class HarnessDriverPort(Protocol):
+    """Port implemented by each individual harness driver (codex, claude, agy, opencode, pi)."""
+
+    @property
+    def harness_id(self) -> str: ...
+
+    def capability_descriptor(self) -> HarnessCapabilityDescriptor: ...
+
+    def resolve_launch(self, request: HarnessLaunchRequest) -> ResolvedLaunchPlan: ...
+
+    def setup_trust(
+        self,
+        *,
+        run_id: RunId,
+        agent_id: str,
+        workspace_path: str,
+    ) -> TrustLease: ...
+
+    def teardown_trust(self, lease: TrustLease) -> None: ...
+
+    def reconcile_trust(
+        self,
+        *,
+        active_run_ids: Sequence[RunId] = (),
+    ) -> TrustReconciliationReport: ...
 
 
 @dataclass(frozen=True, slots=True)
@@ -157,6 +220,7 @@ __all__ = [
     "EvaluationRequest",
     "EvaluationResult",
     "EvaluatorPort",
+    "HarnessDriverPort",
     "SessionPort",
     "StoragePort",
     "WorkspacePort",

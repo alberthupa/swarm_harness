@@ -95,7 +95,7 @@ blocked. Update the *Status* and *Reviewed by* columns when a milestone closes.
 | M0 — Repo bootstrap & `task check` gate | [x] | [x] | PASS | Reviewed & PASS ([M0-check.md](progress/checks/M0-check.md)); tag `m0-done` |
 | M1 — Domain, registry, command bus, event log | [x] | [x] | PASS | Re-checked ([M1-check.md](progress/checks/M1-check.md)); both prior findings fixed, repro 8/8 green; tag `m1-done` @ `d062a39` |
 | M2 — Persistence, projections, replay | [x] | [x] | PASS | Reviewed & PASS ([M2-check.md](progress/checks/M2-check.md)); tag `m2-done` @ `e30d7e5` |
-| M3 — Session port + `hc` adapter + fake harness | [ ] | [ ] | — | |
+| M3 — Session port + `hc` adapter + fake harness | [~] | [x] | — | Code landed (`m3-done`); awaiting checker review |
 | M4 — Execution plane: agents, topology, router, shared state | [ ] | [ ] | — | |
 | M5 — Control + evaluation planes; first end-to-end loop | [ ] | [ ] | — | |
 | M6 — Prototype parity, health, limits, durability | [ ] | [ ] | — | |
@@ -434,43 +434,43 @@ Reference: arch_summary §13.1–13.4, §8.5, §15.
 **Goal:** the only way agents are launched is through a session port; `hc` is one
 adapter; a fake harness makes everything testable without live models.
 
-Status: [ ]
+Status: [~]
 
 Reference: arch_summary §10.6 (`hc` contract), §10.7 (capability descriptor),
 §5.1 driven adapters, §10.8 (harness matrix as adapter-owned data).
 
 **Tasks**
 
-- [ ] **M3-T1 — Session port.** `spawn/send/interrupt/stop/read/status/subscribe`
+- [x] **M3-T1 — Session port.** `spawn/send/interrupt/stop/read/status/subscribe`
   + capability descriptor types.
   - DoD: port defined; conformance kit skeleton created.
 
-- [ ] **M3-T2 — Fake harness adapter.** Scriptable fake: emits status events,
+- [x] **M3-T2 — Fake harness adapter.** Scriptable fake: emits status events,
   accepts sends, can simulate idle/blocked/exited/limit.
   - DoD: fake passes the session conformance kit; deterministic in tests.
 
-- [ ] **M3-T3 — `hc` adapter.** Framed JSON-RPC client for
+- [x] **M3-T3 — `hc` adapter.** Framed JSON-RPC client for
   `terminal.run/send/interrupt/kill/rm/read/list` and `events.subscribe`; launch
   labels (`swarm_run`, `swarm_agent`, `swarm_harness`), `no_parent`,
   `outlive_parent`; turn-gated send.
   - DoD: adapter passes the conformance kit against a local `hc` (integration,
   tagged); capability descriptor populated for one harness.
 
-- [ ] **M3-T4 — Capability descriptor & resolved settings recording.** Store
+- [x] **M3-T4 — Capability descriptor & resolved settings recording.** Store
   resolved launch settings + descriptor per agent in the run record.
   - DoD: test asserts resolved settings (model, effort, flags) are persisted and
   comparable.
 
-- [ ] **M3-T5 — One harness driver (Claude Code or Codex).** Build launch
+- [x] **M3-T5 — One harness driver (Claude Code or Codex).** Build launch
   command from descriptor; trust/permission setup with an advisory-locked
   reference-counted journal reconciled on startup.
   - DoD: driver unit tests for arg construction and journal cleanup; tagged
   integration test spawns and stops a real session (optional in CI).
 
 **Milestone M3 DoD**
-- [ ] Session conformance kit green for fake and `hc`.
-- [ ] Capability descriptors + resolved settings recorded.
-- [ ] Tag `m3-done` pushed; progress logged.
+- [x] Session conformance kit green for fake and `hc`.
+- [x] Capability descriptors + resolved settings recorded.
+- [x] Tag `m3-done` pushed; progress logged.
 
 ---
 
