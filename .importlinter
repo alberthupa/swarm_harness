@@ -1,0 +1,17 @@
+[importlinter]
+root_package = swarm_harness
+
+[importlinter:contract:domain-imports-nothing-internal]
+name = Domain imports nothing internal
+type = forbidden
+source_modules =
+    swarm_harness.core.domain
+forbidden_modules =
+    swarm_harness.core.kernel
+    swarm_harness.core.planes
+    swarm_harness.core.learning
+    swarm_harness.core.api
+    swarm_harness.core.daemon
+    swarm_harness.plugins
+    swarm_harness.adapters
+    swarm_harness.clients
