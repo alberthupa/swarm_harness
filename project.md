@@ -93,7 +93,7 @@ blocked. Update the *Status* and *Reviewed by* columns when a milestone closes.
 | Milestone | Status | Code landed | Checker verdict | Notes |
 | --- | --- | --- | --- | --- |
 | M0 — Repo bootstrap & `task check` gate | [x] | [x] | PASS | Reviewed & PASS ([M0-check.md](progress/checks/M0-check.md)); tag `m0-done` |
-| M1 — Domain, registry, command bus, event log | [~] | [x] | — | Code landed, tag `m1-done`, awaiting checker (§7) |
+| M1 — Domain, registry, command bus, event log | [!] | [x] | FAIL | Checked ([M1-check.md](progress/checks/M1-check.md)); 2 blocking findings — internal-principal binding (§8.3) and stub-fallback silently applying unimplemented state changes |
 | M2 — Persistence, projections, replay | [ ] | [ ] | — | |
 | M3 — Session port + `hc` adapter + fake harness | [ ] | [ ] | — | |
 | M4 — Execution plane: agents, topology, router, shared state | [ ] | [ ] | — | |
@@ -328,7 +328,7 @@ Status: [x]
 **Goal:** the spine. Primitives are the only write path; the bus validates,
 authorizes, applies, and appends events atomically.
 
-Status: [~]
+Status: [!]
 
 Reference: arch_summary §8 (primitive contract), §3.2 (design rules), §8.5
 (durability), §9 (plugin shape).
@@ -377,12 +377,13 @@ Reference: arch_summary §8 (primitive contract), §3.2 (design rules), §8.5
   - DoD: tests prove non-service actors are rejected.
 
 **Milestone M1 DoD**
-- [x] All tasks checked.
+- [ ] All tasks checked. (T4 and T7 fail checker audit)
 - [x] Architecture guards extended: nothing mutates state outside the bus; plugin
   purity test in place.
 - [x] Registry/surface parity guard stub exists (full surfaces arrive in M8).
 - [x] `task check` green; `progress/M1.md` complete; status board updated; tag
   `m1-done` pushed.
+- [x] Checker verdict recorded: FAIL ([M1-check.md](progress/checks/M1-check.md))
 
 ---
 
