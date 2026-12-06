@@ -123,6 +123,33 @@
     ],
     "schema_version": 1
   },
+  "message.denied": {
+    "event_type": "message.denied",
+    "fields": [
+      {"name": "from_id", "required": true, "type": "string"},
+      {"name": "from_kind", "required": true, "type": "string"},
+      {"name": "to", "required": true, "type": "string"},
+      {"name": "operation", "required": true, "type": "string"},
+      {"name": "topology", "required": true, "type": "string"},
+      {"name": "reason", "required": true, "type": "string"},
+      {"name": "code", "required": true, "type": "string"}
+    ],
+    "schema_version": 1
+  },
+  "message.sent": {
+    "event_type": "message.sent",
+    "fields": [
+      {"name": "from_id", "required": true, "type": "string"},
+      {"name": "from_kind", "required": true, "type": "string"},
+      {"name": "to", "required": true, "type": "string"},
+      {"name": "recipients", "required": true, "type": "array"},
+      {"name": "body", "required": true, "type": "string"},
+      {"name": "channel", "required": false, "type": "string"},
+      {"name": "topology", "required": false, "type": "string"},
+      {"name": "topology_revision", "required": false, "type": "integer"}
+    ],
+    "schema_version": 1
+  },
   "pairing.replaced": {
     "event_type": "pairing.replaced",
     "fields": [
@@ -176,6 +203,20 @@
     "fields": [
       {"name": "aim", "required": true, "type": "string"},
       {"name": "approval_mode", "required": true, "type": "string"}
+    ],
+    "schema_version": 1
+  },
+  "topology.access_denied": {
+    "event_type": "topology.access_denied",
+    "fields": [
+      {"name": "actor_id", "required": true, "type": "string"},
+      {"name": "actor_kind", "required": true, "type": "string"},
+      {"name": "operation", "required": true, "type": "string"},
+      {"name": "topology", "required": true, "type": "string"},
+      {"name": "reason", "required": true, "type": "string"},
+      {"name": "code", "required": true, "type": "string"},
+      {"name": "target", "required": false, "type": "string"},
+      {"name": "namespace", "required": false, "type": "string"}
     ],
     "schema_version": 1
   },

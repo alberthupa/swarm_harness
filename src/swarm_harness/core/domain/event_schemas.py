@@ -326,6 +326,47 @@ CORE_EVENT_SCHEMAS: Mapping[str, EventSchemaSpec] = MappingProxyType(
                 EventFieldSpec("text", "string", required=True),
             ),
         ),
+        "message.sent": EventSchemaSpec(
+            event_type="message.sent",
+            schema_version=EVENT_SCHEMA_VERSION,
+            fields=(
+                EventFieldSpec("from_id", "string", required=True),
+                EventFieldSpec("from_kind", "string", required=True),
+                EventFieldSpec("to", "string", required=True),
+                EventFieldSpec("recipients", "array", required=True),
+                EventFieldSpec("body", "string", required=True),
+                EventFieldSpec("channel", "string", required=False),
+                EventFieldSpec("topology", "string", required=False),
+                EventFieldSpec("topology_revision", "integer", required=False),
+            ),
+        ),
+        "message.denied": EventSchemaSpec(
+            event_type="message.denied",
+            schema_version=EVENT_SCHEMA_VERSION,
+            fields=(
+                EventFieldSpec("from_id", "string", required=True),
+                EventFieldSpec("from_kind", "string", required=True),
+                EventFieldSpec("to", "string", required=True),
+                EventFieldSpec("operation", "string", required=True),
+                EventFieldSpec("topology", "string", required=True),
+                EventFieldSpec("reason", "string", required=True),
+                EventFieldSpec("code", "string", required=True),
+            ),
+        ),
+        "topology.access_denied": EventSchemaSpec(
+            event_type="topology.access_denied",
+            schema_version=EVENT_SCHEMA_VERSION,
+            fields=(
+                EventFieldSpec("actor_id", "string", required=True),
+                EventFieldSpec("actor_kind", "string", required=True),
+                EventFieldSpec("operation", "string", required=True),
+                EventFieldSpec("topology", "string", required=True),
+                EventFieldSpec("reason", "string", required=True),
+                EventFieldSpec("code", "string", required=True),
+                EventFieldSpec("target", "string", required=False),
+                EventFieldSpec("namespace", "string", required=False),
+            ),
+        ),
     }
 )
 
