@@ -16,7 +16,9 @@ from swarm_harness.core.domain import (
     CandidateRecord,
     CandidatesProjection,
     Event,
+    HarnessCapabilityDescriptor,
     PhaseId,
+    ResolvedLaunchSettings,
     RosterProjection,
     RunId,
     RunProjectionSet,
@@ -168,14 +170,46 @@ def _fold_roster(roster: RosterProjection, event: Event) -> RosterProjection:
     if etype == "agent.spawned":
         aid = str(payload["agent_id"])
         harness = str(payload["harness"])
-        model = str(payload["model"])
+        raw_resolved = payload.get("resolved_settings")
+        resolved_settings = (
+            ResolvedLaunchSettings.from_dict(raw_resolved)
+            if isinstance(raw_resolved, Mapping)
+            else None
+        )
+        raw_desc = payload.get("capability_descriptor")
+        capability_descriptor = (
+            HarnessCapabilityDescriptor.from_dict(raw_desc)
+            if isinstance(raw_desc, Mapping)
+            else None
+        )
+        model = (
+            resolved_settings.resolved_model
+            if resolved_settings is not None
+            else str(payload["model"])
+        )
         role = str(payload["role"]) if payload.get("role") is not None else None
-        effort = str(payload["effort"]) if payload.get("effort") is not None else None
+        effort = (
+            resolved_settings.resolved_effort
+            if resolved_settings is not None
+            else (str(payload["effort"]) if payload.get("effort") is not None else None)
+        )
         options = (
             dict(payload.get("options", {})) if isinstance(payload.get("options"), Mapping) else {}
         )
         session_id = str(payload["session_id"]) if payload.get("session_id") is not None else None
         status = str(payload.get("status", "starting"))
+        history_entry: dict[str, Any] = {
+            "at_seq": event.seq,
+            "harness": harness,
+            "model": model,
+            "effort": effort,
+            "reason": "initial_spawn",
+        }
+        if resolved_settings is not None:
+            history_entry["resolved_settings"] = resolved_settings.to_dict()
+            history_entry["pairing_fingerprint"] = resolved_settings.pairing_fingerprint()
+        if capability_descriptor is not None:
+            history_entry["capability_descriptor"] = capability_descriptor.to_dict()
         agents[aid] = AgentRecord(
             agent_id=aid,
             harness=harness,
@@ -189,15 +223,9 @@ def _fold_roster(roster: RosterProjection, event: Event) -> RosterProjection:
             spawned_at_seq=event.seq,
             updated_at_seq=event.seq,
             restarts=0,
-            pairing_history=(
-                {
-                    "at_seq": event.seq,
-                    "harness": harness,
-                    "model": model,
-                    "effort": effort,
-                    "reason": "initial_spawn",
-                },
-            ),
+            pairing_history=(history_entry,),
+            resolved_settings=resolved_settings,
+            capability_descriptor=capability_descriptor,
         )
     elif etype == "agent.killed":
         aid = str(payload["agent_id"])
@@ -264,25 +292,55 @@ def _fold_roster(roster: RosterProjection, event: Event) -> RosterProjection:
         existing = agents.get(aid)
         if existing is not None:
             new_harness = str(payload["harness"])
-            new_model = str(payload["model"])
+            raw_resolved = payload.get("resolved_settings")
+            resolved_settings = (
+                ResolvedLaunchSettings.from_dict(raw_resolved)
+                if isinstance(raw_resolved, Mapping)
+                else existing.resolved_settings
+            )
+            raw_desc = payload.get("capability_descriptor")
+            capability_descriptor = (
+                HarnessCapabilityDescriptor.from_dict(raw_desc)
+                if isinstance(raw_desc, Mapping)
+                else existing.capability_descriptor
+            )
+            new_model = (
+                resolved_settings.resolved_model
+                if resolved_settings is not None and isinstance(raw_resolved, Mapping)
+                else str(payload["model"])
+            )
+            new_effort = (
+                resolved_settings.resolved_effort
+                if resolved_settings is not None and isinstance(raw_resolved, Mapping)
+                else existing.effort
+            )
             new_options = (
                 dict(payload["options"])
                 if isinstance(payload.get("options"), Mapping)
                 else dict(existing.options)
             )
-            entry = {
+            entry: dict[str, Any] = {
                 "at_seq": event.seq,
                 "harness": new_harness,
                 "model": new_model,
+                "effort": new_effort,
                 "reason": str(payload.get("reason", "pairing_replaced")),
             }
+            if resolved_settings is not None and isinstance(raw_resolved, Mapping):
+                entry["resolved_settings"] = resolved_settings.to_dict()
+                entry["pairing_fingerprint"] = resolved_settings.pairing_fingerprint()
+            if capability_descriptor is not None and isinstance(raw_desc, Mapping):
+                entry["capability_descriptor"] = capability_descriptor.to_dict()
             agents[aid] = replace(
                 existing,
                 harness=new_harness,
                 model=new_model,
+                effort=new_effort,
                 options=new_options,
                 updated_at_seq=event.seq,
                 pairing_history=(*existing.pairing_history, entry),
+                resolved_settings=resolved_settings,
+                capability_descriptor=capability_descriptor,
             )
 
     return RosterProjection(run_id=roster.run_id, at_seq=event.seq, agents=agents)

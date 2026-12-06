@@ -10,6 +10,10 @@ from typing import Any
 
 from swarm_harness.core.domain.authority import ApprovalMode
 from swarm_harness.core.domain.ids import PhaseId, RunId
+from swarm_harness.core.domain.session import (
+    HarnessCapabilityDescriptor,
+    ResolvedLaunchSettings,
+)
 
 PROJECTION_RUN_STATE = "run_state"
 PROJECTION_ROSTER = "roster"
@@ -165,6 +169,8 @@ class AgentRecord:
     updated_at_seq: int = 0
     restarts: int = 0
     pairing_history: tuple[Mapping[str, Any], ...] = ()
+    resolved_settings: ResolvedLaunchSettings | None = None
+    capability_descriptor: HarnessCapabilityDescriptor | None = None
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "options", _freeze_mapping(self.options))
@@ -189,10 +195,20 @@ class AgentRecord:
             "updated_at_seq": self.updated_at_seq,
             "restarts": self.restarts,
             "pairing_history": [copy.deepcopy(dict(p)) for p in self.pairing_history],
+            "resolved_settings": (
+                self.resolved_settings.to_dict() if self.resolved_settings is not None else None
+            ),
+            "capability_descriptor": (
+                self.capability_descriptor.to_dict()
+                if self.capability_descriptor is not None
+                else None
+            ),
         }
 
     @classmethod
     def from_dict(cls, data: Mapping[str, Any]) -> AgentRecord:
+        raw_resolved = data.get("resolved_settings")
+        raw_desc = data.get("capability_descriptor")
         return cls(
             agent_id=str(data["agent_id"]),
             harness=str(data["harness"]),
@@ -207,7 +223,59 @@ class AgentRecord:
             updated_at_seq=int(data.get("updated_at_seq", 0)),
             restarts=int(data.get("restarts", 0)),
             pairing_history=tuple(dict(p) for p in data.get("pairing_history", ())),
+            resolved_settings=(
+                ResolvedLaunchSettings.from_dict(raw_resolved)
+                if isinstance(raw_resolved, Mapping)
+                else None
+            ),
+            capability_descriptor=(
+                HarnessCapabilityDescriptor.from_dict(raw_desc)
+                if isinstance(raw_desc, Mapping)
+                else None
+            ),
         )
+
+
+@dataclass(frozen=True, slots=True)
+class AgentSettingsComparison:
+    """Structured comparison between two agents' persisted resolved launch settings (M3-T4)."""
+
+    left_agent_id: str
+    right_agent_id: str
+    equivalent: bool
+    left_fingerprint: str
+    right_fingerprint: str
+    differences: Mapping[str, tuple[Any, Any]] = field(default_factory=lambda: MappingProxyType({}))
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.differences, MappingProxyType):
+            object.__setattr__(
+                self,
+                "differences",
+                MappingProxyType(copy.deepcopy(dict(self.differences))),
+            )
+
+
+def compare_agent_settings(left: AgentRecord, right: AgentRecord) -> AgentSettingsComparison:
+    """Compare the recorded resolved launch settings of two persisted AgentRecords."""
+    if left.resolved_settings is None or right.resolved_settings is None:
+        msg = (
+            "Both agents must have recorded resolved_settings to compare "
+            f"({left.agent_id}={left.resolved_settings is not None}, "
+            f"{right.agent_id}={right.resolved_settings is not None})"
+        )
+        raise ValueError(msg)
+    left_fp = left.resolved_settings.pairing_fingerprint()
+    right_fp = right.resolved_settings.pairing_fingerprint()
+    diffs = left.resolved_settings.diff(right.resolved_settings)
+    return AgentSettingsComparison(
+        left_agent_id=left.agent_id,
+        right_agent_id=right.agent_id,
+        equivalent=(left_fp == right_fp and not diffs),
+        left_fingerprint=left_fp,
+        right_fingerprint=right_fp,
+        differences=diffs,
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -575,6 +643,7 @@ __all__ = [
     "PROJECTION_RUN_STATE",
     "PROJECTION_TOPOLOGY",
     "AgentRecord",
+    "AgentSettingsComparison",
     "AgentUsageRecord",
     "BudgetProjection",
     "CandidateRecord",
@@ -583,4 +652,5 @@ __all__ = [
     "RunProjectionSet",
     "RunStateProjection",
     "TopologyProjection",
+    "compare_agent_settings",
 ]

@@ -97,6 +97,7 @@ from swarm_harness.core.domain.projections import (
     PROJECTION_RUN_STATE,
     PROJECTION_TOPOLOGY,
     AgentRecord,
+    AgentSettingsComparison,
     AgentUsageRecord,
     BudgetProjection,
     CandidateRecord,
@@ -105,6 +106,7 @@ from swarm_harness.core.domain.projections import (
     RunProjectionSet,
     RunStateProjection,
     TopologyProjection,
+    compare_agent_settings,
 )
 from swarm_harness.core.domain.registry import (
     ParamSchema,
@@ -161,6 +163,7 @@ __all__ = [
     "AgentDirective",
     "AgentId",
     "AgentRecord",
+    "AgentSettingsComparison",
     "AgentUsageRecord",
     "AmbiguousDelivery",
     "ApprovalMode",
@@ -262,4 +265,5 @@ __all__ = [
     "WorkspacePort",
     "assert_schema_compatible",
     "check_schema_compatibility",
+    "compare_agent_settings",
 ]

@@ -11,6 +11,10 @@ from swarm_harness.core.kernel.bus import (
     SystemClock,
 )
 from swarm_harness.core.kernel.eventlog import InMemoryEventLog
+from swarm_harness.core.kernel.launch import (
+    SessionSpawnEffectDispatcher,
+    register_agent_launch_handlers,
+)
 from swarm_harness.core.kernel.projections import (
     apply_event_to_projections,
     fold_events,
@@ -54,6 +58,7 @@ __all__ = [
     "ReplayEngine",
     "ReplayResult",
     "RestartReconciler",
+    "SessionSpawnEffectDispatcher",
     "SystemClock",
     "apply_event_to_projections",
     "default_primitives_yaml_path",
@@ -63,6 +68,7 @@ __all__ = [
     "load_projection_set",
     "parse_and_validate_envelope",
     "parse_envelope",
+    "register_agent_launch_handlers",
     "replay",
     "save_projection_set",
     "validate_expected_revision",

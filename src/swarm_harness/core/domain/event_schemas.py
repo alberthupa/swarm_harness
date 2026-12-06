@@ -229,6 +229,37 @@ CORE_EVENT_SCHEMAS: Mapping[str, EventSchemaSpec] = MappingProxyType(
                 EventFieldSpec("params", "object", required=True),
             ),
         ),
+        "agent.spawned": EventSchemaSpec(
+            event_type="agent.spawned",
+            schema_version=EVENT_SCHEMA_VERSION,
+            fields=(
+                EventFieldSpec("agent_id", "string", required=True),
+                EventFieldSpec("harness", "string", required=True),
+                EventFieldSpec("model", "string", required=True),
+                EventFieldSpec("role", "string", required=False),
+                EventFieldSpec("effort", "string", required=False),
+                EventFieldSpec("options", "object", required=False),
+                EventFieldSpec("session_id", "string", required=False),
+                EventFieldSpec("status", "string", required=False),
+                EventFieldSpec("resolved_settings", "object", required=False),
+                EventFieldSpec("capability_descriptor", "object", required=False),
+                EventFieldSpec("pairing_fingerprint", "string", required=False),
+            ),
+        ),
+        "pairing.replaced": EventSchemaSpec(
+            event_type="pairing.replaced",
+            schema_version=EVENT_SCHEMA_VERSION,
+            fields=(
+                EventFieldSpec("agent_id", "string", required=True),
+                EventFieldSpec("harness", "string", required=True),
+                EventFieldSpec("model", "string", required=True),
+                EventFieldSpec("reason", "string", required=False),
+                EventFieldSpec("options", "object", required=False),
+                EventFieldSpec("resolved_settings", "object", required=False),
+                EventFieldSpec("capability_descriptor", "object", required=False),
+                EventFieldSpec("pairing_fingerprint", "string", required=False),
+            ),
+        ),
     }
 )
 
