@@ -628,10 +628,13 @@ Reference: arch_summary §17.3 (prototype mapping), §10.2 (health), §11.1.1
     flagged by the evaluator and cannot be the accepted result; the parity test
     still passes.
 
-- [ ] **M6-T7 — Close leaked SQLite connections in tests.**
-  `tests/module/test_restart_reconciliation.py` and
-  `tests/contract/test_storage_sqlite.py` never close `SqliteStorageAdapter`,
-  surfacing a non-failing `PytestUnraisableExceptionWarning` at GC.
+- [x] **M6-T7 — Close leaked SQLite connections in tests.**
+  Some tests never close `SqliteStorageAdapter`, surfacing a non-failing
+  `PytestUnraisableExceptionWarning` at GC. (Correction: the files first named
+  here, `test_restart_reconciliation.py` and `test_storage_sqlite.py`, close via
+  `with`; a tracking probe found the real leaks in `test_end_to_end_loop_fakes.py`,
+  `test_prototype_parity.py`, `test_lifecycle_termination.py`,
+  `test_objective_intake.py`.)
   - DoD: every test closes its adapters (fixture or context manager);
     `pytest -W error::pytest.PytestUnraisableExceptionWarning tests/unit
     tests/module tests/contract` passes.

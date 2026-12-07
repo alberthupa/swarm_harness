@@ -288,6 +288,7 @@ def _run_scripted_two_phase_loop(root_dir: Path) -> dict[str, Any]:
         }
     finally:
         daemon.close()
+        storage.close()
 
 
 @pytest.mark.integration
@@ -509,6 +510,7 @@ def test_end_to_end_supervised_intake_with_shell_clean_room_evaluator(tmp_path: 
         assert sessions.list_sessions(run_id=run_id) == ()
     finally:
         daemon.close()
+        storage.close()
 
 
 @pytest.mark.integration
@@ -710,3 +712,4 @@ def test_two_concurrent_runs_on_shared_daemon_have_isolated_ids_timers_and_idemp
             assert json.dumps(rebuilt.projections.to_dict(), sort_keys=True) == live_json
     finally:
         daemon.close()
+        storage.close()

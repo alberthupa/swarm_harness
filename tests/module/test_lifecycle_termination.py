@@ -231,6 +231,7 @@ def test_terminate_accepted_enforces_truth_wins_stops_sessions_and_writes_report
     dec_engine.close()
     obj_mgr.close()
     scheduler.close()
+    storage.close()
 
 
 @pytest.mark.module

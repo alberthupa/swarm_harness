@@ -187,6 +187,7 @@ def test_supervised_d6_intake_lifecycle_versioned_and_replayable(tmp_path: Path)
         live.to_dict(), sort_keys=True
     )
     obj_mgr.close()
+    storage.close()
 
 
 @pytest.mark.module

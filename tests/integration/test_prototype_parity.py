@@ -251,6 +251,7 @@ def _run_prototype_session(root: Path) -> dict[str, Any]:
         }
     finally:
         daemon.close()
+        storage.close()
 
 
 @pytest.mark.integration
@@ -272,7 +273,7 @@ def test_swarm_debate_preset_blocks_completion_until_every_named_peer_approves(
     preset = load_preset("swarm_debate", workspace=str(workspace))
     drivers = {h: FakeHarnessDriver(h) for h in ("claude", "codex", "agy", "opencode")}
     daemon = SwarmDaemon(
-        storage=SqliteStorageAdapter(tmp_path / "runs"),
+        storage=(storage := SqliteStorageAdapter(tmp_path / "runs")),
         session_port=FakeSessionAdapter(),
         drivers=drivers,
         clock=ManualClock(),
@@ -305,3 +306,4 @@ def test_swarm_debate_preset_blocks_completion_until_every_named_peer_approves(
         assert proj.control.latest_decision is None
     finally:
         daemon.close()
+        storage.close()
