@@ -13,12 +13,13 @@ architecture defined in [arch_summary.md](../../arch_summary.md) (§5 and §15).
 | Control plane | `swarm_harness.core.planes.control` | `core.kernel`, `core.domain` | Objective manager, control policy engine, decision engine, lifecycle/termination. Recovery and limit fallback ladders are pure policy-plugin components (`plugins/policy/recovery.py`, `limits.py`). |
 | Evaluation plane | `swarm_harness.core.planes.evaluation` | `core.kernel`, `core.domain` | Evaluation gateway, artifact evaluators, process diagnostics. |
 | Learning & history | `swarm_harness.core.learning` | `core.domain` | Run registry, artifact store, analytics, lesson extractor, prior store. |
-| Control API gateway | `swarm_harness.core.api` | `core.kernel`, `core.domain` | Primitive registry export, framed JSON-RPC 2.0, MCP mapping, WebSocket/SSE. |
+| Control API gateway | `swarm_harness.core.api` | `core.kernel`, `core.domain`, `sdk` (codec) | `ControlGateway` (framed JSON-RPC 2.0 methods, token-bound actor, subscriptions), `McpMapping`. See [control-api.md](control-api.md). |
+| Client SDK | `swarm_harness.sdk` | *(nothing internal)* | Wire codec, `SwarmClient`, generated `registry_surface.json`. The only package clients depend on. |
 | Composition root | `swarm_harness.core.daemon` | any internal package | Wires concrete adapters and discovered plugins into domain ports; `recovery.py` (`RunRecovery`, M6-T5) restores in-memory runtime of active runs on boot. Never imported by any other package. |
 | Dimension plugins | `swarm_harness.plugins.*` | `core.domain` | `topology`, `interaction`, `decision`, `evaluator`, `diagnostic`, `health`, `policy`. Reactive, side-effect-free (`Effects` only). |
 | Driven adapters | `swarm_harness.adapters.*` | `core.domain` | Independent leaves implementing domain ports: `session_hc`, `session_fake`, `harness_{claude,codex,opencode,pi,agy}`, `harness_fake` (deterministic driver for any harness id), `health_fake`, `health_local` (preflight checkers, see [health-limits-recovery.md](health-limits-recovery.md)), `storage_memory`, `storage_sqlite`, `workspace_git` (git worktrees + shadow repo), `workspace_fake` (in-memory forest double, M7), `evaluator_{fake,shell,llm}`, `evaluator_document` (document-rules constraint evaluator, M6-T6). |
 | Run presets | `swarm_harness.presets` | *(none; stdlib only)* | Committed run configs as pure data (`swarm_debate.json` = prototype parity, see [prototype-parity.md](prototype-parity.md)). |
-| Stateless clients | `swarm_harness.clients.*` | *(wire protocol only)* | `cli`, `tui`, `agent_tool`, `operator`. Must not import `core`, `plugins`, or `adapters`. |
+| Stateless clients | `swarm_harness.clients.*` | `sdk` only | `cli`, `tui`, `operator` (M8), `agent_tool` (stub). Must not import `core`, `plugins`, `adapters`, `sqlite3`, `yaml`; only `clients/launcher.py` starts processes. |
 
 ## Enforced architectural boundaries
 

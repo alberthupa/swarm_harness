@@ -22,6 +22,7 @@ Open source, cross-platform (Linux, macOS, Windows), free to use.
 - [docs/architecture/sessions-and-harnesses.md](docs/architecture/sessions-and-harnesses.md) — `SessionPort`, `FakeSessionAdapter`, `hc` framed JSON-RPC adapter, resolved launch settings recording, and `CodexHarnessDriver`.
 - [docs/architecture/execution-plane.md](docs/architecture/execution-plane.md) — `AgentManager`, `TopologyService` (9 topologies), `MessageRouter`, `SharedStateService`, `InteractionProtocolEngine` + plugins, and `SwarmExecutionDaemon` trust lifecycle.
 - [docs/architecture/control-and-evaluation-planes.md](docs/architecture/control-and-evaluation-planes.md) — `KernelScheduler`, `ObjectiveManager` (D6 intake), `ControlPolicyEngine` + plugins, `DecisionEngine` + plugins (`truth_wins` invariant), `EvaluationGateway` + fake/shell clean-room evaluators, `LifecycleManager`, and `SwarmDaemon`.
+- [docs/architecture/control-api.md](docs/architecture/control-api.md) — M8 control API (framed JSON-RPC over a local socket, reconnect), `swarm` CLI, cockpit TUI, operator agent, approval gates; generated [primitive reference](docs/reference/primitives.md).
 - [docs/adr/0001-record-architecture-decisions.md](docs/adr/0001-record-architecture-decisions.md) — Architecture Decision Records (`docs/adr/`).
 - [docs/runbooks/dev.md](docs/runbooks/dev.md) — local setup, `task check` usage, and contributor workflow.
 
