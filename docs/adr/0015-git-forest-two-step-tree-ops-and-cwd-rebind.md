@@ -45,8 +45,11 @@ harnesses resolve their cwd once at startup (§10.5)? And where does the forest 
    notifications out of seq order, and its dispatch lock is not re-entrant.
 2. **Durability.** A crash between the two steps leaves the op `requested` in the projection.
    `RunRecovery` calls `WorkspaceManager.resume_pending`, which re-runs it idempotently. A create
-   or branch whose worktree already exists reuses it. A repeated snapshot or merge reports
-   `changed=false` or `up_to_date`. Promote and bundle simply overwrite.
+   or branch whose worktree already exists reuses it. Promote and bundle simply overwrite.
+   **Amended after the M7 checker (B1):** for snapshot and merge, `previous_commit` is the head
+   recorded in the log before the op, and `changed` / merge `status` are derived by comparing
+   the outcome commit with it. A resumed op therefore records the head move that really
+   happened, not a re-observed clean tree.
 3. **Merges never lose conflicts.** On a conflict the adapter aborts the merge, so the head is
    unchanged and the tree stays clean. The manager records `tree.merge_conflicted`, the op status
    becomes `conflict`, and `workspace.merges` keeps the conflicting paths. Merges are always
@@ -107,7 +110,5 @@ harnesses resolve their cwd once at startup (§10.5)? And where does the forest 
   - Windows junctions for views are not implemented yet (arch §18.1, M11).
   - The bundle is captured on request (`workspace.bundle`, user/operator/policy), not
     automatically at termination.
-  - A merge resumed after a crash reports `up_to_date` rather than repeating its original
-    `merged` event.
   - Worktree isolation is honest-agent isolation (arch §10.5). An agent with unrestricted
     filesystem access can still leave its view.

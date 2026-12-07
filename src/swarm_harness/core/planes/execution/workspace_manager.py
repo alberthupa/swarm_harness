@@ -562,13 +562,19 @@ class WorkspaceManager:
                 "commit": tree.head,
             }
             return (EmittedEvent(event_type="tree.checked_out", payload=payload),), ()
+        recorded_head = ""
+        if op in {TreeOp.COMMIT, TreeOp.MERGE}:
+            recorded_head = str(proj.workspace.trees[str(outcome["tree_id"])]["head"])
         if op is TreeOp.COMMIT:
             payload = {
                 **base,
                 "tree_id": str(outcome["tree_id"]),
-                "previous_commit": str(outcome["previous_commit"]),
+                # Provenance comes from the log, not the port (M7 checker B1): a resume after a
+                # crash re-observes an already-moved head, so `previous_commit`/`changed` are
+                # derived from the head recorded before this op.
+                "previous_commit": recorded_head,
                 "commit": str(outcome["commit"]),
-                "changed": bool(outcome["changed"]),
+                "changed": str(outcome["commit"]) != recorded_head,
                 "message": str(params.get("message", "")),
             }
             return (EmittedEvent(event_type="tree.committed", payload=payload),), ()
@@ -576,10 +582,17 @@ class WorkspaceManager:
             payload = {
                 **base,
                 "tree_id": str(outcome["tree_id"]),
-                "status": str(outcome["status"]),
+                # A merge that already ran before a crash resumes as "up_to_date" with the merge
+                # commit as head; the log still records the move from the recorded head (B1).
+                "status": (
+                    str(outcome["status"])
+                    if str(outcome["status"]) == "conflict"
+                    or str(outcome["commit"]) == recorded_head
+                    else "merged"
+                ),
                 "source_ref": str(outcome["source_ref"]),
                 "source_commit": str(outcome["source_commit"]),
-                "previous_commit": str(outcome["previous_commit"]),
+                "previous_commit": recorded_head,
                 "commit": str(outcome["commit"]),
             }
             if str(outcome["status"]) == "conflict":
