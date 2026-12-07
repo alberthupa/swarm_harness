@@ -272,7 +272,7 @@ class CommandBus:
         self._event_log = InMemoryEventLog(owner_token=self._write_token)
         self._state = KernelStateStore(owner_token=self._write_token)
         self._handlers: dict[str, CommandHandler] = dict(_BUILTIN_HANDLERS)
-        self._outcomes_by_command_id: dict[CommandId, CommandReply] = {}
+        self._outcomes_by_command_id: dict[tuple[RunId, CommandId], CommandReply] = {}
         self._outcomes_by_idem_key: dict[tuple[RunId, str], CommandReply] = {}
 
         # Per-run synchronization primitives guaranteeing atomic commit + ordered post-commit work.
@@ -439,7 +439,7 @@ class CommandBus:
         self._hydrated_runs.add(run_id)
 
     def _lookup_prior_outcome(self, envelope: Envelope) -> CommandReply | None:
-        prior = self._outcomes_by_command_id.get(envelope.command_id)
+        prior = self._outcomes_by_command_id.get((envelope.run_id, envelope.command_id))
         if prior is None and envelope.idempotency_key is not None:
             prior = self._outcomes_by_idem_key.get((envelope.run_id, envelope.idempotency_key))
         if prior is not None:
@@ -467,7 +467,7 @@ class CommandBus:
         return ts.replace("+00:00", "Z")
 
     def _cache_outcome(self, envelope: Envelope, reply: CommandReply) -> None:
-        self._outcomes_by_command_id[envelope.command_id] = reply
+        self._outcomes_by_command_id[(envelope.run_id, envelope.command_id)] = reply
         if envelope.idempotency_key is not None:
             self._outcomes_by_idem_key[(envelope.run_id, envelope.idempotency_key)] = reply
 

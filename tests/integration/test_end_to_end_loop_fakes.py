@@ -509,3 +509,204 @@ def test_end_to_end_supervised_intake_with_shell_clean_room_evaluator(tmp_path: 
         assert sessions.list_sessions(run_id=run_id) == ()
     finally:
         daemon.close()
+
+
+@pytest.mark.integration
+def test_two_concurrent_runs_on_shared_daemon_have_isolated_ids_timers_and_idempotency(
+    tmp_path: Path,
+) -> None:
+    """Prove per-run counters, timers, eval_ids, and bus idempotency under concurrent runs."""
+    codex_home = tmp_path / "codex_home"
+    codex_home.mkdir()
+    ws1 = tmp_path / "ws1"
+    ws2 = tmp_path / "ws2"
+    ws1.mkdir()
+    ws2.mkdir()
+
+    driver = CodexHarnessDriver(
+        codex_binary="codex",
+        harness_version="0.174.0",
+        codex_home=codex_home,
+    )
+    storage = SqliteStorageAdapter(tmp_path / "runs")
+    sessions = FakeSessionAdapter()
+    clock = ManualClock()
+
+    fake_eval = FakeEvaluatorAdapter(evaluator_id="eval:fake")
+    fake_eval.set_candidate_outcome("cand-r1", constraints_satisfied=True, composite=0.91)
+    fake_eval.set_candidate_outcome("cand-r2", constraints_satisfied=True, composite=0.95)
+
+    daemon = SwarmDaemon(
+        storage=storage,
+        session_port=sessions,
+        drivers={"codex": driver},
+        evaluators={"eval:fake": fake_eval},
+        default_evaluator_id="eval:fake",
+        clock=clock,
+    )
+    try:
+        bus = daemon.bus
+        run1 = RunId("run_concurrent_1")
+        run2 = RunId("run_concurrent_2")
+        user = Actor(kind=ActorKind.USER, id="albert")
+        intake = Actor(kind=ActorKind.SWARM_AGENT, id="intake-1")
+        ada = Actor(kind=ActorKind.SWARM_AGENT, id="ada")
+        bo = Actor(kind=ActorKind.SWARM_AGENT, id="bo")
+
+        # 1. Both runs use the EXACT same user command_id -> must NOT collide across runs!
+        r1_create = bus.dispatch(
+            Envelope(
+                envelope_id=EnvelopeId("env_shared_create"),
+                command_id=CommandId("cmd_shared_create"),
+                run_id=run1,
+                actor=user,
+                mode=PrimitiveMode.COMMAND,
+                primitive="run.create",
+                params={"aim": "Concurrent aim 1", "approval_mode": "autonomous"},
+            )
+        )
+        r2_create = bus.dispatch(
+            Envelope(
+                envelope_id=EnvelopeId("env_shared_create"),
+                command_id=CommandId("cmd_shared_create"),
+                run_id=run2,
+                actor=user,
+                mode=PrimitiveMode.COMMAND,
+                primitive="run.create",
+                params={"aim": "Concurrent aim 2", "approval_mode": "autonomous"},
+            )
+        )
+        assert r1_create.status is CommandStatus.ACCEPTED
+        assert r2_create.status is CommandStatus.ACCEPTED
+        assert r1_create.replayed is False
+        assert r2_create.replayed is False
+        assert r1_create.run_id == run1
+        assert r2_create.run_id == run2
+
+        # 2. Both runs schedule the SAME logical timer_id="heartbeat" without clobbering.
+        daemon.scheduler.schedule_timer(
+            run1, timer_id="heartbeat", kind="clock_reminder", delay_seconds=10.0
+        )
+        daemon.scheduler.schedule_timer(
+            run2, timer_id="heartbeat", kind="clock_reminder", delay_seconds=10.0
+        )
+        assert len(daemon.scheduler.active_timers()) == 2
+        clock.advance(10.0)
+        tick_replies = daemon.scheduler.tick()
+        assert len(tick_replies) == 2
+        assert {r.run_id for r in tick_replies} == {run1, run2}
+        assert len({r.command_id for r in tick_replies}) == 2
+
+        # 3. Interleave intake and Phase 1 setup for both runs on the same daemon.
+        for rid, ws, aim in ((run1, ws1, "Aim 1"), (run2, ws2, "Aim 2")):
+            daemon.objective_manager.start_intake(rid, actor=user, spawn_agents=False)
+            bus.dispatch(
+                _env(
+                    rid,
+                    2,
+                    intake,
+                    "objective.propose",
+                    {"statement": f"Harden {aim}"},
+                    mode=PrimitiveMode.PROPOSAL,
+                )
+            )
+            bus.dispatch(
+                _env(
+                    rid,
+                    3,
+                    intake,
+                    "config.propose",
+                    {
+                        "topology": "isolated",
+                        "interaction": "independent_exploration",
+                        "decision": "truth_wins",
+                        "control_policy": "rule_table",
+                        "evaluators": [{"evaluator_id": "eval:fake"}],
+                        "agents": [
+                            {
+                                "agent_id": "ada",
+                                "harness": "codex",
+                                "model": "default",
+                                "options": {"cwd": str(ws)},
+                            },
+                            {
+                                "agent_id": "bo",
+                                "harness": "codex",
+                                "model": "default",
+                                "options": {"cwd": str(ws)},
+                            },
+                        ],
+                    },
+                    mode=PrimitiveMode.PROPOSAL,
+                )
+            )
+
+        assert len(sessions.list_sessions(run_id=run1)) == 2
+        assert len(sessions.list_sessions(run_id=run2)) == 2
+
+        # 4. Interleave Phase 1 & Phase 2 across both runs until both terminate independently.
+        bus.dispatch(
+            _env(run1, 4, ada, "hypothesis.add", {"hypothesis_id": "H1", "statement": "A"})
+        )
+        bus.dispatch(
+            _env(run2, 4, ada, "hypothesis.add", {"hypothesis_id": "H1", "statement": "B"})
+        )
+        bus.dispatch(
+            _env(run1, 5, ada, "candidate.publish", {"candidate_id": "cand-r1", "summary": "R1"})
+        )
+        bus.dispatch(
+            _env(run2, 5, ada, "candidate.publish", {"candidate_id": "cand-r2", "summary": "R2"})
+        )
+        bus.dispatch(
+            _env(run1, 6, bo, "hypothesis.add", {"hypothesis_id": "H2", "statement": "A2"})
+        )
+        bus.dispatch(
+            _env(run2, 6, bo, "hypothesis.add", {"hypothesis_id": "H2", "statement": "B2"})
+        )
+        bus.dispatch(
+            _env(run1, 7, bo, "candidate.publish", {"candidate_id": "cand-r1-b", "summary": "R1b"})
+        )
+        bus.dispatch(
+            _env(run2, 7, bo, "candidate.publish", {"candidate_id": "cand-r2-b", "summary": "R2b"})
+        )
+
+        # Both entered Phase 2 independently.
+        assert len(bus.state_store.projections(run1).control.phases) == 2
+        assert len(bus.state_store.projections(run2).control.phases) == 2
+
+        # Approve winning candidates in each run -> triggers eval -> truth_wins -> terminate!
+        bus.dispatch(
+            _env(run1, 8, bo, "candidate.approve", {"candidate_id": "cand-r1", "revision": 1})
+        )
+        bus.dispatch(
+            _env(run2, 8, bo, "candidate.approve", {"candidate_id": "cand-r2", "revision": 1})
+        )
+
+        p1 = bus.state_store.projections(run1)
+        p2 = bus.state_store.projections(run2)
+        assert p1.run_state.status == "terminated"
+        assert p2.run_state.status == "terminated"
+        assert p1.run_state.selected_candidate_id == "cand-r1"
+        assert p2.run_state.selected_candidate_id == "cand-r2"
+
+        # Eval IDs are per-run namespaced and numbered independently starting at 0001.
+        assert list(p1.evaluation.results.keys()) == [f"eval_{run1}_0001"]
+        assert list(p2.evaluation.results.keys()) == [f"eval_{run2}_0001"]
+
+        # Every policy/internal command_id dispatched across both runs is distinct and namespaced.
+        h1_ids = [rec.reply.command_id for rec in daemon.policy_engine.dispatch_history(run1)]
+        h2_ids = [rec.reply.command_id for rec in daemon.policy_engine.dispatch_history(run2)]
+        assert h1_ids and h2_ids
+        assert set(h1_ids).isdisjoint(set(h2_ids))
+        assert all(str(run1) in str(cid) for cid in h1_ids)
+        assert all(str(run2) in str(cid) for cid in h2_ids)
+
+        # Both runs replay cleanly from SQLite.
+        replayer = ReplayEngine(storage)
+        for rid, live in ((run1, p1), (run2, p2)):
+            live_json = json.dumps(live.to_dict(), sort_keys=True)
+            storage.delete_projections(rid)
+            rebuilt = replayer.replay(rid, after_seq=0)
+            assert json.dumps(rebuilt.projections.to_dict(), sort_keys=True) == live_json
+    finally:
+        daemon.close()

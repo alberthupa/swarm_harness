@@ -234,3 +234,122 @@ def test_autonomous_intake_transitions_directly_to_running() -> None:
     assert proj.control.approved_config_revision == 1
     assert proj.control.phases[0].trigger == "intake_autonomous_approved"
     obj_mgr.close()
+
+
+@pytest.mark.module
+def test_locked_objective_and_config_still_allow_draft_proposals_without_auto_approving() -> None:
+    """Finding #3: dimension locks freeze approved state, not initial D6 draft proposals."""
+    bus = CommandBus()
+    obj_mgr = ObjectiveManager(bus)
+    run_id = RunId("run_intake_locked")
+    user = Actor(kind=ActorKind.USER, id="albert")
+    intake_agent = Actor(kind=ActorKind.SWARM_AGENT, id="intake-1")
+
+    bus.dispatch(
+        _env(run_id, 1, user, "run.create", {"aim": "Locked intake", "approval_mode": "autonomous"})
+    )
+    bus.dispatch(_env(run_id, 2, user, "lock.set", {"dimension": "objective", "reason": "pinned"}))
+    bus.dispatch(_env(run_id, 3, user, "lock.set", {"dimension": "config", "reason": "pinned"}))
+    obj_mgr.start_intake(run_id, actor=user, spawn_agents=False)
+
+    # Non-user intake agent CAN still draft initial proposals even with dimensions locked.
+    r_obj = bus.dispatch(
+        _env(
+            run_id,
+            4,
+            intake_agent,
+            "objective.propose",
+            {"statement": "Draft hardened objective"},
+            mode=PrimitiveMode.PROPOSAL,
+        )
+    )
+    assert r_obj.status is CommandStatus.ACCEPTED
+
+    r_cfg = bus.dispatch(
+        _env(
+            run_id,
+            5,
+            intake_agent,
+            "config.propose",
+            {
+                "topology": "blackboard",
+                "interaction": "peer_review",
+                "decision": "unanimity",
+                "agents": [{"agent_id": "ada", "harness": "fake", "model": "m1"}],
+            },
+            mode=PrimitiveMode.PROPOSAL,
+        )
+    )
+    assert r_cfg.status is CommandStatus.ACCEPTED
+
+    # Because dimensions are locked, autonomous mode does NOT auto-approve for non-user actors.
+    proj = bus.state_store.projections(run_id)
+    assert proj.run_state.status == RunLifecycleState.AWAITING_APPROVAL.value
+    assert proj.control.approved_objective_revision is None
+    assert proj.control.approved_config_revision is None
+
+    # Non-user amendments remain strictly blocked by the dimension lock.
+    r_amend_obj = bus.dispatch(
+        _env(run_id, 6, intake_agent, "objective.amend", {"statement": "Sneaky edit"})
+    )
+    assert r_amend_obj.status is CommandStatus.REJECTED
+    assert r_amend_obj.error_code == "dimension_locked"
+
+    r_amend_cfg = bus.dispatch(
+        _env(run_id, 7, intake_agent, "config.amend", {"changes": {"topology": "mesh"}})
+    )
+    assert r_amend_cfg.status is CommandStatus.REJECTED
+    assert r_amend_cfg.error_code == "dimension_locked"
+
+    # User retains last word and can approve cleanly.
+    assert bus.dispatch(_env(run_id, 8, user, "objective.approve", {"revision": 1})).status is (
+        CommandStatus.ACCEPTED
+    )
+    assert bus.dispatch(_env(run_id, 9, user, "config.approve", {"revision": 1})).status is (
+        CommandStatus.ACCEPTED
+    )
+    assert bus.state_store.projections(run_id).run_state.status == RunLifecycleState.RUNNING.value
+    obj_mgr.close()
+
+
+@pytest.mark.module
+def test_apply_approved_config_never_spawns_into_non_running_run() -> None:
+    """Finding #4: apply_approved_config is gated on running+ lifecycle states."""
+    bus = CommandBus()
+    obj_mgr = ObjectiveManager(bus, auto_apply_approved_config=False)
+    run_id = RunId("run_apply_guard")
+    user = Actor(kind=ActorKind.USER, id="albert")
+
+    # DRAFT state: no approved config, no spawns.
+    bus.dispatch(
+        _env(run_id, 1, user, "run.create", {"aim": "Guard test", "approval_mode": "supervised"})
+    )
+    assert obj_mgr.apply_approved_config(run_id, actor=user) == ()
+
+    # AWAITING_APPROVAL with only config approved (objective still unapproved) -> still not running!
+    bus.dispatch(_env(run_id, 2, user, "objective.propose", {"statement": "Obj"}))
+    bus.dispatch(
+        _env(
+            run_id,
+            3,
+            user,
+            "config.propose",
+            {
+                "topology": "blackboard",
+                "interaction": "peer_review",
+                "decision": "unanimity",
+                "agents": [{"agent_id": "ada", "harness": "fake", "model": "m1"}],
+            },
+        )
+    )
+    bus.dispatch(_env(run_id, 4, user, "config.approve", {"revision": 1}))
+    proj = bus.state_store.projections(run_id)
+    assert proj.run_state.status == RunLifecycleState.AWAITING_APPROVAL.value
+    assert proj.control.approved_config_revision == 1
+
+    # Calling apply_approved_config before run enters RUNNING must be a no-op (zero commands).
+    seq_before = proj.at_seq
+    assert obj_mgr.apply_approved_config(run_id, actor=user) == ()
+    assert bus.state_store.projections(run_id).at_seq == seq_before
+    assert bus.state_store.projections(run_id).roster.agents == {}
+    obj_mgr.close()

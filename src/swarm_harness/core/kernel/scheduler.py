@@ -146,9 +146,9 @@ class KernelScheduler:
         self._draining = False
 
         self._timer_order = 0
-        self._timers: dict[str, _TimerEntry] = {}
-        self._heap: list[tuple[float, int, str]] = []
-        self._cmd_seq = 0
+        self._timers: dict[tuple[RunId, str], _TimerEntry] = {}
+        self._heap: list[tuple[float, int, RunId, str]] = []
+        self._cmd_seq_by_run: dict[RunId, int] = {}
 
         self._bus.register_handler("deadline.reached", self._handle_deadline_reached)
         self._unsubscribe_bus = self._bus.subscribe(self._on_bus_event)
@@ -158,9 +158,11 @@ class KernelScheduler:
         self._unsubscribe_bus()
         self._wakeup.set()
 
-    def _next_cmd_ids(self, prefix: str) -> tuple[EnvelopeId, CommandId]:
-        self._cmd_seq += 1
-        token = f"{prefix}_{self._cmd_seq:06d}"
+    def _next_cmd_ids(self, run_id: RunId, prefix: str) -> tuple[EnvelopeId, CommandId]:
+        with self._lock:
+            seq = self._cmd_seq_by_run.get(run_id, 0) + 1
+            self._cmd_seq_by_run[run_id] = seq
+        token = f"{run_id}_{prefix}_{seq:06d}"
         return EnvelopeId(f"env_{token}"), CommandId(f"cmd_{token}")
 
     def _handle_deadline_reached(self, ctx: CommandContext) -> HandlerOutput:
@@ -354,21 +356,28 @@ class KernelScheduler:
                 interval_seconds=float(interval_seconds) if interval_seconds is not None else None,
                 target_id=target_id,
             )
-            self._timers[timer_id] = entry
+            self._timers[(run_id, timer_id)] = entry
             self._timer_order += 1
-            heapq.heappush(self._heap, (fire_at, self._timer_order, timer_id))
+            heapq.heappush(self._heap, (fire_at, self._timer_order, run_id, timer_id))
             snap = entry.snapshot()
         self._wakeup.set()
         return snap
 
-    def cancel_timer(self, timer_id: str) -> bool:
-        """Cancel a scheduled timer by id; returns True if an active timer was cancelled."""
+    def cancel_timer(self, timer_id: str, *, run_id: RunId | None = None) -> bool:
+        """Cancel a scheduled timer by id (optionally scoped to `run_id`)."""
         with self._lock:
-            entry = self._timers.get(timer_id)
-            if entry is None or not entry.active:
-                return False
-            entry.active = False
-            return True
+            if run_id is not None:
+                entry = self._timers.get((run_id, timer_id))
+                if entry is None or not entry.active:
+                    return False
+                entry.active = False
+                return True
+            cancelled = False
+            for (entry_run_id, entry_tid), entry in self._timers.items():
+                if entry_tid == timer_id and entry.active:
+                    self._timers[(entry_run_id, entry_tid)].active = False
+                    cancelled = True
+            return cancelled
 
     def cancel_run_timers(self, run_id: RunId) -> int:
         """Cancel all active timers associated with `run_id`."""
@@ -388,13 +397,13 @@ class KernelScheduler:
                 for e in self._timers.values()
                 if e.active and (run_id is None or e.run_id == run_id)
             ]
-        entries.sort(key=lambda t: (t.fire_at_monotonic, t.timer_id))
+        entries.sort(key=lambda t: (t.fire_at_monotonic, str(t.run_id), t.timer_id))
         return tuple(entries)
 
     def _prune_inactive_heap_top_locked(self) -> None:
         while self._heap:
-            fire_at, _, timer_id = self._heap[0]
-            entry = self._timers.get(timer_id)
+            fire_at, _, run_id, timer_id = self._heap[0]
+            entry = self._timers.get((run_id, timer_id))
             if entry is None or not entry.active or entry.fire_at_monotonic != fire_at:
                 heapq.heappop(self._heap)
             else:
@@ -425,11 +434,11 @@ class KernelScheduler:
                 self._prune_inactive_heap_top_locked()
                 if not self._heap:
                     break
-                fire_at, _, timer_id = self._heap[0]
+                fire_at, _, run_id, timer_id = self._heap[0]
                 if fire_at > now_mono:
                     break
                 heapq.heappop(self._heap)
-                entry = self._timers.get(timer_id)
+                entry = self._timers.get((run_id, timer_id))
                 if entry is None or not entry.active or entry.fire_at_monotonic != fire_at:
                     continue
                 entry.fired_count += 1
@@ -439,14 +448,14 @@ class KernelScheduler:
                     self._timer_order += 1
                     heapq.heappush(
                         self._heap,
-                        (entry.fire_at_monotonic, self._timer_order, entry.timer_id),
+                        (entry.fire_at_monotonic, self._timer_order, entry.run_id, entry.timer_id),
                     )
                 else:
                     entry.active = False
 
         replies: list[CommandReply] = []
         for run_id, timer_id, kind, target_id in due:
-            env_id, cmd_id = self._next_cmd_ids("tick")
+            env_id, cmd_id = self._next_cmd_ids(run_id, "tick")
             params: dict[str, Any] = {"timer_id": timer_id, "kind": kind}
             if target_id is not None:
                 params["target_id"] = target_id

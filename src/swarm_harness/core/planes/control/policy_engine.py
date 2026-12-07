@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import threading
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
@@ -110,7 +111,8 @@ class ControlPolicyEngine:
         self._active_configs: dict[RunId, dict[str, Any]] = {}
         self._last_proposal_seq: dict[tuple[RunId, str], int] = {}
         self._dispatch_history: dict[RunId, list[PolicyDispatchRecord]] = {}
-        self._cmd_seq = 0
+        self._seq_lock = threading.Lock()
+        self._cmd_seq_by_run: dict[RunId, int] = {}
 
         if self._scheduler is not None:
             self._unsubscribe = self._scheduler.subscribe(self._on_event)
@@ -127,9 +129,11 @@ class ControlPolicyEngine:
     def dispatch_history(self, run_id: RunId) -> tuple[PolicyDispatchRecord, ...]:
         return tuple(self._dispatch_history.get(run_id, ()))
 
-    def _next_cmd_ids(self, prefix: str) -> tuple[EnvelopeId, CommandId]:
-        self._cmd_seq += 1
-        token = f"{prefix}_{self._cmd_seq:06d}"
+    def _next_cmd_ids(self, run_id: RunId, prefix: str) -> tuple[EnvelopeId, CommandId]:
+        with self._seq_lock:
+            seq = self._cmd_seq_by_run.get(run_id, 0) + 1
+            self._cmd_seq_by_run[run_id] = seq
+        token = f"{run_id}_{prefix}_{seq:06d}"
         return EnvelopeId(f"env_{token}"), CommandId(f"cmd_{token}")
 
     def _make_context(self, run_id: RunId) -> ReadOnlyPluginContext:
@@ -205,7 +209,7 @@ class ControlPolicyEngine:
                 continue
 
             self._last_proposal_seq[(run_id, prim_name)] = current_seq
-            env_id, cmd_id = self._next_cmd_ids("pol")
+            env_id, cmd_id = self._next_cmd_ids(run_id, "pol")
             reply = self._bus.dispatch(
                 Envelope(
                     envelope_id=env_id,
@@ -242,7 +246,7 @@ class ControlPolicyEngine:
     ) -> CommandReply:
         """Route a swarm agent's control proposal through CommandBus under AuthorityGuard."""
         agent_actor = Actor(kind=ActorKind.SWARM_AGENT, id=agent_id)
-        env_id, cmd_id = self._next_cmd_ids("agprop")
+        env_id, cmd_id = self._next_cmd_ids(run_id, "agprop")
         return self._bus.dispatch(
             Envelope(
                 envelope_id=env_id,

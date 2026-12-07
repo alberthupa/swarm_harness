@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import copy
+import threading
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from types import MappingProxyType
 from typing import Any
 
 from swarm_harness.core.domain import (
@@ -66,10 +68,18 @@ class CleanRoomContext:
     """Clean-room filesystem paths registered for a run's independent artifact evaluation."""
 
     base_dir: str | None = None
-    candidate_dirs: Mapping[str, str] = ()  # type: ignore[assignment]
+    candidate_dirs: Mapping[str, str] = field(default_factory=lambda: MappingProxyType({}))
     allowed_paths: tuple[str, ...] = ()
     protected_paths: tuple[str, ...] = DEFAULT_PROTECTED_PATHS
     timeout_seconds: float = 30.0
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.candidate_dirs, MappingProxyType):
+            object.__setattr__(
+                self,
+                "candidate_dirs",
+                MappingProxyType({str(k): str(v) for k, v in self.candidate_dirs.items()}),
+            )
 
 
 class EvaluationGateway:
@@ -105,8 +115,9 @@ class EvaluationGateway:
         self._auto_execute = auto_execute
         self._clean_room_contexts: dict[RunId, CleanRoomContext] = {}
         self._service_actor = Actor(kind=ActorKind.SERVICE, id="evaluator_service")
-        self._eval_seq = 0
-        self._cmd_seq = 0
+        self._seq_lock = threading.Lock()
+        self._eval_seq_by_run: dict[RunId, int] = {}
+        self._cmd_seq_by_run: dict[RunId, int] = {}
 
         self._bus.register_handler("evaluation.configure", self._handle_configure)
         self._bus.register_handler("evaluation.request", self._handle_request)
@@ -152,13 +163,18 @@ class EvaluationGateway:
             timeout_seconds=float(timeout_seconds),
         )
 
-    def _next_eval_id(self, run_id: RunId) -> EvalId:
-        self._eval_seq += 1
-        return EvalId(f"eval_{run_id}_{self._eval_seq:04d}")
+    def _next_eval_id(self, run_id: RunId, *, existing_count: int = 0) -> EvalId:
+        with self._seq_lock:
+            prev = max(self._eval_seq_by_run.get(run_id, 0), existing_count)
+            seq = prev + 1
+            self._eval_seq_by_run[run_id] = seq
+        return EvalId(f"eval_{run_id}_{seq:04d}")
 
-    def _next_cmd_ids(self, prefix: str) -> tuple[EnvelopeId, CommandId]:
-        self._cmd_seq += 1
-        token = f"{prefix}_{self._cmd_seq:06d}"
+    def _next_cmd_ids(self, run_id: RunId, prefix: str) -> tuple[EnvelopeId, CommandId]:
+        with self._seq_lock:
+            seq = self._cmd_seq_by_run.get(run_id, 0) + 1
+            self._cmd_seq_by_run[run_id] = seq
+        token = f"{run_id}_{prefix}_{seq:06d}"
         return EnvelopeId(f"env_{token}"), CommandId(f"cmd_{token}")
 
     def _handle_configure(self, ctx: CommandContext) -> HandlerOutput:
@@ -330,7 +346,7 @@ class EvaluationGateway:
             if params.get("criteria_revision") is not None
             else (proj.control.approved_objective_revision or 1)
         )
-        eval_id = self._next_eval_id(run_id)
+        eval_id = self._next_eval_id(run_id, existing_count=len(proj.evaluation.requests))
         payload: dict[str, Any] = {
             "eval_id": str(eval_id),
             "category": category,
@@ -479,7 +495,7 @@ class EvaluationGateway:
         )
 
         result = adapter.evaluate(request)
-        env_id, cmd_id = self._next_cmd_ids("evalcomp")
+        env_id, cmd_id = self._next_cmd_ids(run_id, "evalcomp")
         comp_params: dict[str, Any] = {
             "eval_id": str(result.eval_id),
             "category": result.category,

@@ -135,7 +135,6 @@ primitives:
   - name: objective.propose
     category: objective
     description: Propose a hardened objective, constraints, and success criteria.
-    lock_dimension: objective
     default_permissions:
       user: allow
       operator: allow
@@ -224,7 +223,6 @@ primitives:
   - name: config.propose
     category: config
     description: Propose a swarm configuration (topology, interaction, decision, agents).
-    lock_dimension: config
     default_permissions:
       user: allow
       operator: allow

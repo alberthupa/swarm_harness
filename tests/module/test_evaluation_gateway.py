@@ -320,3 +320,18 @@ def test_late_evaluation_result_is_stored_and_marked_stale() -> None:
     assert res["stale"] is True
     assert res["candidate_revisions"]["cand-1"] == 1
     gateway.close()
+
+
+@pytest.mark.module
+def test_clean_room_context_default_candidate_dirs_is_immutable_mapping() -> None:
+    """Finding #5: CleanRoomContext uses a frozen MappingProxyType default, not a tuple."""
+    from types import MappingProxyType
+
+    from swarm_harness.core.planes.evaluation import CleanRoomContext
+
+    ctx = CleanRoomContext()
+    assert isinstance(ctx.candidate_dirs, MappingProxyType)
+    assert dict(ctx.candidate_dirs) == {}
+    raw: Any = ctx.candidate_dirs
+    with pytest.raises(TypeError):
+        raw["cand-1"] = "/tmp/mutated"

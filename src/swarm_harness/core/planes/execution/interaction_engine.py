@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import threading
 from collections.abc import Mapping
 from typing import Any
 
@@ -134,7 +135,8 @@ class InteractionProtocolEngine:
         self._active_configs: dict[RunId, dict[str, Any]] = {}
         self._proposals: dict[RunId, list[ProposedPrimitive]] = {}
         self._deactivation_results: dict[RunId, list[Any]] = {}
-        self._cmd_seq = 0
+        self._seq_lock = threading.Lock()
+        self._cmd_seq_by_run: dict[RunId, int] = {}
 
         self._bus.register_handler("interaction.switch", self._handle_switch)
         self._bus.register_handler("interaction.show", self._handle_show)
@@ -156,9 +158,11 @@ class InteractionProtocolEngine:
     def deactivation_results(self, run_id: RunId) -> tuple[Any, ...]:
         return tuple(self._deactivation_results.get(run_id, ()))
 
-    def _next_cmd_ids(self, prefix: str) -> tuple[EnvelopeId, CommandId]:
-        self._cmd_seq += 1
-        token = f"{prefix}_{self._cmd_seq:06d}"
+    def _next_cmd_ids(self, run_id: RunId, prefix: str) -> tuple[EnvelopeId, CommandId]:
+        with self._seq_lock:
+            seq = self._cmd_seq_by_run.get(run_id, 0) + 1
+            self._cmd_seq_by_run[run_id] = seq
+        token = f"{run_id}_{prefix}_{seq:06d}"
         return EnvelopeId(f"env_{token}"), CommandId(f"cmd_{token}")
 
     def _make_context(self, run_id: RunId) -> ReadOnlyPluginContext:
@@ -244,7 +248,7 @@ class InteractionProtocolEngine:
                 target_id = str(effect.to)
                 if target_id not in active_agents:
                     continue
-                env_id, cmd_id = self._next_cmd_ids("dir")
+                env_id, cmd_id = self._next_cmd_ids(run_id, "dir")
                 self._bus.dispatch(
                     Envelope(
                         envelope_id=env_id,
@@ -269,7 +273,7 @@ class InteractionProtocolEngine:
             elif isinstance(effect, ProposedPrimitive):
                 self._proposals.setdefault(run_id, []).append(effect)
                 if self._dispatch_proposals:
-                    env_id, cmd_id = self._next_cmd_ids("prop")
+                    env_id, cmd_id = self._next_cmd_ids(run_id, "prop")
                     self._bus.dispatch(
                         Envelope(
                             envelope_id=env_id,

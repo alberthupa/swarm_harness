@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import threading
 from collections.abc import Mapping
 from typing import Any
 
@@ -101,7 +102,8 @@ class ObjectiveManager:
         self._bus = bus
         self._scheduler = scheduler
         self._auto_apply_approved_config = auto_apply_approved_config
-        self._cmd_seq = 0
+        self._seq_lock = threading.Lock()
+        self._cmd_seq_by_run: dict[RunId, int] = {}
         self._applied_config_revisions: set[tuple[RunId, int]] = set()
 
         self._bus.register_handler("run.create", self._handle_run_create)
@@ -125,9 +127,11 @@ class ObjectiveManager:
         """Detach post-commit subscription."""
         self._unsubscribe()
 
-    def _next_cmd_ids(self, prefix: str) -> tuple[EnvelopeId, CommandId]:
-        self._cmd_seq += 1
-        token = f"{prefix}_{self._cmd_seq:06d}"
+    def _next_cmd_ids(self, run_id: RunId, prefix: str) -> tuple[EnvelopeId, CommandId]:
+        with self._seq_lock:
+            seq = self._cmd_seq_by_run.get(run_id, 0) + 1
+            self._cmd_seq_by_run[run_id] = seq
+        token = f"{run_id}_{prefix}_{seq:06d}"
         return EnvelopeId(f"env_{token}"), CommandId(f"cmd_{token}")
 
     def _projections(self, ctx: CommandContext) -> Any:
@@ -200,7 +204,10 @@ class ObjectiveManager:
 
         latest_cfg: ConfigRevision | None = proj.control.latest_config
         if latest_cfg is not None and current_state in _PRE_RUNNING_STATES:
-            if proj.run_state.approval_mode is ApprovalMode.AUTONOMOUS:
+            dim_locked = ctx.envelope.actor.kind is not ActorKind.USER and bool(
+                {"objective", "config"} & set(proj.run_state.locks)
+            )
+            if proj.run_state.approval_mode is ApprovalMode.AUTONOMOUS and not dim_locked:
                 events.append(
                     EmittedEvent(
                         event_type="objective.approved",
@@ -427,7 +434,10 @@ class ObjectiveManager:
 
         latest_obj: ObjectiveRevision | None = proj.control.latest_objective
         if latest_obj is not None and current_state in _PRE_RUNNING_STATES:
-            if proj.run_state.approval_mode is ApprovalMode.AUTONOMOUS:
+            dim_locked = ctx.envelope.actor.kind is not ActorKind.USER and bool(
+                {"objective", "config"} & set(proj.run_state.locks)
+            )
+            if proj.run_state.approval_mode is ApprovalMode.AUTONOMOUS and not dim_locked:
                 if proj.control.approved_objective_revision != latest_obj.revision:
                     events.append(
                         EmittedEvent(
@@ -657,7 +667,7 @@ class ObjectiveManager:
         for agent_spec in cfg.intake_agents:
             roles[str(agent_spec["agent_id"])] = str(agent_spec.get("role", "intake"))
 
-        env_id, cmd_id = self._next_cmd_ids("intake_topo")
+        env_id, cmd_id = self._next_cmd_ids(run_id, "intake_topo")
         replies.append(
             self._bus.dispatch(
                 Envelope(
@@ -675,7 +685,7 @@ class ObjectiveManager:
 
         if spawn_agents:
             for agent_spec in cfg.intake_agents:
-                env_id, cmd_id = self._next_cmd_ids("intake_spawn")
+                env_id, cmd_id = self._next_cmd_ids(run_id, "intake_spawn")
                 spawn_params: dict[str, Any] = {
                     "agent_id": str(agent_spec["agent_id"]),
                     "harness": str(agent_spec["harness"]),
@@ -714,6 +724,13 @@ class ObjectiveManager:
     ) -> tuple[CommandReply, ...]:
         """Materialize an approved ConfigRevision strictly through CommandBus primitives."""
         proj = self._bus.state_store.projections(run_id)
+        current_state = parse_run_state(proj.run_state.status)
+        if current_state not in {
+            RunLifecycleState.RUNNING,
+            RunLifecycleState.EVALUATING,
+            RunLifecycleState.DECIDING,
+        }:
+            return ()
         approved_rev = proj.control.approved_config_revision
         if approved_rev is None:
             return ()
@@ -739,7 +756,7 @@ class ObjectiveManager:
         topo_params: dict[str, Any] = {"graph": cfg.topology}
         if roles:
             topo_params["roles"] = roles
-        env_id, cmd_id = self._next_cmd_ids("cfg_topo")
+        env_id, cmd_id = self._next_cmd_ids(run_id, "cfg_topo")
         replies.append(
             self._bus.dispatch(
                 Envelope(
@@ -757,7 +774,7 @@ class ObjectiveManager:
 
         # 2. Configure evaluators if declared.
         if cfg.evaluators:
-            env_id, cmd_id = self._next_cmd_ids("cfg_eval")
+            env_id, cmd_id = self._next_cmd_ids(run_id, "cfg_eval")
             replies.append(
                 self._bus.dispatch(
                     Envelope(
@@ -774,7 +791,7 @@ class ObjectiveManager:
             )
 
         # 3. Switch decision protocol.
-        env_id, cmd_id = self._next_cmd_ids("cfg_dec")
+        env_id, cmd_id = self._next_cmd_ids(run_id, "cfg_dec")
         replies.append(
             self._bus.dispatch(
                 Envelope(
@@ -808,7 +825,7 @@ class ObjectiveManager:
                     spawn_params["effort"] = str(agent_spec["effort"])
                 if isinstance(agent_spec.get("options"), Mapping):
                     spawn_params["options"] = copy.deepcopy(dict(agent_spec["options"]))
-                env_id, cmd_id = self._next_cmd_ids("cfg_spawn")
+                env_id, cmd_id = self._next_cmd_ids(run_id, "cfg_spawn")
                 replies.append(
                     self._bus.dispatch(
                         Envelope(
@@ -825,7 +842,7 @@ class ObjectiveManager:
                 )
 
         # 5. Switch interaction protocol.
-        env_id, cmd_id = self._next_cmd_ids("cfg_int")
+        env_id, cmd_id = self._next_cmd_ids(run_id, "cfg_int")
         replies.append(
             self._bus.dispatch(
                 Envelope(

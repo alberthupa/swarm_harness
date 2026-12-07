@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import threading
 from collections.abc import Mapping
 from typing import Any
 
@@ -102,7 +103,8 @@ class DecisionEngine:
         self._active_plugins: dict[RunId, PluginInterface] = {}
         self._active_configs: dict[RunId, dict[str, Any]] = {}
         self._last_results: dict[RunId, DecisionResult] = {}
-        self._cmd_seq = 0
+        self._seq_lock = threading.Lock()
+        self._cmd_seq_by_run: dict[RunId, int] = {}
 
         self._bus.register_handler("decision.switch", self._handle_switch)
         self._bus.register_handler("decision.request", self._handle_request)
@@ -126,9 +128,11 @@ class DecisionEngine:
     def last_result(self, run_id: RunId) -> DecisionResult | None:
         return self._last_results.get(run_id)
 
-    def _next_cmd_ids(self, prefix: str) -> tuple[EnvelopeId, CommandId]:
-        self._cmd_seq += 1
-        token = f"{prefix}_{self._cmd_seq:06d}"
+    def _next_cmd_ids(self, run_id: RunId, prefix: str) -> tuple[EnvelopeId, CommandId]:
+        with self._seq_lock:
+            seq = self._cmd_seq_by_run.get(run_id, 0) + 1
+            self._cmd_seq_by_run[run_id] = seq
+        token = f"{run_id}_{prefix}_{seq:06d}"
         return EnvelopeId(f"env_{token}"), CommandId(f"cmd_{token}")
 
     def _make_context(self, run_id: RunId) -> ReadOnlyPluginContext:
@@ -302,7 +306,7 @@ class DecisionEngine:
             if isinstance(eff, Done) and isinstance(eff.result, DecisionResult):
                 res = eff.result
                 self._last_results[run_id] = res
-                env_id, cmd_id = self._next_cmd_ids("decres")
+                env_id, cmd_id = self._next_cmd_ids(run_id, "decres")
                 params: dict[str, Any] = {
                     "rationale": res.rationale or f"Decision completed by '{plugin.id}'",
                     "preserved_candidate_ids": list(res.preserved_candidate_ids),
@@ -322,7 +326,7 @@ class DecisionEngine:
                     )
                 )
             elif isinstance(eff, ProposedPrimitive):
-                env_id, cmd_id = self._next_cmd_ids("decprop")
+                env_id, cmd_id = self._next_cmd_ids(run_id, "decprop")
                 self._bus.dispatch(
                     Envelope(
                         envelope_id=env_id,

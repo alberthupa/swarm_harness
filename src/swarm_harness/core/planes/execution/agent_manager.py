@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import threading
 from collections.abc import Mapping, Sequence
 from typing import Any
 
@@ -93,7 +94,8 @@ class AgentManager:
             if effect_dispatcher is not None
             else SessionSpawnEffectDispatcher(session_port, drivers=self._drivers)
         )
-        self._seq_counter = 0
+        self._seq_lock = threading.Lock()
+        self._seq_counter_by_run: dict[RunId, int] = {}
 
         if attach_dispatcher:
             self._bus.set_effect_dispatcher(self._dispatcher)
@@ -138,9 +140,11 @@ class AgentManager:
             reports[harness_id] = driver.reconcile_trust(active_run_ids=active_run_ids)
         return reports
 
-    def _next_cmd_ids(self, prefix: str) -> tuple[EnvelopeId, CommandId]:
-        self._seq_counter += 1
-        token = f"{prefix}_{self._seq_counter:06d}"
+    def _next_cmd_ids(self, run_id: RunId, prefix: str) -> tuple[EnvelopeId, CommandId]:
+        with self._seq_lock:
+            seq = self._seq_counter_by_run.get(run_id, 0) + 1
+            self._seq_counter_by_run[run_id] = seq
+        token = f"{run_id}_{prefix}_{seq:06d}"
         return EnvelopeId(f"env_{token}"), CommandId(f"cmd_{token}")
 
     def _resolve_session_owner(
@@ -214,7 +218,7 @@ class AgentManager:
         if summary_parts:
             params["summary"] = "; ".join(summary_parts)
 
-        env_id, cmd_id = self._next_cmd_ids("obs")
+        env_id, cmd_id = self._next_cmd_ids(run_id, "obs")
         return self._bus.dispatch(
             Envelope(
                 envelope_id=env_id,
@@ -238,7 +242,7 @@ class AgentManager:
         cause: EventId | None = None,
     ) -> CommandReply:
         """Emit a stall health transition through `agent.health.changed` via CommandBus."""
-        env_id, cmd_id = self._next_cmd_ids("stall")
+        env_id, cmd_id = self._next_cmd_ids(run_id, "stall")
         return self._bus.dispatch(
             Envelope(
                 envelope_id=env_id,

@@ -41,7 +41,7 @@ It must be green before any milestone is closed. See [project.md](project.md) §
 
 ## Status
 
-Active development: M0–M4 complete and reviewed (`PASS`); M5 (control + evaluation planes, kernel scheduler, clean-room shell/fake evaluators, truth-wins invariant, first end-to-end loop on fakes) code landed and awaiting checker review.
+Active development: M0–M5 complete and reviewed (`M5` reviewed `PASS-WITH-NITS` in [M5-check.md](progress/checks/M5-check.md), with all nits #1/#3/#4/#5 fixed and #2 decided in [ADR 0008](docs/adr/0008-supervised-mode-gating-and-lock-semantics.md)). Ready for M6.
 
 ## License
 
