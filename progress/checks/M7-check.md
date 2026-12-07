@@ -106,3 +106,45 @@ covers `create`/`branch` reuse; the unit forest test hand-feeds already-correct
 Hold the merge. Route one fresh implementer to B1 (small, contained fix in
 `_outcome_events`/`_run_op` + amend ADR 0015 §2 + add commit/merge resume tests), and consider
 recording N1/N2. Everything else in M7 is solid and worth keeping as-is.
+
+## Re-check (2026-12-07 — checker agent)
+
+- Commit checked: `f01e02e` on `m07-git-multitree-workspace` (fixes `cfdf152`, `f01e02e`)
+- `task check`: **PASS** (435 core + 33 arch + 60 integration + 4 event-contract; 14/14 contracts; mypy-strict clean)
+- `task arch`: **PASS**
+- **Overall: PASS-WITH-NITS** (B1 and N1/N2 resolved; one process nit below)
+
+### B1 — RESOLVED
+`_outcome_events` now derives `previous_commit` for `tree.committed`/`tree.merged` from the
+recorded projection head, and `changed`/merge `status` from comparing the outcome commit with it.
+My repro `tests/checker/m7/test_m7_resume_commit.py` now passes 2/2. I additionally probed:
+- genuine `up_to_date` still records `up_to_date` with `previous == commit` (no false merge);
+- a real merged resume records `merged` with the correct pre-op head;
+- conflict resume records `tree.merge_conflicted`, `previous == commit`, head unchanged,
+  conflicts listed.
+All correct against real git. ADR 0015 §2 amended; the stale "merge resumes as up_to_date"
+limitation was removed.
+
+### N1 — RESOLVED
+Agents may only assign themselves (`assignment_not_own`) and never onto a tree owned by another
+agent (`tree_not_owned`); users/operators/policies stay unrestricted. My original takeover is now
+rejected; joining an owner-less integration tree and committing to it still works (correct
+blackboard behaviour). Permanent regression test added (`test_an_agent_cannot_adopt_a_peers_tree`).
+
+### N2 — RESOLVED
+The filesystem guard now covers `os`/`shutil` remove/replace/rename/link, symlink/copy/move/mkdir/
+write method calls, and write-mode `open`, with a self-test proving 8 banned shapes fire and
+str/list look-alikes do not.
+
+### Remaining nit (process, non-blocking)
+- The B1 regression lives only in `tests/checker/m7/`, which is **not** in any `task check` path —
+  the exact gap that let B1 through originally. Recommend copying the snapshot/merge resume
+  assertions into `tests/integration/test_git_forest.py` (next to the existing crash-resume test)
+  so the default gate protects the fix. Everything else is acceptable.
+
+Per-task after re-check: T1 PASS · T2 PASS · T3 PASS · T4 PASS.
+
+### Final — nit resolved (checker agent)
+The B1 regression is now in the wired suite: `tests/integration/test_git_forest.py::
+test_a_commit_interrupted_by_a_crash_records_the_real_head_move` (run by `task check`).
+**Verdict: PASS.** M7 is accepted.

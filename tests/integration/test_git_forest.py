@@ -306,6 +306,7 @@ class _CrashError(Exception):
 
 class _CrashingWorkspace(GitWorkspaceAdapter):
     crash_on_create: str | None = None
+    crash_on_snapshot: str | None = None
 
     def create(self, run_id: RunId, tree_id: str, **kw: Any) -> Any:
         info = super().create(run_id, tree_id, **kw)
@@ -313,6 +314,13 @@ class _CrashingWorkspace(GitWorkspaceAdapter):
             self.crash_on_create = None
             raise _CrashError(tree_id)
         return info
+
+    def snapshot(self, run_id: RunId, tree_id: str, message: str) -> Any:
+        out = super().snapshot(run_id, tree_id, message)
+        if tree_id == self.crash_on_snapshot:
+            self.crash_on_snapshot = None
+            raise _CrashError(tree_id)
+        return out
 
 
 def test_a_tree_op_interrupted_by_a_crash_is_resumed_once_on_restart(tmp_path: Path) -> None:
@@ -353,6 +361,48 @@ def test_a_tree_op_interrupted_by_a_crash_is_resumed_once_on_restart(tmp_path: P
         forest = manager.forest(RUN)
         assert forest.trees["cand-a"]["head"] == forest.base_sha
         assert forest.pending_ops() == []
+    finally:
+        daemon_b.close()
+        storage_b.close()
+
+
+def test_a_commit_interrupted_by_a_crash_records_the_real_head_move(tmp_path: Path) -> None:
+    """M7 checker B1: a resumed snapshot must not re-observe a clean tree as `changed=False`."""
+    project = make_fixture_repo(tmp_path / "project", SEED)
+
+    def boot(workspace: GitWorkspaceAdapter) -> tuple[SwarmDaemon, SqliteStorageAdapter]:
+        storage = SqliteStorageAdapter(tmp_path / "store")
+        daemon = SwarmDaemon(
+            storage=storage,
+            session_port=FakeSessionAdapter(),
+            drivers={"codex": FakeHarnessDriver("codex")},
+            workspace=workspace,
+            monitor_staleness=False,
+        )
+        return daemon, storage
+
+    crashing = _CrashingWorkspace(tmp_path / "runs")
+    daemon_a, storage_a = boot(crashing)
+    h = Harness(daemon_a, storage_a, crashing, Path(project))
+    _two_isolated_agents(h)
+    base_head = str(h.forest.trees["agent-ada"]["head"])
+    h.edit("ada", "src/parse.py", "def parse(x):\n    return x  # fast\n")
+    crashing.crash_on_snapshot = "agent-ada"
+    with pytest.raises(_CrashError):
+        h("ada", "tree.commit", {"tree_id": "agent-ada", "message": "ada"})
+    storage_a.close()  # daemon A is gone (no close(): a crash)
+
+    daemon_b, storage_b = boot(GitWorkspaceAdapter(tmp_path / "runs"))
+    try:
+        # Resumed exactly once, recording the head move base_head -> new commit.
+        (committed,) = [e for e in storage_b.load_events(RUN) if e.type == "tree.committed"]
+        payload = committed.payload
+        assert payload["previous_commit"] == base_head
+        assert payload["commit"] != payload["previous_commit"]
+        assert payload["changed"] is True
+        manager = daemon_b.workspace_manager
+        assert manager is not None
+        assert manager.forest(RUN).trees["agent-ada"]["head"] == payload["commit"]
     finally:
         daemon_b.close()
         storage_b.close()
