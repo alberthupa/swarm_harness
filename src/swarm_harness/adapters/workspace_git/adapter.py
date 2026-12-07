@@ -375,7 +375,7 @@ class GitWorkspaceAdapter:
                 parent_tree=source_tree,
             )
 
-    def commit(self, run_id: RunId, tree_id: str, message: str) -> CommitOutcome:
+    def snapshot(self, run_id: RunId, tree_id: str, message: str) -> CommitOutcome:
         with self._lock:
             meta = self._load_meta(run_id)
             self._tree_meta(meta, tree_id)

@@ -30,6 +30,7 @@ PROJECTION_SHARED_STATE = "shared_state"
 PROJECTION_CONTROL = "control"
 PROJECTION_EVALUATION = "evaluation"
 PROJECTION_HEALTH = "health"
+PROJECTION_WORKSPACE = "workspace"
 
 ALL_PROJECTION_NAMES: tuple[str, ...] = (
     PROJECTION_RUN_STATE,
@@ -41,6 +42,7 @@ ALL_PROJECTION_NAMES: tuple[str, ...] = (
     PROJECTION_CONTROL,
     PROJECTION_EVALUATION,
     PROJECTION_HEALTH,
+    PROJECTION_WORKSPACE,
 )
 
 DEFAULT_REVISIONS: Mapping[str, int] = MappingProxyType(
@@ -983,6 +985,93 @@ class HealthProjection:
         )
 
 
+# Tree-op statuses recorded in WorkspaceProjection.ops (M7-T3, ADR 0015).
+TREE_OP_REQUESTED = "requested"
+TREE_OP_DONE = "done"
+TREE_OP_CONFLICT = "conflict"
+TREE_OP_FAILED = "failed"
+
+
+@dataclass(frozen=True, slots=True)
+class WorkspaceProjection:
+    """The run's git forest as folded from `workspace.*` / `tree.*` events (M7-T3, §10.5.1).
+
+    `trees[id]["history"]` lists every commit the tree's head took, with the op and seq that
+    moved it, so the forest can be reconstructed at any sequence number from the log alone.
+    """
+
+    run_id: RunId
+    at_seq: int = 0
+    base_sha: str | None = None
+    backend: str | None = None
+    source: str | None = None
+    run_dir: str | None = None
+    trees: Mapping[str, Mapping[str, Any]] = field(default_factory=lambda: MappingProxyType({}))
+    views: Mapping[str, Mapping[str, Any]] = field(default_factory=lambda: MappingProxyType({}))
+    ops: Mapping[str, Mapping[str, Any]] = field(default_factory=lambda: MappingProxyType({}))
+    merges: tuple[Mapping[str, Any], ...] = ()
+    promotions: Mapping[str, Mapping[str, Any]] = field(
+        default_factory=lambda: MappingProxyType({})
+    )
+    bundles: tuple[Mapping[str, Any], ...] = ()
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "trees", _freeze_keyed(self.trees))
+        object.__setattr__(self, "views", _freeze_keyed(self.views))
+        object.__setattr__(self, "ops", _freeze_keyed(self.ops))
+        object.__setattr__(self, "promotions", _freeze_keyed(self.promotions))
+        object.__setattr__(self, "merges", tuple(_freeze_mapping(m) for m in self.merges))
+        object.__setattr__(self, "bundles", tuple(_freeze_mapping(b) for b in self.bundles))
+
+    @property
+    def initialized(self) -> bool:
+        return self.base_sha is not None
+
+    def heads(self) -> dict[str, str]:
+        """Current head commit per tree."""
+        return {tid: str(t["head"]) for tid, t in self.trees.items()}
+
+    def pending_ops(self) -> list[str]:
+        return sorted(k for k, v in self.ops.items() if v.get("status") == TREE_OP_REQUESTED)
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "run_id": str(self.run_id),
+            "at_seq": self.at_seq,
+            "base_sha": self.base_sha,
+            "backend": self.backend,
+            "source": self.source,
+            "run_dir": self.run_dir,
+            "trees": {k: copy.deepcopy(dict(v)) for k, v in sorted(self.trees.items())},
+            "views": {k: copy.deepcopy(dict(v)) for k, v in sorted(self.views.items())},
+            "ops": {k: copy.deepcopy(dict(v)) for k, v in sorted(self.ops.items())},
+            "merges": [copy.deepcopy(dict(m)) for m in self.merges],
+            "promotions": {k: copy.deepcopy(dict(v)) for k, v in sorted(self.promotions.items())},
+            "bundles": [copy.deepcopy(dict(b)) for b in self.bundles],
+        }
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, Any]) -> WorkspaceProjection:
+        def _opt(key: str) -> str | None:
+            value = data.get(key)
+            return str(value) if value is not None else None
+
+        return cls(
+            run_id=RunId(str(data["run_id"])),
+            at_seq=int(data.get("at_seq", 0)),
+            base_sha=_opt("base_sha"),
+            backend=_opt("backend"),
+            source=_opt("source"),
+            run_dir=_opt("run_dir"),
+            trees={str(k): dict(v) for k, v in dict(data.get("trees", {})).items()},
+            views={str(k): dict(v) for k, v in dict(data.get("views", {})).items()},
+            ops={str(k): dict(v) for k, v in dict(data.get("ops", {})).items()},
+            merges=tuple(dict(m) for m in data.get("merges", ())),
+            promotions={str(k): dict(v) for k, v in dict(data.get("promotions", {})).items()},
+            bundles=tuple(dict(b) for b in data.get("bundles", ())),
+        )
+
+
 @dataclass(frozen=True, slots=True)
 class RunProjectionSet:
     """Coherent bundle of all rebuildable projections at a single sequence number."""
@@ -998,6 +1087,7 @@ class RunProjectionSet:
     control: ControlProjection = field(init=False)
     evaluation: EvaluationProjection = field(init=False)
     health: HealthProjection = field(init=False)
+    workspace: WorkspaceProjection = field(init=False)
 
     def __init__(
         self,
@@ -1012,6 +1102,7 @@ class RunProjectionSet:
         control: ControlProjection | None = None,
         evaluation: EvaluationProjection | None = None,
         health: HealthProjection | None = None,
+        workspace: WorkspaceProjection | None = None,
     ) -> None:
         object.__setattr__(self, "run_id", run_id)
         object.__setattr__(self, "at_seq", at_seq)
@@ -1038,6 +1129,13 @@ class RunProjectionSet:
             "health",
             health if health is not None else HealthProjection(run_id=run_id, at_seq=at_seq),
         )
+        object.__setattr__(
+            self,
+            "workspace",
+            workspace
+            if workspace is not None
+            else WorkspaceProjection(run_id=run_id, at_seq=at_seq),
+        )
 
     def as_projection_map(self) -> dict[str, dict[str, Any]]:
         """Serialize as named projection dicts suitable for StoragePort persistence."""
@@ -1051,6 +1149,7 @@ class RunProjectionSet:
             PROJECTION_CONTROL: self.control.to_dict(),
             PROJECTION_EVALUATION: self.evaluation.to_dict(),
             PROJECTION_HEALTH: self.health.to_dict(),
+            PROJECTION_WORKSPACE: self.workspace.to_dict(),
         }
 
     def to_dict(self) -> dict[str, Any]:
@@ -1095,7 +1194,14 @@ class RunProjectionSet:
             if raw_health is not None
             else HealthProjection(run_id=run_id, at_seq=run_state.at_seq)
         )
+        raw_workspace = data.get(PROJECTION_WORKSPACE)
+        workspace = (
+            WorkspaceProjection.from_dict(raw_workspace)
+            if raw_workspace is not None
+            else WorkspaceProjection(run_id=run_id, at_seq=run_state.at_seq)
+        )
         seqs = {
+            workspace.at_seq,
             run_state.at_seq,
             roster.at_seq,
             topology.at_seq,
@@ -1121,6 +1227,7 @@ class RunProjectionSet:
             control=control,
             evaluation=evaluation,
             health=health,
+            workspace=workspace,
         )
 
     @classmethod
@@ -1141,6 +1248,11 @@ __all__ = [
     "PROJECTION_RUN_STATE",
     "PROJECTION_SHARED_STATE",
     "PROJECTION_TOPOLOGY",
+    "PROJECTION_WORKSPACE",
+    "TREE_OP_CONFLICT",
+    "TREE_OP_DONE",
+    "TREE_OP_FAILED",
+    "TREE_OP_REQUESTED",
     "AgentRecord",
     "AgentSettingsComparison",
     "AgentUsageRecord",
@@ -1158,5 +1270,6 @@ __all__ = [
     "RunStateProjection",
     "SharedStateProjection",
     "TopologyProjection",
+    "WorkspaceProjection",
     "compare_agent_settings",
 ]

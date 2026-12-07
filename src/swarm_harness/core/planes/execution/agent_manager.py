@@ -336,6 +336,18 @@ class AgentManager:
             raise HarnessDriverError(msg)
         return driver
 
+    def _with_view_cwd(
+        self, run_id: RunId, agent_id: str, params: Mapping[str, Any]
+    ) -> Mapping[str, Any]:
+        """Spawn an agent with an assigned tree in its stable view path (M7-T4, arch §10.5)."""
+        view = self._bus.state_store.projections(run_id).workspace.views.get(agent_id)
+        raw_options = params.get("options")
+        options = dict(raw_options) if isinstance(raw_options, Mapping) else {}
+        if view is None or options.get("cwd") is not None:
+            return params
+        options["cwd"] = str(view["path"])
+        return {**params, "options": options}
+
     def _build_spawn_events_and_effect(
         self,
         run_id: RunId,
@@ -346,6 +358,7 @@ class AgentManager:
         agent_id = str(params["agent_id"])
         harness = str(params["harness"])
         driver = self._require_driver(harness)
+        params = self._with_view_cwd(run_id, agent_id, params)
         plan = driver.resolve_launch(build_launch_request(run_id, params))
 
         resolved_dict = plan.resolved_settings.to_dict()
@@ -569,18 +582,47 @@ class AgentManager:
         continuation = (
             str(params["continuation"]) if params.get("continuation") is not None else None
         )
+        event, effects = self.plan_respawn(
+            ctx.envelope.run_id, existing, reason=reason, continuation=continuation
+        )
+        return HandlerOutput(
+            events=(event,),
+            pending_effects=effects,
+            result={
+                "agent_id": agent_id,
+                "status": AgentLifecycleState.STARTING.value,
+                "restarts": existing.restarts + 1,
+            },
+        )
 
+    def plan_respawn(
+        self,
+        run_id: RunId,
+        existing: AgentRecord,
+        *,
+        reason: str,
+        continuation: str | None = None,
+        options: Mapping[str, Any] | None = None,
+    ) -> tuple[EmittedEvent, tuple[PendingEffectSpec, ...]]:
+        """Plan stop + spawn (+ continuation) for one agent, keeping its identity.
+
+        Used by `agent.restart` and by the workspace manager's `respawn_with_handoff` cwd rebind
+        (M7-T4): `options` overrides the launch options (e.g. the new cwd) and is recorded on
+        `agent.restarted` so the roster keeps the cwd the session actually runs in.
+        """
+        agent_id = existing.agent_id
         driver = self._require_driver(existing.harness)
+        new_options = dict(options) if options is not None else dict(existing.options)
         relaunch_params: dict[str, Any] = {
             "agent_id": agent_id,
             "harness": existing.harness,
             "model": existing.model,
             "effort": existing.effort,
-            "options": dict(existing.options),
+            "options": new_options,
         }
-        plan = driver.resolve_launch(build_launch_request(ctx.envelope.run_id, relaunch_params))
+        plan = driver.resolve_launch(build_launch_request(run_id, relaunch_params))
 
-        old_session_id = self.session_id_for(ctx.envelope.run_id, agent_id)
+        old_session_id = self.session_id_for(run_id, agent_id)
         effects: list[PendingEffectSpec] = []
         if old_session_id is not None:
             effects.append(
@@ -599,7 +641,6 @@ class AgentManager:
                 supports_dedup=True,
             )
         )
-
         if continuation is not None:
             effects.append(_continuation_effect(agent_id, continuation))
         restarted_payload: dict[str, Any] = {
@@ -609,14 +650,11 @@ class AgentManager:
         }
         if continuation is not None:
             restarted_payload["continuation"] = continuation
-        return HandlerOutput(
-            events=(EmittedEvent(event_type="agent.restarted", payload=restarted_payload),),
-            pending_effects=tuple(effects),
-            result={
-                "agent_id": agent_id,
-                "status": AgentLifecycleState.STARTING.value,
-                "restarts": existing.restarts + 1,
-            },
+        if options is not None:
+            restarted_payload["options"] = new_options
+        return (
+            EmittedEvent(event_type="agent.restarted", payload=restarted_payload),
+            tuple(effects),
         )
 
     def _handle_agents_expand(self, ctx: CommandContext) -> HandlerOutput:

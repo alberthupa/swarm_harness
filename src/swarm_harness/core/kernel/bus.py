@@ -399,6 +399,10 @@ class CommandBus:
         self._registry.require(primitive_name)
         self._handlers[primitive_name] = handler
 
+    def has_handler(self, primitive_name: str) -> bool:
+        """Whether a typed handler is registered for `primitive_name` (architecture guards)."""
+        return primitive_name in self._handlers
+
     def _get_commit_lock(self, run_id: RunId) -> threading.Lock:
         with self._locks_guard:
             lock = self._commit_locks.get(run_id)

@@ -165,6 +165,11 @@ from swarm_harness.core.domain.projections import (
     PROJECTION_RUN_STATE,
     PROJECTION_SHARED_STATE,
     PROJECTION_TOPOLOGY,
+    PROJECTION_WORKSPACE,
+    TREE_OP_CONFLICT,
+    TREE_OP_DONE,
+    TREE_OP_FAILED,
+    TREE_OP_REQUESTED,
     AgentRecord,
     AgentSettingsComparison,
     AgentUsageRecord,
@@ -182,6 +187,7 @@ from swarm_harness.core.domain.projections import (
     RunStateProjection,
     SharedStateProjection,
     TopologyProjection,
+    WorkspaceProjection,
     compare_agent_settings,
 )
 from swarm_harness.core.domain.registry import (
@@ -247,6 +253,7 @@ from swarm_harness.core.domain.workspace import (
     promoted_ref_name,
     tree_branch_name,
     validate_tree_id,
+    view_path,
 )
 
 __all__ = [
@@ -278,6 +285,7 @@ __all__ = [
     "PROJECTION_RUN_STATE",
     "PROJECTION_SHARED_STATE",
     "PROJECTION_TOPOLOGY",
+    "PROJECTION_WORKSPACE",
     "RESERVED_TREE_IDS",
     "ROOT_TREE_ID",
     "RUNTIME_HEALTH_STATES",
@@ -285,6 +293,10 @@ __all__ = [
     "TASK_INFO_TOPICS",
     "TERMINAL_AGENT_STATES",
     "TERMINAL_RUN_STATES",
+    "TREE_OP_CONFLICT",
+    "TREE_OP_DONE",
+    "TREE_OP_FAILED",
+    "TREE_OP_REQUESTED",
     "TRUTH_BASED_DECISION_PROTOCOLS",
     "V1_ACTIVE_TOPOLOGIES",
     "VIEW_DIR_NAME",
@@ -442,6 +454,7 @@ __all__ = [
     "WorkspaceBackend",
     "WorkspaceError",
     "WorkspacePort",
+    "WorkspaceProjection",
     "assert_independent_evaluator",
     "assert_schema_compatible",
     "build_topology_graph",
@@ -465,4 +478,5 @@ __all__ = [
     "validate_agent_transition",
     "validate_run_transition",
     "validate_tree_id",
+    "view_path",
 ]

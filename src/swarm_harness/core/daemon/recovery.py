@@ -11,8 +11,9 @@ activations and their bookkeeping, kernel timers, the preflight gate and per-run
    timers, rebuild an unfinished preflight gate.
 2. **Commit and resume**: dispatch `run.recovered` (which bumps the run's recovery epoch so new
    internal command ids cannot collide with pre-crash ones), then resume pending jobs: sync
-   session states, report lost sessions, execute unanswered health checks, continue the gate,
-   and re-run a decision whose result was lost.
+   session states, report lost sessions, execute unanswered health checks, re-run tree
+   operations that were requested but never recorded (M7), continue the gate, and re-run a
+   decision whose result was lost.
 """
 
 from __future__ import annotations
@@ -58,6 +59,7 @@ from swarm_harness.core.planes.execution import (
     InteractionProtocolEngine,
     LimitWatcher,
     StalenessMonitor,
+    WorkspaceManager,
 )
 
 RECOVERY_PRINCIPAL = "recovery_service"
@@ -103,6 +105,7 @@ class RunRecovery:
         health_monitor: HealthMonitor,
         limit_watcher: LimitWatcher,
         staleness_monitor: StalenessMonitor | None,
+        workspace_manager: WorkspaceManager | None = None,
     ) -> None:
         self._bus = bus
         self._scheduler = scheduler
@@ -115,6 +118,7 @@ class RunRecovery:
         self._health = health_monitor
         self._limits = limit_watcher
         self._staleness = staleness_monitor
+        self._workspace = workspace_manager
         self._plans: dict[RunId, _SessionPlan] = {}
         bus.register_handler("run.recovered", self._handle_run_recovered)
 
@@ -258,6 +262,10 @@ class RunRecovery:
         for request in self._health.pending_requests(run_id):
             self._health.execute_request_event(request)
             resumed.append(f"health_check:{request.payload['check_id']}")
+        if self._workspace is not None:
+            # Tree ops committed as requested but never recorded (M7-T3): re-run idempotently.
+            for op_id in self._workspace.resume_pending(run_id):
+                resumed.append(f"tree_op:{op_id}")
         self._objectives.resume_preflight_gate(run_id)
         if pending_decision is not None:
             self._decision.resume_pending(pending_decision)

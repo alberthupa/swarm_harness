@@ -371,3 +371,40 @@ def test_internal_command_ids_go_through_the_epoch_helper() -> None:
             ):
                 offenders.append(f"{rel}:{node.lineno}")
     assert offenders == [], f"hand-rolled internal command ids: {offenders}"
+
+
+@pytest.mark.arch
+def test_every_workspace_and_tree_primitive_has_a_typed_handler(tmp_path: Path) -> None:
+    """M7-T3: no `tree.*` / `workspace.*` primitive may fall through to `handler_not_implemented`
+    or to the generic read-only snapshot handler; each is validated against the forest."""
+    from swarm_harness.adapters.workspace_fake import FakeWorkspaceAdapter
+    from swarm_harness.core.domain import PrimitiveCategory
+    from swarm_harness.core.kernel import CommandBus
+    from swarm_harness.core.planes.execution import WorkspaceManager
+
+    bus = CommandBus()
+    WorkspaceManager(bus, FakeWorkspaceAdapter(tmp_path))
+    names = {
+        spec.name
+        for spec in bus.registry.all_specs()
+        if spec.category in {PrimitiveCategory.WORKSPACE, PrimitiveCategory.GIT_TREES}
+    } | {"tree.recorded"}
+    missing = sorted(n for n in names if not bus.has_handler(n))
+    assert missing == [], f"workspace/tree primitives without a typed handler: {missing}"
+
+
+@pytest.mark.arch
+def test_only_adapters_create_symlinks_or_touch_worktrees() -> None:
+    """M7 boundary: view symlinks and worktree I/O are adapter work (port completeness)."""
+    src_root = REPO_ROOT / "src" / "swarm_harness"
+    banned_attrs = frozenset({"symlink", "symlink_to", "readlink", "rmtree", "copytree"})
+    violations: list[str] = []
+    for py_file in sorted(src_root.rglob("*.py")):
+        rel = py_file.relative_to(src_root).as_posix()
+        if rel.startswith("adapters/"):
+            continue
+        tree = ast.parse(py_file.read_text(encoding="utf-8"), filename=str(py_file))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Attribute) and node.attr in banned_attrs:
+                violations.append(f"{rel}:{node.lineno} uses '.{node.attr}'")
+    assert violations == [], f"filesystem tree mutation outside adapters/: {violations}"

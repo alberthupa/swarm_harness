@@ -37,6 +37,7 @@ from swarm_harness.core.domain import (
     SharedStateProjection,
     StoragePort,
     TopologyProjection,
+    WorkspaceProjection,
     pairing_key,
 )
 
@@ -55,6 +56,7 @@ def initial_projections(run_id: RunId) -> RunProjectionSet:
         control=ControlProjection(run_id=run_id, at_seq=0),
         evaluation=EvaluationProjection(run_id=run_id, at_seq=0),
         health=HealthProjection(run_id=run_id, at_seq=0),
+        workspace=WorkspaceProjection(run_id=run_id, at_seq=0),
     )
 
 
@@ -367,6 +369,12 @@ def _fold_roster(roster: RosterProjection, event: Event) -> RosterProjection:
                 session_id=new_sess,
                 restarts=existing.restarts + 1,
                 updated_at_seq=event.seq,
+                # A cwd rebind restarts the agent in its view path (M7-T4, ADR 0015).
+                options=(
+                    dict(payload["options"])
+                    if isinstance(payload.get("options"), Mapping)
+                    else existing.options
+                ),
             )
     elif etype == "agent.state.changed" or signal_primitive == "observe_session":
         aid = str(signal_params["agent_id"])
@@ -671,6 +679,8 @@ def _fold_candidates(cands: CandidatesProjection, event: Event) -> CandidatesPro
             "at_seq": event.seq,
             "actor": event.actor.to_dict(),
         }
+        if payload.get("tree_id") is not None:
+            rev_entry["tree_id"] = str(payload["tree_id"])
         if existing is None:
             items[cid] = CandidateRecord(
                 candidate_id=cid,
@@ -1249,6 +1259,129 @@ def _fold_health(health: HealthProjection, event: Event) -> HealthProjection:
     )
 
 
+_TREE_HEAD_EVENTS: frozenset[str] = frozenset(
+    {"tree.created", "tree.branched", "tree.checked_out", "tree.committed", "tree.merged"}
+)
+
+
+def _fold_workspace(ws: WorkspaceProjection, event: Event) -> WorkspaceProjection:
+    """Fold the run git forest (M7-T3): every head move is kept with its op, seq and commit."""
+    etype = event.type
+    payload = event.payload
+    if not etype.startswith(("tree.", "workspace.")):
+        return ws if ws.at_seq == event.seq else replace(ws, at_seq=event.seq)
+
+    trees = {k: dict(v) for k, v in ws.trees.items()}
+    ops = {k: dict(v) for k, v in ws.ops.items()}
+    views = {k: dict(v) for k, v in ws.views.items()}
+    promotions = {k: dict(v) for k, v in ws.promotions.items()}
+    merges = [dict(m) for m in ws.merges]
+    bundles = [dict(b) for b in ws.bundles]
+    base_sha, backend, source, run_dir = ws.base_sha, ws.backend, ws.source, ws.run_dir
+    op_id = str(payload["op_id"]) if payload.get("op_id") is not None else None
+
+    def _finish(status: str, **extra: Any) -> None:
+        if op_id is not None and op_id in ops:
+            ops[op_id] = {**ops[op_id], "status": status, "recorded_at_seq": event.seq, **extra}
+
+    def _move_head(tree_id: str, commit: str, op: str) -> None:
+        tree = trees.get(tree_id)
+        if tree is None:
+            return
+        history = [dict(h) for h in tree.get("history", ())]
+        history.append({"seq": event.seq, "op": op, "op_id": op_id, "commit": commit})
+        trees[tree_id] = {**tree, "head": commit, "history": history}
+
+    if etype == "tree.operation.requested":
+        ops[str(payload["op_id"])] = {
+            "op": str(payload["op"]),
+            "params": copy.deepcopy(dict(payload.get("params", {}))),
+            "status": "requested",
+            "requested_at_seq": event.seq,
+            "actor": event.actor.to_dict(),
+        }
+    elif etype == "workspace.initialized":
+        base_sha = str(payload["base_sha"])
+        backend = str(payload["backend"])
+        source = str(payload["source"])
+        run_dir = str(payload["run_dir"])
+        root = dict(payload["root"])
+        trees[str(root["tree_id"])] = {
+            **root,
+            "created_at_seq": event.seq,
+            "history": [{"seq": event.seq, "op": "init", "op_id": op_id, "commit": base_sha}],
+        }
+        _finish("done")
+    elif etype in {"tree.created", "tree.branched"}:
+        tree = dict(payload["tree"])
+        tid = str(tree["tree_id"])
+        trees[tid] = {
+            **tree,
+            "created_at_seq": event.seq,
+            "history": [
+                {
+                    "seq": event.seq,
+                    "op": "create" if etype == "tree.created" else "branch",
+                    "op_id": op_id,
+                    "commit": str(tree["head"]),
+                }
+            ],
+        }
+        _finish("done")
+    elif etype in _TREE_HEAD_EVENTS:
+        op = {"tree.checked_out": "checkout", "tree.committed": "commit"}.get(etype, "merge")
+        _move_head(str(payload["tree_id"]), str(payload["commit"]), op)
+        if etype == "tree.merged":
+            merges.append({**copy.deepcopy(dict(payload)), "seq": event.seq})
+        _finish("done")
+    elif etype == "tree.merge_conflicted":
+        merges.append({**copy.deepcopy(dict(payload)), "seq": event.seq, "status": "conflict"})
+        _finish("conflict", conflicts=list(payload.get("conflicts", ())))
+    elif etype == "tree.promoted":
+        promotions[str(payload["target_ref"])] = {
+            "tree_id": str(payload["tree_id"]),
+            "commit": str(payload["commit"]),
+            "ref": str(payload["ref"]),
+            "seq": event.seq,
+        }
+        _finish("done")
+    elif etype == "workspace.bundled":
+        bundles.append(
+            {
+                "seq": event.seq,
+                "path": str(payload["path"]),
+                "heads": dict(payload.get("heads", {})),
+                "refs": dict(payload.get("refs", {})),
+            }
+        )
+        _finish("done")
+    elif etype == "tree.operation.failed":
+        _finish("failed", error=str(payload.get("error", "")))
+    elif etype == "workspace.assigned":
+        views[str(payload["agent_id"])] = {
+            "tree_id": str(payload["tree_id"]),
+            "path": str(payload["view_path"]),
+            "commit": str(payload["commit"]),
+            "rebind": str(payload.get("rebind", "none")),
+            "assigned_at_seq": event.seq,
+        }
+
+    return WorkspaceProjection(
+        run_id=ws.run_id,
+        at_seq=event.seq,
+        base_sha=base_sha,
+        backend=backend,
+        source=source,
+        run_dir=run_dir,
+        trees=trees,
+        views=views,
+        ops=ops,
+        merges=tuple(merges),
+        promotions=promotions,
+        bundles=tuple(bundles),
+    )
+
+
 def apply_event_to_projections(state: RunProjectionSet, event: Event) -> RunProjectionSet:
     """Pure deterministic fold of one committed Event into a RunProjectionSet."""
     if event.run_id != state.run_id:
@@ -1278,6 +1411,7 @@ def apply_event_to_projections(state: RunProjectionSet, event: Event) -> RunProj
         ),
         evaluation=_fold_evaluation(state.evaluation, event),
         health=_fold_health(state.health, event),
+        workspace=_fold_workspace(state.workspace, event),
     )
 
 

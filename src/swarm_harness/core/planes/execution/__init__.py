@@ -24,14 +24,25 @@ from swarm_harness.core.planes.execution.staleness_monitor import (
     StalenessMonitor,
 )
 from swarm_harness.core.planes.execution.topology import TopologyService
+from swarm_harness.core.planes.execution.workspace_manager import (
+    BIND_VIEW_EFFECT_KIND,
+    CWD_REBIND_REASON,
+    WORKSPACE_MANAGER_PRINCIPAL,
+    WorkspaceEffectDispatcher,
+    WorkspaceManager,
+    continuation_brief,
+)
 
 __all__ = [
+    "BIND_VIEW_EFFECT_KIND",
     "BROADCAST_TARGETS",
+    "CWD_REBIND_REASON",
     "DEFAULT_HEALTH_CACHE_TTL_SECONDS",
     "HEALTH_MONITOR_PRINCIPAL",
     "HEALTH_WATCH_TIMER_KIND",
     "LIMIT_RETRY_TIMER_KIND",
     "PROGRESS_EVENT_TYPES",
+    "WORKSPACE_MANAGER_PRINCIPAL",
     "AgentManager",
     "HealthMonitor",
     "InteractionProtocolEngine",
@@ -40,6 +51,9 @@ __all__ = [
     "SharedStateService",
     "StalenessMonitor",
     "TopologyService",
+    "WorkspaceEffectDispatcher",
+    "WorkspaceManager",
+    "continuation_brief",
     "format_routed_message",
     "limit_retry_timer_id",
 ]

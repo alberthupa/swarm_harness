@@ -7,6 +7,7 @@ adapter's shadow-repo fallback) must pass these behavioural contracts unchanged.
 from __future__ import annotations
 
 import os
+import subprocess
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -35,6 +36,39 @@ class WorkspaceConformanceContext:
     # Edit a tree's working copy the way an agent would.
     write: Callable[[WorkspacePort, RunId, str, str, str], None]
     expected_backend: str
+
+
+def plain_source(dest: Path, files: Mapping[str, str]) -> str:
+    """A plain (non-git) project directory with `files`."""
+    for rel, text in files.items():
+        target = dest / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(text, encoding="utf-8")
+    return str(dest)
+
+
+GIT_ENV = {
+    "GIT_CONFIG_NOSYSTEM": "1",
+    "GIT_CONFIG_GLOBAL": "/dev/null",
+    "GIT_AUTHOR_NAME": "fixture",
+    "GIT_AUTHOR_EMAIL": "fixture@example.invalid",
+    "GIT_COMMITTER_NAME": "fixture",
+    "GIT_COMMITTER_EMAIL": "fixture@example.invalid",
+}
+
+
+def make_fixture_repo(dest: Path, files: Mapping[str, str]) -> str:
+    """A user project repo: one commit with `files`, plus an uncommitted edit that must not leak."""
+    plain_source(dest, files)
+    env = {**os.environ, **GIT_ENV}
+    for argv in (
+        ["git", "init", "-q", "-b", "main"],
+        ["git", "add", "-A"],
+        ["git", "-c", "commit.gpgsign=false", "commit", "-q", "-m", "fixture"],
+    ):
+        subprocess.run(argv, cwd=dest, env=env, check=True, capture_output=True)
+    (dest / "README.md").write_text("uncommitted user edit\n", encoding="utf-8")
+    return str(dest)
 
 
 RUN = RunId("run_ws_conf")
@@ -78,11 +112,11 @@ def assert_create_commit_and_handoff_by_ref(
     assert Path(tree.path).is_dir()
 
     # A clean snapshot is a no-op that still reports the commit id.
-    clean = port.commit(RUN, "cand-a", "noop")
+    clean = port.snapshot(RUN, "cand-a", "noop")
     assert (clean.changed, clean.commit) == (False, base)
 
     ctx.write(port, RUN, "cand-a", "src/app.py", "x = 2\n")
-    done = port.commit(RUN, "cand-a", "bump x")
+    done = port.snapshot(RUN, "cand-a", "bump x")
     assert done.changed
     assert done.previous_commit == base
     assert done.commit != base
@@ -99,14 +133,14 @@ def assert_create_commit_and_handoff_by_ref(
     with pytest.raises(WorkspaceError):
         port.create(RUN, "cand-z", base_ref="no-such-ref")
     with pytest.raises(WorkspaceError):
-        port.commit(RUN, "ghost", "x")
+        port.snapshot(RUN, "ghost", "x")
 
 
 def assert_branch_checkout_and_diff(ctx: WorkspaceConformanceContext, tmp_path: Path) -> None:
     port = _init(ctx, tmp_path)
     port.create(RUN, "cand-a", base_ref=BASE_REF)
     ctx.write(port, RUN, "cand-a", "README.md", "hello from a\n")
-    a1 = port.commit(RUN, "cand-a", "a1").commit
+    a1 = port.snapshot(RUN, "cand-a", "a1").commit
 
     synth = port.branch(RUN, "cand-a", "synth", kind=TreeKind.CANDIDATE, owner_agent_id="bo")
     assert synth.head == a1
@@ -136,9 +170,9 @@ def assert_merge_clean_up_to_date_and_conflict(
     port.create(RUN, "cand-b", base_ref=BASE_REF)
     port.create(RUN, "integration", base_ref=BASE_REF, kind=TreeKind.INTEGRATION)
     ctx.write(port, RUN, "cand-a", "a.txt", "from a\n")
-    a1 = port.commit(RUN, "cand-a", "a").commit
+    a1 = port.snapshot(RUN, "cand-a", "a").commit
     ctx.write(port, RUN, "cand-b", "b.txt", "from b\n")
-    b1 = port.commit(RUN, "cand-b", "b").commit
+    b1 = port.snapshot(RUN, "cand-b", "b").commit
 
     first = port.merge(RUN, "integration", "cand-a")
     assert first.status is MergeStatus.MERGED
@@ -157,9 +191,9 @@ def assert_merge_clean_up_to_date_and_conflict(
 
     # Conflict: both sides edit the same file differently. Recorded, never silently lost.
     ctx.write(port, RUN, "cand-a", "README.md", "A wins\n")
-    port.commit(RUN, "cand-a", "a2")
+    port.snapshot(RUN, "cand-a", "a2")
     ctx.write(port, RUN, "cand-b", "README.md", "B wins\n")
-    port.commit(RUN, "cand-b", "b2")
+    port.snapshot(RUN, "cand-b", "b2")
     port.merge(RUN, "integration", "cand-a")
     before = port.resolve(RUN, "integration")
     clash = port.merge(RUN, "integration", "cand-b")
@@ -169,7 +203,7 @@ def assert_merge_clean_up_to_date_and_conflict(
     assert port.resolve(RUN, "integration") == before, "a conflict leaves the head unchanged"
     assert port.read_file(RUN, "integration", "README.md") == "A wins\n"
     # The tree is left clean (merge aborted), so later operations still work.
-    assert port.commit(RUN, "integration", "after conflict").changed is False
+    assert port.snapshot(RUN, "integration", "after conflict").changed is False
 
 
 def assert_promote_and_views(ctx: WorkspaceConformanceContext, tmp_path: Path) -> None:
@@ -177,7 +211,7 @@ def assert_promote_and_views(ctx: WorkspaceConformanceContext, tmp_path: Path) -
     port.create(RUN, "cand-a", base_ref=BASE_REF)
     port.create(RUN, "cand-b", base_ref=BASE_REF)
     ctx.write(port, RUN, "cand-a", "a.txt", "a\n")
-    a1 = port.commit(RUN, "cand-a", "a").commit
+    a1 = port.snapshot(RUN, "cand-a", "a").commit
 
     promoted = port.promote(RUN, "cand-a", "accepted")
     assert promoted.commit == a1
@@ -199,7 +233,7 @@ def assert_bundle_restores_the_forest(ctx: WorkspaceConformanceContext, tmp_path
     port.create(RUN, "cand-a", base_ref=BASE_REF)
     port.create(RUN, "integration", base_ref=BASE_REF, kind=TreeKind.INTEGRATION)
     ctx.write(port, RUN, "cand-a", "a.txt", "a\n")
-    port.commit(RUN, "cand-a", "a")
+    port.snapshot(RUN, "cand-a", "a")
     port.merge(RUN, "integration", "cand-a")
     port.promote(RUN, "integration", "accepted")
     trees = tuple(port.list_trees(RUN))
@@ -219,7 +253,7 @@ def assert_bundle_restores_the_forest(ctx: WorkspaceConformanceContext, tmp_path
     assert fresh.resolve(RUN, "refs/heads/promoted/accepted") == port.resolve(RUN, "integration")
     # The restored forest is live: work continues on it.
     ctx.write(fresh, RUN, "cand-a", "a.txt", "a2\n")
-    assert fresh.commit(RUN, "cand-a", "a2").changed
+    assert fresh.snapshot(RUN, "cand-a", "a2").changed
 
 
 ALL_WORKSPACE_ASSERTIONS: tuple[Callable[[WorkspaceConformanceContext, Path], None], ...] = (
@@ -233,5 +267,8 @@ ALL_WORKSPACE_ASSERTIONS: tuple[Callable[[WorkspaceConformanceContext, Path], No
 
 __all__ = [
     "ALL_WORKSPACE_ASSERTIONS",
+    "GIT_ENV",
     "WorkspaceConformanceContext",
+    "make_fixture_repo",
+    "plain_source",
 ]

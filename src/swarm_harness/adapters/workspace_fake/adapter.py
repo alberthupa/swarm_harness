@@ -305,7 +305,7 @@ class FakeWorkspaceAdapter:
                 parent_tree=source_tree,
             ).info()
 
-    def commit(self, run_id: RunId, tree_id: str, message: str) -> CommitOutcome:
+    def snapshot(self, run_id: RunId, tree_id: str, message: str) -> CommitOutcome:
         with self._lock:
             run = self._run(run_id)
             tree = self._tree(run, tree_id)

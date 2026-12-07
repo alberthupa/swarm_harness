@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import os
 import subprocess
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -14,16 +14,11 @@ from swarm_harness.adapters.workspace_git import GitWorkspaceAdapter
 from swarm_harness.core.domain import RunId, WorkspacePort
 from tests.contract.workspace_conformance import (
     ALL_WORKSPACE_ASSERTIONS,
+    GIT_ENV,
     WorkspaceConformanceContext,
+    make_fixture_repo,
 )
-
-
-def _plain_source(dest: Path, files: Mapping[str, str]) -> str:
-    for rel, text in files.items():
-        target = dest / rel
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(text, encoding="utf-8")
-    return str(dest)
+from tests.contract.workspace_conformance import plain_source as _plain_source
 
 
 def _fake_write(port: WorkspacePort, run_id: RunId, tree_id: str, path: str, text: str) -> None:
@@ -51,29 +46,6 @@ def test_fake_workspace_conformance(
 
 
 # --------------------------------------------------------------------------- git adapter (M7-T2)
-
-GIT_ENV = {
-    "GIT_CONFIG_NOSYSTEM": "1",
-    "GIT_CONFIG_GLOBAL": "/dev/null",
-    "GIT_AUTHOR_NAME": "fixture",
-    "GIT_AUTHOR_EMAIL": "fixture@example.invalid",
-    "GIT_COMMITTER_NAME": "fixture",
-    "GIT_COMMITTER_EMAIL": "fixture@example.invalid",
-}
-
-
-def make_fixture_repo(dest: Path, files: Mapping[str, str]) -> str:
-    """A user project repo: one commit with `files`, plus an uncommitted edit that must not leak."""
-    _plain_source(dest, files)
-    env = {**os.environ, **GIT_ENV}
-    for argv in (
-        ["git", "init", "-q", "-b", "main"],
-        ["git", "add", "-A"],
-        ["git", "-c", "commit.gpgsign=false", "commit", "-q", "-m", "fixture"],
-    ):
-        subprocess.run(argv, cwd=dest, env=env, check=True, capture_output=True)
-    (dest / "README.md").write_text("uncommitted user edit\n", encoding="utf-8")
-    return str(dest)
 
 
 def _fs_write(port: WorkspacePort, run_id: RunId, tree_id: str, path: str, text: str) -> None:
@@ -135,7 +107,7 @@ def test_git_run_root_pins_base_sha_and_never_touches_the_user_repo(tmp_path: Pa
     assert port.read_file(run, "base", "README.md") == "v1\n"
     port.create(run, "cand-a", base_ref="base")
     _fs_write(port, run, "cand-a", "README.md", "agent edit\n")
-    port.commit(run, "cand-a", "edit")
+    port.snapshot(run, "cand-a", "edit")
     port.promote(run, "cand-a", "accepted")
     port.bundle(run)
 

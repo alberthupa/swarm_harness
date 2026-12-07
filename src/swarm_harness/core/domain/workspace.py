@@ -16,6 +16,7 @@ import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import StrEnum
+from pathlib import PurePath
 from typing import Any
 
 from swarm_harness.core.domain.errors import SwarmDomainError
@@ -96,6 +97,11 @@ def validate_tree_id(tree_id: str) -> str:
 def tree_branch_name(tree_id: str) -> str:
     """Branch backing a managed tree inside the run's private repository."""
     return f"swarm/{tree_id}"
+
+
+def view_path(run_dir: str, agent_id: str) -> str:
+    """Stable per-agent cwd inside the run vault (`trees/view/<agent>`, arch §13.2)."""
+    return str(PurePath(run_dir) / "trees" / VIEW_DIR_NAME / agent_id)
 
 
 def promoted_ref_name(target_ref: str) -> str:
@@ -266,4 +272,5 @@ __all__ = [
     "promoted_ref_name",
     "tree_branch_name",
     "validate_tree_id",
+    "view_path",
 ]
