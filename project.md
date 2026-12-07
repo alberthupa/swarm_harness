@@ -604,6 +604,9 @@ Reference: arch_summary §17.3 (prototype mapping), §10.2 (health), §11.1.1
   `agent.heartbeat`/`agent.health.changed`; recovery ladder (nudge/interrupt/
   restart/replace/reduce/escalate) chosen by policy.
   - DoD: fake clock drives idle/stall fixtures; recovery actions asserted.
+  - DoD (from M6-T1, prototype parity): an agent whose session exits before it
+    approved the current revision is detected and handled by the ladder (ends in
+    escalate/abort, like `swarm-debate.sh`); asserted on the `swarm_debate` preset.
 
 - [ ] **M6-T4 — Provider-limit handling.** `limit.*` classification; retry/
   reroute/compact/reduce/escalate; continuity via `pairing.replaced`; budget
@@ -614,6 +617,24 @@ Reference: arch_summary §17.3 (prototype mapping), §10.2 (health), §11.1.1
 - [ ] **M6-T5 — Crash recovery.** Replay log tail; rebind sessions by label;
   reconcile pending jobs.
   - DoD: kill-and-restart-daemon test recovers a run.
+  - DoD (from M6-T1): in-memory kernel timers, including the interaction
+    `interaction_clock` (ADR 0009), are re-armed from the event log on restart.
+
+- [ ] **M6-T6 — Prototype content checks as evaluator constraints.** The
+  `swarm-debate.sh` `bb publish` rules the core does not model (document must
+  contain a `## Open questions` heading; an unchanged revision is rejected) become
+  a fake-backed artifact evaluator/constraint wired into the `swarm_debate` preset.
+  - DoD: a revision missing the heading or identical to the previous revision is
+    flagged by the evaluator and cannot be the accepted result; the parity test
+    still passes.
+
+- [ ] **M6-T7 — Close leaked SQLite connections in tests.**
+  `tests/module/test_restart_reconciliation.py` and
+  `tests/contract/test_storage_sqlite.py` never close `SqliteStorageAdapter`,
+  surfacing a non-failing `PytestUnraisableExceptionWarning` at GC.
+  - DoD: every test closes its adapters (fixture or context manager);
+    `pytest -W error::pytest.PytestUnraisableExceptionWarning tests/unit
+    tests/module tests/contract` passes.
 
 **Milestone M6 DoD**
 - [ ] Prototype reproduced as a config (the architecture acceptance test).
