@@ -97,7 +97,7 @@ blocked. Update the *Status* and *Reviewed by* columns when a milestone closes.
 | M2 — Persistence, projections, replay | [x] | [x] | PASS | Reviewed & PASS ([M2-check.md](progress/checks/M2-check.md)); tag `m2-done` @ `e30d7e5` |
 | M3 — Session port + `hc` adapter + fake harness | [x] | [x] | PASS | Reviewed & accepted ([M3-check.md](progress/checks/M3-check.md), PASS-WITH-NITS); fake/hc share kit, real-hc e2e 8/8; tag `m3-done` @ `2df409c`. Follow-up nit tracked as M4-T6 |
 | M4 — Execution plane: agents, topology, router, shared state | [x] | [x] | PASS | Reviewed & PASS ([M4-check.md](progress/checks/M4-check.md)); topology/router/shared-state/trust all proven; tag `m4-done` @ `393bb12` |
-| M5 — Control + evaluation planes; first end-to-end loop | [ ] | [ ] | — | |
+| M5 — Control + evaluation planes; first end-to-end loop | [~] | [x] | — | Code landed, `task check` green, tag `m5-done` pushed; awaiting checker review |
 | M6 — Prototype parity, health, limits, durability | [ ] | [ ] | — | |
 | M7 — Git multi-tree model + workspace manager | [ ] | [ ] | — | |
 | M8 — Cockpit TUI, operator agent, client protocol | [ ] | [ ] | — | |
@@ -532,49 +532,49 @@ Reference: arch_summary §10.1, §10.3 (topology matrix), §10.4 (interactions),
 **Goal:** the outer loop runs: intake → phases → control transitions → evaluation
 → decision → terminate, on fakes.
 
-Status: [ ]
+Status: [~]  (code landed & `task check` green; awaiting checker verdict)
 
 Reference: arch_summary §7 (lifecycle), §11 (control), §12 (evaluation), §6
 (two loops), §9 (plugins), §7.1 (intake).
 
 **Tasks**
 
-- [ ] **M5-T1 — Objective manager + intake (D6).** `run.create(aim)` → intake
+- [x] **M5-T1 — Objective manager + intake (D6).** `run.create(aim)` → intake
   config → `objective.propose` + `config.propose` → approval → running.
   - DoD: lifecycle state tests; intake uses the bus; versioned objective/config.
 
-- [ ] **M5-T2 — Scheduler / outer loop.** Event-driven dispatch, timers/ticks,
+- [x] **M5-T2 — Scheduler / outer loop.** Event-driven dispatch, timers/ticks,
   phase transitions.
   - DoD: deterministic tick tests; no busy-wait; events drive transitions.
 
-- [ ] **M5-T3 — Control policy engine (static + rule table).** Emits proposed
+- [x] **M5-T3 — Control policy engine (static + rule table).** Emits proposed
   primitives; hybrid rules + agent proposals.
   - DoD: rule-table tests map `(state, evidence)` → expected primitives; policy
   never mutates directly.
 
-- [ ] **M5-T4 — Decision engine (subset).** none, unanimity, majority, best-of-N,
+- [x] **M5-T4 — Decision engine (subset).** none, unanimity, majority, best-of-N,
   truth-wins; truth-based gated on independent evaluation.
   - DoD: reducer unit tests; truth-wins cannot accept without
   `constraints_satisfied == true`.
 
-- [ ] **M5-T5 — Evaluation gateway + shell evaluator + fake evaluator.**
+- [x] **M5-T5 — Evaluation gateway + shell evaluator + fake evaluator.**
   `EvaluationRequest`/`EvaluationResult`; clean-room checkout; independent
   identity.
   - DoD: contract tests; producer≠evaluator proven (author cannot self-verify).
 
-- [ ] **M5-T6 — Lifecycle/termination.** `run.terminate(accepted|aborted|
+- [x] **M5-T6 — Lifecycle/termination.** `run.terminate(accepted|aborted|
   budget_exhausted)`, final report, clean shutdown.
   - DoD: termination tests; final run record written.
 
-- [ ] **M5-T7 — First end-to-end on fakes.** A minimal aim completes a full run
+- [x] **M5-T7 — First end-to-end on fakes.** A minimal aim completes a full run
   with ≥2 phases and a decision.
   - DoD: integration test runs aim→result deterministically on fakes; event log
   replayable.
 
 **Milestone M5 DoD**
-- [ ] End-to-end aim→result green on fakes.
-- [ ] Evaluation firewall + truth-wins invariant proven.
-- [ ] Tag `m5-done` pushed; progress logged.
+- [x] End-to-end aim→result green on fakes.
+- [x] Evaluation firewall + truth-wins invariant proven.
+- [x] Tag `m5-done` pushed; progress logged.
 
 ---
 
