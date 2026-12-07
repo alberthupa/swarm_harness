@@ -166,6 +166,7 @@ modules =
     swarm_harness.adapters.evaluator_shell
     swarm_harness.adapters.workspace_fake
     swarm_harness.adapters.workspace_git
+    swarm_harness.adapters.control_socket
 
 [importlinter:contract:plugins-are-independent-dimensions]
 name = Dimension plugins are mutually independent
@@ -189,3 +190,25 @@ forbidden_modules =
     swarm_harness.plugins
     swarm_harness.adapters
     swarm_harness.clients
+
+[importlinter:contract:sdk-is-wire-protocol-only]
+name = Client SDK (wire protocol + generated surface) imports nothing internal
+type = forbidden
+source_modules =
+    swarm_harness.sdk
+forbidden_modules =
+    swarm_harness.core
+    swarm_harness.plugins
+    swarm_harness.adapters
+    swarm_harness.clients
+    swarm_harness.presets
+
+[importlinter:contract:clients-hold-no-authoritative-state]
+name = Clients never open a store or run a harness themselves
+type = forbidden
+source_modules =
+    swarm_harness.clients
+    swarm_harness.sdk
+forbidden_modules =
+    sqlite3
+    yaml

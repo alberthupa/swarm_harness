@@ -143,6 +143,8 @@ from swarm_harness.core.domain.plugins import (
 )
 from swarm_harness.core.domain.ports import (
     Clock,
+    ControlConnection,
+    ControlEndpoint,
     EvaluationRequest,
     EvaluationResult,
     EvaluatorPort,
@@ -335,6 +337,8 @@ __all__ = [
     "CommitBatch",
     "CommitOutcome",
     "ConfigRevision",
+    "ControlConnection",
+    "ControlEndpoint",
     "ControlProjection",
     "CwdRebindStrategy",
     "DecisionRecord",
