@@ -1,5 +1,11 @@
 """Run kernel: primitive registry, validation, authority guard, event log, and command bus."""
 
+from swarm_harness.core.kernel.approvals import (
+    APPROVAL_GATE_PRINCIPAL,
+    APPROVAL_TIMEOUT_KIND,
+    ApprovalGate,
+    approval_timer_id,
+)
 from swarm_harness.core.kernel.authority import AuthorityGuard, InMemoryAuthorityStateView
 from swarm_harness.core.kernel.bus import (
     ALLOWED_PLUGIN_EMIT_EVENTS,
@@ -18,7 +24,7 @@ from swarm_harness.core.kernel.governor import (
     BudgetReserve,
     ResourceGovernor,
 )
-from swarm_harness.core.kernel.ids import internal_command_ids
+from swarm_harness.core.kernel.ids import approved_command_ids, internal_command_ids
 from swarm_harness.core.kernel.launch import (
     CompositeEffectDispatcher,
     ReportPersistEffectDispatcher,
@@ -68,7 +74,10 @@ from swarm_harness.core.kernel.validation import (
 
 __all__ = [
     "ALLOWED_PLUGIN_EMIT_EVENTS",
+    "APPROVAL_GATE_PRINCIPAL",
+    "APPROVAL_TIMEOUT_KIND",
     "PROVIDER_DISPATCH_PRIMITIVES",
+    "ApprovalGate",
     "AuthorityGuard",
     "BudgetReserve",
     "CommandBus",
@@ -98,6 +107,8 @@ __all__ = [
     "SessionSpawnEffectDispatcher",
     "SystemClock",
     "apply_event_to_projections",
+    "approval_timer_id",
+    "approved_command_ids",
     "build_launch_request",
     "default_primitives_yaml_path",
     "deserialize_spawn_spec",

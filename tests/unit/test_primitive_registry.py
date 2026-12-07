@@ -95,6 +95,7 @@ ARCH_8_3_CATALOGUE: frozenset[str] = frozenset(
         "escalate",
         "approval.grant",
         "approval.deny",
+        "approval.configure",  # M8-T5 (ADR 0016)
         "lock.set",
         "lock.clear",
         # Budget
@@ -110,6 +111,7 @@ ARCH_8_3_CATALOGUE: frozenset[str] = frozenset(
         "health.checked",
         "run.recovered",
         "tree.recorded",
+        "approval.expire",  # M8-T5 (ADR 0016)
         "deadline.reached",
     }
 )

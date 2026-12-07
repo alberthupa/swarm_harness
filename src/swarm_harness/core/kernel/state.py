@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import copy
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Any
 
@@ -26,10 +26,17 @@ from swarm_harness.core.kernel.projections import (
 @dataclass(slots=True)
 class _RunEntry:
     projections: RunProjectionSet
-    actor_permission_overrides: dict[tuple[ActorKind, str], PermissionRule] = field(
-        default_factory=dict
-    )
-    operator_denied_primitives: set[str] = field(default_factory=set)
+
+
+def _decode_permission_overrides(
+    raw: Mapping[str, str],
+) -> dict[tuple[ActorKind, str], PermissionRule]:
+    """Decode projection overrides keyed `actor_kind:primitive` (set by `approval.configure`)."""
+    decoded: dict[tuple[ActorKind, str], PermissionRule] = {}
+    for key, rule in raw.items():
+        kind, _, primitive = key.partition(":")
+        decoded[(ActorKind(kind), primitive)] = PermissionRule(rule)
+    return decoded
 
 
 class KernelStateStore:
@@ -83,8 +90,8 @@ class KernelStateStore:
             approval_mode=rs.approval_mode,
             locks=frozenset(rs.locks),
             revisions=dict(rs.revisions),
-            actor_permission_overrides=dict(entry.actor_permission_overrides),
-            operator_denied_primitives=frozenset(entry.operator_denied_primitives),
+            actor_permission_overrides=_decode_permission_overrides(rs.permission_overrides),
+            operator_denied_primitives=frozenset(rs.operator_denied_primitives),
         )
 
     def revisions(self, run_id: RunId) -> Mapping[str, int]:

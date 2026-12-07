@@ -150,6 +150,11 @@
         "name": "code",
         "type": "string",
         "required": true
+      },
+      {
+        "name": "mode",
+        "type": "string",
+        "required": false
       }
     ]
   },
@@ -2314,6 +2319,115 @@
       {
         "name": "previous_tree_id",
         "type": "string",
+        "required": false
+      }
+    ]
+  },
+  "approval.granted": {
+    "event_type": "approval.granted",
+    "schema_version": 1,
+    "fields": [
+      {
+        "name": "command_id",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "primitive",
+        "type": "string",
+        "required": false
+      },
+      {
+        "name": "note",
+        "type": "string",
+        "required": false
+      },
+      {
+        "name": "auto",
+        "type": "boolean",
+        "required": false
+      },
+      {
+        "name": "after_seconds",
+        "type": "number",
+        "required": false
+      }
+    ]
+  },
+  "approval.denied": {
+    "event_type": "approval.denied",
+    "schema_version": 1,
+    "fields": [
+      {
+        "name": "command_id",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "primitive",
+        "type": "string",
+        "required": false
+      },
+      {
+        "name": "reason",
+        "type": "string",
+        "required": true
+      }
+    ]
+  },
+  "approval.executed": {
+    "event_type": "approval.executed",
+    "schema_version": 1,
+    "fields": [
+      {
+        "name": "command_id",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "executed_command_id",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "primitive",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "status",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "auto",
+        "type": "boolean",
+        "required": false
+      }
+    ]
+  },
+  "approval.configured": {
+    "event_type": "approval.configured",
+    "schema_version": 1,
+    "fields": [
+      {
+        "name": "approval_mode",
+        "type": "string",
+        "required": false
+      },
+      {
+        "name": "auto_approve_after_seconds",
+        "type": "number",
+        "required": false
+      },
+      {
+        "name": "permission_overrides",
+        "type": "object",
+        "required": false
+      },
+      {
+        "name": "operator_denied_primitives",
+        "type": "array",
         "required": false
       }
     ]

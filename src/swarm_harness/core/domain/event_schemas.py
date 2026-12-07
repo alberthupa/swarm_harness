@@ -185,6 +185,48 @@ CORE_EVENT_SCHEMAS: Mapping[str, EventSchemaSpec] = MappingProxyType(
                 EventFieldSpec("params", "object", required=True),
                 EventFieldSpec("reason", "string", required=True),
                 EventFieldSpec("code", "string", required=True),
+                EventFieldSpec("mode", "string", required=False),
+            ),
+        ),
+        "approval.granted": EventSchemaSpec(
+            event_type="approval.granted",
+            schema_version=EVENT_SCHEMA_VERSION,
+            fields=(
+                EventFieldSpec("command_id", "string", required=True),
+                EventFieldSpec("primitive", "string", required=False),
+                EventFieldSpec("note", "string", required=False),
+                EventFieldSpec("auto", "boolean", required=False),
+                EventFieldSpec("after_seconds", "number", required=False),
+            ),
+        ),
+        "approval.denied": EventSchemaSpec(
+            event_type="approval.denied",
+            schema_version=EVENT_SCHEMA_VERSION,
+            fields=(
+                EventFieldSpec("command_id", "string", required=True),
+                EventFieldSpec("primitive", "string", required=False),
+                EventFieldSpec("reason", "string", required=True),
+            ),
+        ),
+        "approval.executed": EventSchemaSpec(
+            event_type="approval.executed",
+            schema_version=EVENT_SCHEMA_VERSION,
+            fields=(
+                EventFieldSpec("command_id", "string", required=True),
+                EventFieldSpec("executed_command_id", "string", required=True),
+                EventFieldSpec("primitive", "string", required=True),
+                EventFieldSpec("status", "string", required=True),
+                EventFieldSpec("auto", "boolean", required=False),
+            ),
+        ),
+        "approval.configured": EventSchemaSpec(
+            event_type="approval.configured",
+            schema_version=EVENT_SCHEMA_VERSION,
+            fields=(
+                EventFieldSpec("approval_mode", "string", required=False),
+                EventFieldSpec("auto_approve_after_seconds", "number", required=False),
+                EventFieldSpec("permission_overrides", "object", required=False),
+                EventFieldSpec("operator_denied_primitives", "array", required=False),
             ),
         ),
         "run.created": EventSchemaSpec(

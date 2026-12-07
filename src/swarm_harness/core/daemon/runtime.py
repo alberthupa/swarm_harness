@@ -23,6 +23,7 @@ from swarm_harness.core.domain import (
     WorkspacePort,
 )
 from swarm_harness.core.kernel import (
+    ApprovalGate,
     BudgetReserve,
     CommandBus,
     CompositeEffectDispatcher,
@@ -274,6 +275,8 @@ class SwarmDaemon:
         self._governor.bind(self._bus.state_store.projections)
         self._scheduler = KernelScheduler(self._bus, auto_phase_transitions=True)
         self._limit_watcher = LimitWatcher(self._bus, self._scheduler)
+        # Approval gates (M8-T5): supervised auto-approve timers + resume of granted approvals.
+        self._approval_gate = ApprovalGate(self._bus, self._scheduler)
 
         # 2. Execution plane.
         self._agent_manager = AgentManager(
@@ -372,6 +375,7 @@ class SwarmDaemon:
                 limit_watcher=self._limit_watcher,
                 staleness_monitor=self._staleness_monitor,
                 workspace_manager=self._workspace_manager,
+                approval_gate=self._approval_gate,
             )
             if storage is not None
             else None
@@ -432,6 +436,10 @@ class SwarmDaemon:
     @property
     def health_monitor(self) -> HealthMonitor:
         return self._health_monitor
+
+    @property
+    def approval_gate(self) -> ApprovalGate:
+        return self._approval_gate
 
     @property
     def governor(self) -> ResourceGovernor:
@@ -529,6 +537,7 @@ class SwarmDaemon:
         if self._staleness_monitor is not None:
             self._staleness_monitor.close()
         self._limit_watcher.close()
+        self._approval_gate.close()
         if self._workspace_manager is not None:
             self._workspace_manager.close()
         self._scheduler.close()

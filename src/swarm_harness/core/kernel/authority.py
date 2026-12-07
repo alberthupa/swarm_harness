@@ -60,7 +60,14 @@ class AuthorityGuard:
         state: AuthorityStateView,
         *,
         budget_hook: BudgetHook | None = None,
+        approved: bool = False,
     ) -> AuthDecision:
+        """Authorize `envelope`.
+
+        `approved=True` re-authorizes a command a user/operator (or the supervised timeout)
+        granted: the approval satisfies the approval-mode step only. Rights, operator delegation,
+        locks set since the proposal, and the budget are all checked again (ADR 0016).
+        """
         actor_kind = envelope.actor.kind
 
         # 1. Internal service-principal gate (arch §8.3, M1-T7)
@@ -167,6 +174,12 @@ class AuthorityGuard:
             )
 
         # PermissionRule.BY_MODE: governed by run approval mode
+        if approved:
+            return AuthDecision(
+                outcome=AuthOutcome.ALLOW,
+                reason=f"Primitive '{spec.name}' executed after approval",
+                code="approved",
+            )
         if state.approval_mode is ApprovalMode.AUTONOMOUS:
             return AuthDecision(
                 outcome=AuthOutcome.ALLOW,

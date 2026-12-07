@@ -64,6 +64,10 @@ def _fold_run_state(state: RunStateProjection, event: Event) -> RunStateProjecti
     revisions = dict(state.revisions)
     locks = set(state.locks)
     pending = {k: copy.deepcopy(dict(v)) for k, v in state.pending_approvals.items()}
+    approved = {k: copy.deepcopy(dict(v)) for k, v in state.approved_approvals.items()}
+    auto_approve_after_seconds = state.auto_approve_after_seconds
+    permission_overrides = dict(state.permission_overrides)
+    operator_denied = set(state.operator_denied_primitives)
     status = state.status
     aim = state.aim
     approval_mode = state.approval_mode
@@ -191,12 +195,43 @@ def _fold_run_state(state: RunStateProjection, event: Event) -> RunStateProjecti
         applied_count += 1
     elif etype == "primitive.pending_approval":
         cmd_id = str(payload["command_id"])
-        pending[cmd_id] = copy.deepcopy(dict(payload))
+        record = copy.deepcopy(dict(payload))
+        # The proposer and when it was queued: the approved execution re-runs as this actor
+        # and the supervised auto-approve timer is measured from this time (ADR 0016).
+        record.setdefault("actor", event.actor.to_dict())
+        record.setdefault("pending_seq", event.seq)
+        record.setdefault("pending_at", event.timestamp)
+        pending[cmd_id] = record
     elif etype == "primitive.rejected":
         rejected_count += 1
-    elif etype in {"approval.granted", "approval.denied"}:
+    elif etype == "approval.granted":
         cmd_id = str(payload["command_id"])
-        pending.pop(cmd_id, None)
+        granted = pending.pop(cmd_id, None)
+        if granted is not None:
+            granted["granted_by"] = event.actor.to_dict()
+            granted["grant_event_id"] = str(event.event_id)
+            granted["auto"] = bool(payload.get("auto", False))
+            approved[cmd_id] = granted
+        applied_count += 1
+    elif etype == "approval.denied":
+        pending.pop(str(payload["command_id"]), None)
+        applied_count += 1
+    elif etype == "approval.executed":
+        approved.pop(str(payload["command_id"]), None)
+        applied_count += 1
+    elif etype == "approval.configured":
+        if payload.get("approval_mode") is not None:
+            approval_mode = ApprovalMode(str(payload["approval_mode"]))
+        if "auto_approve_after_seconds" in payload:
+            raw_after = payload["auto_approve_after_seconds"]
+            auto_approve_after_seconds = float(raw_after) if raw_after is not None else None
+        if payload.get("permission_overrides") is not None:
+            permission_overrides = {
+                str(k): str(v) for k, v in dict(payload["permission_overrides"]).items()
+            }
+        if payload.get("operator_denied_primitives") is not None:
+            operator_denied = {str(x) for x in payload["operator_denied_primitives"]}
+        revisions["config"] = revisions.get("config", 0) + 1
         applied_count += 1
     else:
         applied_count += 1
@@ -213,6 +248,10 @@ def _fold_run_state(state: RunStateProjection, event: Event) -> RunStateProjecti
         locks=tuple(sorted(locks)),
         revisions=revisions,
         pending_approvals=pending,
+        approved_approvals=approved,
+        auto_approve_after_seconds=auto_approve_after_seconds,
+        permission_overrides=permission_overrides,
+        operator_denied_primitives=tuple(operator_denied),
         outcome=outcome,
         termination_reason=termination_reason,
         selected_candidate_id=selected_candidate_id,

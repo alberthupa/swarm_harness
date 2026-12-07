@@ -27,11 +27,12 @@ from swarm_harness.core.domain.persistence import (
     PendingEffectStatus,
 )
 from swarm_harness.core.domain.ports import Clock, StoragePort
-from swarm_harness.core.domain.primitives import Envelope
+from swarm_harness.core.domain.primitives import Envelope, PrimitiveMode
 from swarm_harness.core.domain.projections import RunProjectionSet
-from swarm_harness.core.domain.registry import PrimitiveSpec
+from swarm_harness.core.domain.registry import PermissionRule, PrimitiveSpec
 from swarm_harness.core.kernel.authority import AuthorityGuard
 from swarm_harness.core.kernel.eventlog import InMemoryEventLog, _BusWriteToken
+from swarm_harness.core.kernel.ids import approved_command_ids
 from swarm_harness.core.kernel.projections import (
     apply_event_to_projections,
     fold_events,
@@ -179,25 +180,148 @@ def _default_handler_for_lock_clear(ctx: CommandContext) -> HandlerOutput:
     )
 
 
+def _reject(ctx: CommandContext, reason: str, code: str) -> HandlerOutput:
+    """Handler-level rejection that is still logged as `primitive.rejected` (arch §8.2)."""
+    return HandlerOutput(
+        events=(
+            EmittedEvent(
+                event_type="primitive.rejected",
+                payload={
+                    "command_id": str(ctx.envelope.command_id),
+                    "envelope_id": str(ctx.envelope.envelope_id),
+                    "primitive": ctx.envelope.primitive,
+                    "reason": reason,
+                    "error_code": code,
+                },
+            ),
+        ),
+        status=CommandStatus.REJECTED,
+        reason=reason,
+        error_code=code,
+    )
+
+
+def _pending_record(ctx: CommandContext, command_id: str) -> Mapping[str, Any] | None:
+    if ctx.projections is None:
+        return None
+    return ctx.projections.run_state.pending_approvals.get(command_id)
+
+
 def _default_handler_for_approval_grant(ctx: CommandContext) -> HandlerOutput:
-    payload: dict[str, Any] = {"command_id": ctx.envelope.params["command_id"]}
+    command_id = str(ctx.envelope.params["command_id"])
+    record = _pending_record(ctx, command_id)
+    if record is None:
+        return _reject(
+            ctx, f"No pending approval for command '{command_id}'", "approval_not_pending"
+        )
+    payload: dict[str, Any] = {"command_id": command_id, "primitive": record.get("primitive")}
     if "note" in ctx.envelope.params:
         payload["note"] = ctx.envelope.params["note"]
     return HandlerOutput(
         events=(EmittedEvent(event_type="approval.granted", payload=payload),),
-        result={"command_id": payload["command_id"], "granted": True},
+        result={"command_id": command_id, "granted": True},
     )
 
 
 def _default_handler_for_approval_deny(ctx: CommandContext) -> HandlerOutput:
+    command_id = str(ctx.envelope.params["command_id"])
+    record = _pending_record(ctx, command_id)
+    if record is None:
+        return _reject(
+            ctx, f"No pending approval for command '{command_id}'", "approval_not_pending"
+        )
     payload: dict[str, Any] = {
-        "command_id": ctx.envelope.params["command_id"],
+        "command_id": command_id,
+        "primitive": record.get("primitive"),
         "reason": ctx.envelope.params["reason"],
     }
     return HandlerOutput(
         events=(EmittedEvent(event_type="approval.denied", payload=payload),),
-        result={"command_id": payload["command_id"], "granted": False},
+        result={"command_id": command_id, "granted": False},
     )
+
+
+def _default_handler_for_approval_expire(ctx: CommandContext) -> HandlerOutput:
+    """Supervised auto-approve after a timeout (arch §8.4, ADR 0016)."""
+    command_id = str(ctx.envelope.params["command_id"])
+    record = _pending_record(ctx, command_id)
+    if record is None or ctx.projections is None:
+        return _reject(
+            ctx, f"No pending approval for command '{command_id}'", "approval_not_pending"
+        )
+    rs = ctx.projections.run_state
+    if rs.approval_mode is not ApprovalMode.SUPERVISED or rs.auto_approve_after_seconds is None:
+        return _reject(
+            ctx,
+            "Auto-approve applies only to supervised runs with a configured timeout",
+            "auto_approve_disabled",
+        )
+    payload: dict[str, Any] = {
+        "command_id": command_id,
+        "primitive": record.get("primitive"),
+        "auto": True,
+        "after_seconds": rs.auto_approve_after_seconds,
+    }
+    return HandlerOutput(
+        events=(EmittedEvent(event_type="approval.granted", payload=payload),),
+        result={"command_id": command_id, "granted": True, "auto": True},
+    )
+
+
+_OVERRIDABLE_ACTOR_KINDS = frozenset({ActorKind.OPERATOR, ActorKind.SWARM_AGENT, ActorKind.POLICY})
+
+
+def _make_approval_configure_handler(registry: PrimitiveRegistry) -> CommandHandler:
+    def _handler(ctx: CommandContext) -> HandlerOutput:
+        params = ctx.envelope.params
+        payload: dict[str, Any] = {}
+        if params.get("approval_mode") is not None:
+            payload["approval_mode"] = str(params["approval_mode"])
+        if "auto_approve_after_seconds" in params:
+            raw_after = params["auto_approve_after_seconds"]
+            if raw_after is not None and float(raw_after) < 0:
+                return _reject(ctx, "auto_approve_after_seconds must be >= 0", "invalid_params")
+            payload["auto_approve_after_seconds"] = (
+                float(raw_after) if raw_after is not None else None
+            )
+        if params.get("permission_overrides") is not None:
+            overrides: dict[str, str] = {}
+            for item in params["permission_overrides"]:
+                try:
+                    kind = ActorKind(str(item["actor_kind"]))
+                    rule = PermissionRule(str(item["rule"]))
+                    primitive = str(item["primitive"])
+                except (KeyError, ValueError) as exc:
+                    return _reject(ctx, f"Malformed permission override: {exc}", "invalid_params")
+                if kind not in _OVERRIDABLE_ACTOR_KINDS:
+                    return _reject(
+                        ctx,
+                        f"Rights of actor class '{kind.value}' cannot be overridden per run",
+                        "invalid_params",
+                    )
+                spec = registry.get(primitive)
+                if spec is None or spec.internal_only:
+                    return _reject(
+                        ctx,
+                        f"'{primitive}' is not an overridable registry primitive",
+                        "invalid_params",
+                    )
+                overrides[f"{kind.value}:{primitive}"] = rule.value
+            payload["permission_overrides"] = dict(sorted(overrides.items()))
+        if params.get("operator_denied_primitives") is not None:
+            denied = sorted({str(x) for x in params["operator_denied_primitives"]})
+            unknown = [name for name in denied if name not in registry]
+            if unknown:
+                return _reject(ctx, f"Unknown primitives: {unknown}", "invalid_params")
+            payload["operator_denied_primitives"] = denied
+        if not payload:
+            return _reject(ctx, "approval.configure needs at least one setting", "invalid_params")
+        return HandlerOutput(
+            events=(EmittedEvent(event_type="approval.configured", payload=payload),),
+            result=dict(payload),
+        )
+
+    return _handler
 
 
 def _default_handler_for_internal_signal(ctx: CommandContext) -> HandlerOutput:
@@ -231,6 +355,7 @@ _BUILTIN_HANDLERS: Mapping[str, CommandHandler] = MappingProxyType(
         "lock.clear": _default_handler_for_lock_clear,
         "approval.grant": _default_handler_for_approval_grant,
         "approval.deny": _default_handler_for_approval_deny,
+        "approval.expire": _default_handler_for_approval_expire,
         "observe_session": _default_handler_for_internal_signal,
         "agent.heartbeat": _default_handler_for_internal_signal,
         "agent.health.changed": _default_handler_for_internal_signal,
@@ -272,6 +397,7 @@ class CommandBus:
         self._event_log = InMemoryEventLog(owner_token=self._write_token)
         self._state = KernelStateStore(owner_token=self._write_token)
         self._handlers: dict[str, CommandHandler] = dict(_BUILTIN_HANDLERS)
+        self._handlers["approval.configure"] = _make_approval_configure_handler(self._registry)
         self._outcomes_by_command_id: dict[tuple[RunId, CommandId], CommandReply] = {}
         self._outcomes_by_idem_key: dict[tuple[RunId, str], CommandReply] = {}
 
@@ -623,24 +749,143 @@ class CommandBus:
         # 1. Parse + validate against registry (raises typed errors on malformed/unknown input).
         envelope, spec = parse_and_validate_envelope(raw, self._registry)
 
-        commit_lock = self._get_commit_lock(envelope.run_id)
-        needs_post_commit_drain = False
+        with self._get_commit_lock(envelope.run_id):
+            reply, needs_post_commit_drain = self._dispatch_locked(envelope, spec)
+        if reply.replayed:
+            return reply
 
-        with commit_lock:
-            self._hydrate_run_locked(envelope.run_id)
+        # 6. Dispatch external effects strictly AFTER commit succeeds and commit_lock is released.
+        if needs_post_commit_drain:
+            self._drain_pending_effects(envelope.run_id)
 
-            # 2. Idempotent replay check (command_id or run-scoped idempotency_key).
-            prior = self._lookup_prior_outcome(envelope)
-            if prior is not None:
-                return prior.as_replayed()
+        # 7. Notify post-commit event subscribers strictly AFTER commit & effect dispatch.
+        self._notify_subscribers(reply.events)
 
-            current_phase_id = self._state.current_phase_id(envelope.run_id)
+        # 8. A granted approval runs the approved command now (M8-T5, ADR 0016). A crash between
+        #    the grant and this step leaves it in `approved_approvals`; recovery re-runs it.
+        if (
+            envelope.primitive in _APPROVAL_GRANTING_PRIMITIVES
+            and reply.status is CommandStatus.ACCEPTED
+        ):
+            self.execute_approved(
+                envelope.run_id,
+                str(envelope.params["command_id"]),
+                cause=reply.event_ids[0] if reply.event_ids else None,
+            )
 
-            # 3. Conditional apply (expected_revision check).
-            try:
-                validate_expected_revision(envelope, self._state.revisions(envelope.run_id))
-            except StaleRevisionError as exc:
-                reply, _ = self._commit_unit(
+        return reply
+
+    def _dispatch_locked(
+        self, envelope: Envelope, spec: PrimitiveSpec
+    ) -> tuple[CommandReply, bool]:
+        """Steps 2-5 under the run's commit lock; returns (reply, needs_post_commit_drain)."""
+        self._hydrate_run_locked(envelope.run_id)
+
+        # 2. Idempotent replay check (command_id or run-scoped idempotency_key).
+        prior = self._lookup_prior_outcome(envelope)
+        if prior is not None:
+            return prior.as_replayed(), False
+
+        current_phase_id = self._state.current_phase_id(envelope.run_id)
+
+        # 3. Conditional apply (expected_revision check).
+        try:
+            validate_expected_revision(envelope, self._state.revisions(envelope.run_id))
+        except StaleRevisionError as exc:
+            reply, _ = self._commit_unit(
+                envelope,
+                emitted=(
+                    EmittedEvent(
+                        event_type="primitive.rejected",
+                        payload={
+                            "command_id": str(envelope.command_id),
+                            "envelope_id": str(envelope.envelope_id),
+                            "primitive": envelope.primitive,
+                            "reason": str(exc),
+                            "error_code": "stale_revision",
+                        },
+                    ),
+                ),
+                status=CommandStatus.REJECTED,
+                default_phase_id=current_phase_id,
+                reason=str(exc),
+                error_code="stale_revision",
+            )
+            return reply, False
+
+        # 4. Authority guard (actor rights, approval mode, locks, budget, internal principals).
+        state_view = self._state.authority_view(envelope.run_id)
+        decision = self._guard.authorize(envelope, spec, state_view, budget_hook=self._budget_hook)
+
+        if decision.is_denied:
+            reply, _ = self._commit_unit(
+                envelope,
+                emitted=(
+                    EmittedEvent(
+                        event_type="primitive.rejected",
+                        payload={
+                            "command_id": str(envelope.command_id),
+                            "envelope_id": str(envelope.envelope_id),
+                            "primitive": envelope.primitive,
+                            "reason": decision.reason,
+                            "error_code": decision.code,
+                        },
+                    ),
+                ),
+                status=CommandStatus.REJECTED,
+                default_phase_id=current_phase_id,
+                reason=decision.reason,
+                error_code=decision.code,
+            )
+            return reply, False
+
+        if decision.is_pending:
+            reply, _ = self._commit_unit(
+                envelope,
+                emitted=(
+                    EmittedEvent(
+                        event_type="primitive.pending_approval",
+                        payload={
+                            "command_id": str(envelope.command_id),
+                            "envelope_id": str(envelope.envelope_id),
+                            "primitive": envelope.primitive,
+                            "params": dict(envelope.params),
+                            "mode": envelope.mode.value,
+                            "reason": decision.reason,
+                            "code": decision.code,
+                        },
+                    ),
+                ),
+                status=CommandStatus.PENDING_APPROVAL,
+                default_phase_id=current_phase_id,
+                reason=decision.reason,
+                error_code=decision.code,
+            )
+            return reply, False
+
+        # 5. Resolve the typed handler and commit its events and effects.
+        reply, pending_effects = self._apply_locked(envelope, spec, current_phase_id)
+        return reply, bool(pending_effects)
+
+    def _apply_locked(
+        self,
+        envelope: Envelope,
+        spec: PrimitiveSpec,
+        current_phase_id: PhaseId | None,
+        *,
+        trailing: Callable[[CommandStatus], tuple[EmittedEvent, ...]] | None = None,
+    ) -> tuple[CommandReply, tuple[PendingEffect, ...]]:
+        """Run the typed handler and commit; never silently accept unimplemented mutations."""
+        handler = self._handlers.get(envelope.primitive)
+        if handler is None:
+            if spec.read_only:
+                handler = _default_read_only_query_handler
+            else:
+                reason = (
+                    f"No typed handler registered for state-changing primitive "
+                    f"'{envelope.primitive}'"
+                )
+                return self._commit_unit(
                     envelope,
                     emitted=(
                         EmittedEvent(
@@ -649,26 +894,102 @@ class CommandBus:
                                 "command_id": str(envelope.command_id),
                                 "envelope_id": str(envelope.envelope_id),
                                 "primitive": envelope.primitive,
-                                "reason": str(exc),
-                                "error_code": "stale_revision",
+                                "reason": reason,
+                                "error_code": "handler_not_implemented",
                             },
                         ),
+                        *(trailing(CommandStatus.REJECTED) if trailing is not None else ()),
                     ),
                     status=CommandStatus.REJECTED,
                     default_phase_id=current_phase_id,
-                    reason=str(exc),
-                    error_code="stale_revision",
+                    reason=reason,
+                    error_code="handler_not_implemented",
                 )
-                return reply
 
-            # 4. Authority guard (actor rights, approval mode, locks, budget, internal principals).
-            state_view = self._state.authority_view(envelope.run_id)
-            decision = self._guard.authorize(
-                envelope, spec, state_view, budget_hook=self._budget_hook
+        ctx = CommandContext(
+            envelope=envelope,
+            spec=spec,
+            state_snapshot=self._state.snapshot(envelope.run_id),
+            revisions=self._state.revisions(envelope.run_id),
+            current_phase_id=current_phase_id,
+            projections=self._state.projections(envelope.run_id),
+        )
+        output = handler(ctx)
+        return self._commit_unit(
+            envelope,
+            emitted=(
+                *output.events,
+                *(trailing(output.status) if trailing is not None else ()),
+            ),
+            status=output.status,
+            default_phase_id=current_phase_id,
+            pending_effect_specs=output.pending_effects,
+            reason=output.reason,
+            error_code=output.error_code,
+            result=output.result,
+        )
+
+    def execute_approved(
+        self,
+        run_id: RunId,
+        command_id: str,
+        *,
+        cause: EventId | None = None,
+    ) -> CommandReply | None:
+        """Execute a granted command as its original actor (M8-T5, ADR 0016).
+
+        The approval satisfies the approval-mode step only: rights, operator delegation, locks
+        set since the proposal, and the budget are re-checked. The outcome is committed together
+        with `approval.executed`, which removes the entry from `approved_approvals`, so running
+        this twice (e.g. on crash recovery) executes the command at most once. Returns `None`
+        when nothing is waiting for `command_id`.
+        """
+        commit_lock = self._get_commit_lock(run_id)
+        with commit_lock:
+            self._hydrate_run_locked(run_id)
+            record = self._state.projections(run_id).run_state.approved_approvals.get(command_id)
+            if record is None:
+                return None
+            actor_raw = record.get("actor") or {"kind": ActorKind.USER.value, "id": "unknown"}
+            raw_mode = record.get("mode")
+            exec_env_id, exec_cmd_id = approved_command_ids(str(record["envelope_id"]), command_id)
+            envelope = Envelope(
+                envelope_id=exec_env_id,
+                command_id=exec_cmd_id,
+                run_id=run_id,
+                actor=Actor.from_dict(actor_raw),
+                mode=PrimitiveMode(str(raw_mode)) if raw_mode else PrimitiveMode.PROPOSAL,
+                primitive=str(record["primitive"]),
+                params=dict(record.get("params", {})),
+                cause=cause,
+                justification=f"approved pending command {command_id}",
             )
+            spec = self._registry.require(envelope.primitive)
+            current_phase_id = self._state.current_phase_id(run_id)
 
-            if decision.is_denied:
-                reply, _ = self._commit_unit(
+            def _executed(status: CommandStatus) -> tuple[EmittedEvent, ...]:
+                return (
+                    EmittedEvent(
+                        event_type="approval.executed",
+                        payload={
+                            "command_id": command_id,
+                            "executed_command_id": str(envelope.command_id),
+                            "primitive": envelope.primitive,
+                            "status": status.value,
+                            "auto": bool(record.get("auto", False)),
+                        },
+                    ),
+                )
+
+            decision = self._guard.authorize(
+                envelope,
+                spec,
+                self._state.authority_view(run_id),
+                budget_hook=self._budget_hook,
+                approved=True,
+            )
+            if not decision.is_allowed:
+                reply, pending_effects = self._commit_unit(
                     envelope,
                     emitted=(
                         EmittedEvent(
@@ -681,97 +1002,25 @@ class CommandBus:
                                 "error_code": decision.code,
                             },
                         ),
+                        *_executed(CommandStatus.REJECTED),
                     ),
                     status=CommandStatus.REJECTED,
                     default_phase_id=current_phase_id,
                     reason=decision.reason,
                     error_code=decision.code,
                 )
-                return reply
-
-            if decision.is_pending:
-                reply, _ = self._commit_unit(
-                    envelope,
-                    emitted=(
-                        EmittedEvent(
-                            event_type="primitive.pending_approval",
-                            payload={
-                                "command_id": str(envelope.command_id),
-                                "envelope_id": str(envelope.envelope_id),
-                                "primitive": envelope.primitive,
-                                "params": dict(envelope.params),
-                                "reason": decision.reason,
-                                "code": decision.code,
-                            },
-                        ),
-                    ),
-                    status=CommandStatus.PENDING_APPROVAL,
-                    default_phase_id=current_phase_id,
-                    reason=decision.reason,
-                    error_code=decision.code,
+            else:
+                reply, pending_effects = self._apply_locked(
+                    envelope, spec, current_phase_id, trailing=_executed
                 )
-                return reply
 
-            # 5. Resolve typed handler; never silently accept unimplemented state-changing ops.
-            handler = self._handlers.get(envelope.primitive)
-            if handler is None:
-                if spec.read_only:
-                    handler = _default_read_only_query_handler
-                else:
-                    reason = (
-                        f"No typed handler registered for state-changing primitive "
-                        f"'{envelope.primitive}'"
-                    )
-                    reply, _ = self._commit_unit(
-                        envelope,
-                        emitted=(
-                            EmittedEvent(
-                                event_type="primitive.rejected",
-                                payload={
-                                    "command_id": str(envelope.command_id),
-                                    "envelope_id": str(envelope.envelope_id),
-                                    "primitive": envelope.primitive,
-                                    "reason": reason,
-                                    "error_code": "handler_not_implemented",
-                                },
-                            ),
-                        ),
-                        status=CommandStatus.REJECTED,
-                        default_phase_id=current_phase_id,
-                        reason=reason,
-                        error_code="handler_not_implemented",
-                    )
-                    return reply
-
-            ctx = CommandContext(
-                envelope=envelope,
-                spec=spec,
-                state_snapshot=self._state.snapshot(envelope.run_id),
-                revisions=self._state.revisions(envelope.run_id),
-                current_phase_id=current_phase_id,
-                projections=self._state.projections(envelope.run_id),
-            )
-            output = handler(ctx)
-            reply, pending_effects = self._commit_unit(
-                envelope,
-                emitted=output.events,
-                status=output.status,
-                default_phase_id=current_phase_id,
-                pending_effect_specs=output.pending_effects,
-                reason=output.reason,
-                error_code=output.error_code,
-                result=output.result,
-            )
-            needs_post_commit_drain = bool(pending_effects)
-
-        # 6. Dispatch external effects strictly AFTER commit succeeds and commit_lock is released.
-        if needs_post_commit_drain:
-            self._drain_pending_effects(envelope.run_id)
-
-        # 7. Notify post-commit event subscribers strictly AFTER commit & effect dispatch.
+        if pending_effects:
+            self._drain_pending_effects(run_id)
         self._notify_subscribers(reply.events)
-
         return reply
+
+
+_APPROVAL_GRANTING_PRIMITIVES: frozenset[str] = frozenset({"approval.grant", "approval.expire"})
 
 
 __all__ = [
