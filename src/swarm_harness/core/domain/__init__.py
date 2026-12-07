@@ -85,6 +85,7 @@ from swarm_harness.core.domain.generated_primitives import (
     PrimitiveName,
 )
 from swarm_harness.core.domain.health import (
+    RUNTIME_HEALTH_STATES,
     SPAWNABLE_VERDICTS,
     CheckStatus,
     HealthCheckItem,
@@ -92,6 +93,7 @@ from swarm_harness.core.domain.health import (
     PreflightReport,
     PreflightRequest,
     ProbeOutcome,
+    StalenessThresholds,
     classify_preflight,
     pairing_key,
     preflight_cache_key,
@@ -255,6 +257,7 @@ __all__ = [
     "PROJECTION_RUN_STATE",
     "PROJECTION_SHARED_STATE",
     "PROJECTION_TOPOLOGY",
+    "RUNTIME_HEALTH_STATES",
     "SPAWNABLE_VERDICTS",
     "TASK_INFO_TOPICS",
     "TERMINAL_AGENT_STATES",
@@ -387,6 +390,7 @@ __all__ = [
     "SharedStateError",
     "SharedStateProjection",
     "StaleRevisionError",
+    "StalenessThresholds",
     "StorageError",
     "StoragePort",
     "SwarmDomainError",

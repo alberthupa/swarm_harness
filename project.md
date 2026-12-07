@@ -600,7 +600,7 @@ Reference: arch_summary §17.3 (prototype mapping), §10.2 (health), §11.1.1
   probe + verdict caching + fallback/escalate.
   - DoD: healthy/degraded/unhealthy fixtures; no real phase starts on unhealthy.
 
-- [ ] **M6-T3 — Runtime staleness monitor.** liveness vs progress; detectors;
+- [x] **M6-T3 — Runtime staleness monitor.** liveness vs progress; detectors;
   `agent.heartbeat`/`agent.health.changed`; recovery ladder (nudge/interrupt/
   restart/replace/reduce/escalate) chosen by policy.
   - DoD: fake clock drives idle/stall fixtures; recovery actions asserted.

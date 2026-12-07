@@ -1191,6 +1191,22 @@ def _fold_evaluation(evaluation: EvaluationProjection, event: Event) -> Evaluati
 def _fold_health(health: HealthProjection, event: Event) -> HealthProjection:
     etype = event.type
     payload = event.payload
+    if etype == "agent.health.changed":
+        agents = {k: dict(v) for k, v in health.agents.items()}
+        aid = str(payload["agent_id"])
+        prev = agents.get(aid, {})
+        new_state = str(payload["new_state"])
+        healthy = new_state == "healthy"
+        agents[aid] = {
+            "state": new_state,
+            "previous_state": str(payload["previous_state"]),
+            "reason": str(payload["reason"]),
+            "detector": payload.get("detector"),
+            "evidence": copy.deepcopy(dict(payload.get("evidence", {}) or {})),
+            "alerts": 0 if healthy else int(prev.get("alerts", 0)) + 1,
+            "at_seq": event.seq,
+        }
+        return replace(health, at_seq=event.seq, agents=agents)
     if etype not in {"health.check.requested", "health.checked"}:
         if health.at_seq == event.seq:
             return health

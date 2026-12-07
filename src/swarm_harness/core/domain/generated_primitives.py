@@ -232,6 +232,7 @@ class HealthProbeParams(TypedDict, total=False):
 class AgentNudgeParams(TypedDict, total=False):
     agent_id: Required[str]
     prompt: NotRequired[str]
+    interrupt: NotRequired[bool]
 
 
 class TopologyReconfigureParams(TypedDict, total=False):
@@ -456,6 +457,8 @@ class AgentHealthChangedParams(TypedDict, total=False):
     previous_state: Required[str]
     new_state: Required[str]
     reason: Required[str]
+    detector: NotRequired[str]
+    evidence: NotRequired[dict[str, Any]]
 
 
 class AgentUsageParams(TypedDict, total=False):

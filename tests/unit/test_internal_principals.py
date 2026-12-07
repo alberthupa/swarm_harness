@@ -43,7 +43,7 @@ INTERNAL_PRIMITIVE_CASES: tuple[tuple[str, str, dict[str, Any]], ...] = (
         {
             "agent_id": "bo",
             "previous_state": "healthy",
-            "new_state": "stale",
+            "new_state": "stalled",
             "reason": "No progress for 120s",
         },
     ),

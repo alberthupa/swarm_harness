@@ -147,12 +147,64 @@ def preflight_cache_key(
     return "pf_" + hashlib.sha256(canonical.encode("utf-8")).hexdigest()[:32]
 
 
+RUNTIME_HEALTH_STATES: frozenset[str] = frozenset(
+    {"healthy", "degraded", "stalled", "unresponsive", "blocked"}
+)
+
+
+@dataclass(frozen=True, slots=True)
+class StalenessThresholds:
+    """Deterministic runtime watchdog thresholds (seconds / counts), arch §10.2.2, ADR 0011.
+
+    `by_protocol` overrides any field per active interaction protocol (phase-aware thresholds).
+    """
+
+    watch_interval_s: float = 30.0
+    idle_no_progress_s: float = 300.0
+    working_no_progress_s: float = 900.0
+    no_liveness_s: float = 600.0
+    token_burn_without_progress: int = 200_000
+    repeated_output_count: int = 3
+    phase_grace_s: float = 60.0
+    by_protocol: Mapping[str, Mapping[str, float]] = field(
+        default_factory=lambda: MappingProxyType({})
+    )
+
+    def for_protocol(self, protocol: str | None) -> StalenessThresholds:
+        override = self.by_protocol.get(protocol or "", {})
+        if not override:
+            return self
+        allowed = {
+            "watch_interval_s",
+            "idle_no_progress_s",
+            "working_no_progress_s",
+            "no_liveness_s",
+            "token_burn_without_progress",
+            "repeated_output_count",
+            "phase_grace_s",
+        }
+        values = {k: v for k, v in override.items() if k in allowed}
+        return StalenessThresholds(
+            **{
+                "watch_interval_s": self.watch_interval_s,
+                "idle_no_progress_s": self.idle_no_progress_s,
+                "working_no_progress_s": self.working_no_progress_s,
+                "no_liveness_s": self.no_liveness_s,
+                "token_burn_without_progress": self.token_burn_without_progress,
+                "repeated_output_count": self.repeated_output_count,
+                "phase_grace_s": self.phase_grace_s,
+                **values,  # type: ignore[arg-type]
+            }
+        )
+
+
 def pairing_key(harness: str, model: str, working_dir: str | None) -> str:
     """Projection lookup key for the latest verdict of a pairing in a directory."""
     return f"{harness}|{model}|{working_dir or ''}"
 
 
 __all__ = [
+    "RUNTIME_HEALTH_STATES",
     "SPAWNABLE_VERDICTS",
     "CheckStatus",
     "HealthCheckItem",
@@ -160,6 +212,7 @@ __all__ = [
     "PreflightReport",
     "PreflightRequest",
     "ProbeOutcome",
+    "StalenessThresholds",
     "classify_preflight",
     "pairing_key",
     "preflight_cache_key",

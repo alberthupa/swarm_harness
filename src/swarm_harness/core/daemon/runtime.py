@@ -15,6 +15,7 @@ from swarm_harness.core.domain import (
     ReconciliationReport,
     RunId,
     SessionPort,
+    StalenessThresholds,
     StoragePort,
     TrustReconciliationReport,
 )
@@ -41,6 +42,7 @@ from swarm_harness.core.planes.execution import (
     InteractionProtocolEngine,
     MessageRouter,
     SharedStateService,
+    StalenessMonitor,
     TopologyService,
 )
 from swarm_harness.plugins.decision import create_builtin_decision_plugins
@@ -229,6 +231,7 @@ class SwarmDaemon:
         health_checkers: Mapping[str, HealthCheckerPort] | None = None,
         require_preflight: bool | None = None,
         health_cache_ttl_seconds: float = DEFAULT_HEALTH_CACHE_TTL_SECONDS,
+        staleness: StalenessThresholds | None = None,
     ) -> None:
         self._storage = storage
         # Preflight is on when the daemon is given health checkers, unless explicitly set.
@@ -267,6 +270,11 @@ class SwarmDaemon:
             checkers=health_checkers,
             scheduler=self._scheduler,
             cache_ttl_seconds=health_cache_ttl_seconds,
+        )
+        self._staleness_monitor = (
+            StalenessMonitor(self._bus, self._scheduler, thresholds=staleness)
+            if staleness is not None
+            else None
         )
         self._report_dispatcher = ReportPersistEffectDispatcher(storage)
         self._bus.set_effect_dispatcher(
@@ -374,6 +382,10 @@ class SwarmDaemon:
         return self._health_monitor
 
     @property
+    def staleness_monitor(self) -> StalenessMonitor | None:
+        return self._staleness_monitor
+
+    @property
     def preflight_enabled(self) -> bool:
         return self._preflight
 
@@ -435,6 +447,8 @@ class SwarmDaemon:
         self._objective_manager.close()
         self._interaction_engine.close()
         self._health_monitor.close()
+        if self._staleness_monitor is not None:
+            self._staleness_monitor.close()
         self._scheduler.close()
 
 

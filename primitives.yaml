@@ -549,6 +549,9 @@ primitives:
       - name: prompt
         type: string
         required: false
+      - name: interrupt
+        type: boolean
+        required: false
 
   # ---------------------------------------------------------------------------
   # Topology
@@ -1379,9 +1382,16 @@ primitives:
       - name: new_state
         type: string
         required: true
+        enum: [healthy, degraded, stalled, unresponsive, blocked]
       - name: reason
         type: string
         required: true
+      - name: detector
+        type: string
+        required: false
+      - name: evidence
+        type: object
+        required: false
 
   - name: agent.usage
     category: internal

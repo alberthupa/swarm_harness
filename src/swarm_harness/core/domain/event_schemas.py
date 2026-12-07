@@ -263,6 +263,27 @@ CORE_EVENT_SCHEMAS: Mapping[str, EventSchemaSpec] = MappingProxyType(
                 EventFieldSpec("health_verdict", "string", required=False),
             ),
         ),
+        "agent.health.changed": EventSchemaSpec(
+            event_type="agent.health.changed",
+            schema_version=EVENT_SCHEMA_VERSION,
+            fields=(
+                EventFieldSpec("agent_id", "string", required=True),
+                EventFieldSpec("previous_state", "string", required=True),
+                EventFieldSpec("new_state", "string", required=True),
+                EventFieldSpec("reason", "string", required=True),
+                EventFieldSpec("detector", "string", required=False),
+                EventFieldSpec("evidence", "object", required=False),
+            ),
+        ),
+        "agent.nudged": EventSchemaSpec(
+            event_type="agent.nudged",
+            schema_version=EVENT_SCHEMA_VERSION,
+            fields=(
+                EventFieldSpec("agent_id", "string", required=True),
+                EventFieldSpec("prompt", "string", required=True),
+                EventFieldSpec("interrupt", "boolean", required=True),
+            ),
+        ),
         "health.check.requested": EventSchemaSpec(
             event_type="health.check.requested",
             schema_version=EVENT_SCHEMA_VERSION,

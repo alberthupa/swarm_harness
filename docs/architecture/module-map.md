@@ -41,7 +41,7 @@ All dependency rules above are executable and enforced on every commit and CI ru
 
 | Port | Purpose |
 | --- | --- |
-| `Clock` | Deterministic time source (`now`, `monotonic`) for schedulers and staleness monitors. |
+| `Clock` | Deterministic time source (`now`, `monotonic`) for schedulers and the `StalenessMonitor` (`core/planes/execution/staleness_monitor.py`, M6-T3). |
 | `SessionPort` | Agent terminal lifecycle (`spawn`, `send`, `interrupt`, `stop`, `read`, `status`, `list_sessions`, `subscribe`, `capability_descriptor`). |
 | `HarnessDriverPort` | Harness-specific capability descriptor, command/settings resolution (`resolve_launch`), and advisory-locked trust lease lifecycle (`setup_trust`, `teardown_trust`, `reconcile_trust`). |
 | `EvaluatorPort` | Independent artifact/process evaluation (`evaluate(EvaluationRequest) -> EvaluationResult`). |

@@ -60,6 +60,15 @@ def _build_policy_state_view(proj: RunProjectionSet) -> dict[str, Any]:
         "decision_protocol": proj.run_state.decision_protocol,
         "selected_candidate_id": proj.run_state.selected_candidate_id,
         "active_agents": active_agents,
+        "roster": {
+            aid: {
+                "harness": rec.harness,
+                "model": rec.model,
+                "status": rec.status,
+                "health": rec.health,
+            }
+            for aid, rec in sorted(proj.roster.agents.items())
+        },
         "candidates": {cid: rec.to_dict() for cid, rec in proj.candidates.candidates.items()},
         "phases": [p.to_dict() for p in proj.control.phases],
         "decisions": [d.to_dict() for d in proj.control.decisions],

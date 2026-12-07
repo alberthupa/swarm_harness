@@ -17,6 +17,7 @@ from swarm_harness.core.domain import (
     ProposedPrimitive,
     RunId,
 )
+from swarm_harness.plugins.policy.recovery import RecoveryLadder
 
 
 @dataclass(slots=True)
@@ -49,13 +50,20 @@ class StaticPhaseScriptPolicy:
             "type": "object",
             "properties": {
                 "phases": {"type": "array"},
+                "recovery": {"type": "object"},
             },
         }
 
     def __init__(self) -> None:
         self._progress: dict[RunId, _ScriptProgress] = {}
+        self._recovery = RecoveryLadder()
+
+    @property
+    def recovery(self) -> RecoveryLadder:
+        return self._recovery
 
     def on_activate(self, ctx: PluginContext, config: Mapping[str, Any]) -> Effects:
+        self._recovery.activate(ctx.run_id, config)
         raw_phases = config.get("phases", ())
         phases = (
             tuple(copy.deepcopy(dict(p)) for p in raw_phases if isinstance(p, Mapping))
@@ -110,6 +118,8 @@ class StaticPhaseScriptPolicy:
         return tuple(proposals)
 
     def on_event(self, ctx: PluginContext, event: Event) -> Effects:
+        if event.type == "agent.health.changed":
+            return self._recovery.on_event(ctx, event)
         prog = self._progress.get(ctx.run_id)
         if prog is None or prog.terminated or not prog.phases:
             return ()
@@ -201,6 +211,7 @@ class StaticPhaseScriptPolicy:
 
     def on_deactivate(self, ctx: PluginContext) -> Effects:
         prog = self._progress.pop(ctx.run_id, None)
+        self._recovery.deactivate(ctx.run_id)
         return (
             Done(
                 result={

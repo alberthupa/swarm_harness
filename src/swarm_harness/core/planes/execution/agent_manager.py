@@ -72,6 +72,12 @@ def _reject(
     )
 
 
+DEFAULT_NUDGE_PROMPT = (
+    "Health check from the swarm supervisor: no progress has been observed from you recently. "
+    "Re-read the shared state, then continue your task or report what blocks you."
+)
+
+
 class AgentManager:
     """Manages agent lifecycle transitions and session-port dispatch strictly via CommandBus.
 
@@ -335,6 +341,7 @@ class AgentManager:
         self._bus.register_handler("agents.expand", self._handle_agents_expand)
         self._bus.register_handler("agents.reduce", self._handle_agents_reduce)
         self._bus.register_handler("agent.send", self._handle_agent_send)
+        self._bus.register_handler("agent.nudge", self._handle_agent_nudge)
         self._bus.register_handler("pairing.replace", self._handle_pairing_replace)
         self._bus.register_handler("observe_session", self._handle_observe_session)
         self._bus.register_handler("agent.health.changed", self._handle_agent_health_changed)
@@ -682,6 +689,60 @@ class AgentManager:
             result={"agent_id": agent_id, "queued": True},
         )
 
+    def _handle_agent_nudge(self, ctx: CommandContext) -> HandlerOutput:
+        """Non-destructive progress nudge, optionally interrupting first (ADR 0011 §5)."""
+        params = ctx.envelope.params
+        agent_id = str(params["agent_id"])
+        interrupt = bool(params.get("interrupt", False))
+        prompt = str(params.get("prompt") or DEFAULT_NUDGE_PROMPT)
+        existing = self._roster_for(ctx).get(agent_id)
+        if existing is None:
+            return _reject(ctx, reason=f"Unknown agent '{agent_id}'", error_code="agent_not_found")
+        cur_state = parse_agent_state(existing.status)
+        if cur_state not in ACTIVE_AGENT_STATES:
+            return _reject(
+                ctx,
+                reason=f"Cannot nudge agent '{agent_id}' in state '{cur_state.value}'",
+                error_code="agent_not_running",
+            )
+        base: dict[str, Any] = {"agent_id": agent_id}
+        live_sid = self.session_id_for(ctx.envelope.run_id, agent_id)
+        if live_sid is not None:
+            base["session_id"] = live_sid
+        effects: list[PendingEffectSpec] = []
+        if interrupt:
+            effects.append(
+                PendingEffectSpec(
+                    kind="session.interrupt",
+                    target_id=agent_id,
+                    payload=dict(base),
+                    supports_dedup=False,
+                )
+            )
+        effects.append(
+            PendingEffectSpec(
+                kind="session.send",
+                target_id=agent_id,
+                payload={
+                    **base,
+                    "text": prompt,
+                    "wait_until_idle": not interrupt,
+                    "force": interrupt,
+                },
+                supports_dedup=False,
+            )
+        )
+        return HandlerOutput(
+            events=(
+                EmittedEvent(
+                    event_type="agent.nudged",
+                    payload={"agent_id": agent_id, "prompt": prompt, "interrupt": interrupt},
+                ),
+            ),
+            pending_effects=tuple(effects),
+            result={"agent_id": agent_id, "nudged": True, "interrupt": interrupt},
+        )
+
     def _handle_pairing_replace(self, ctx: CommandContext) -> HandlerOutput:
         params = ctx.envelope.params
         agent_id = str(params["agent_id"])
@@ -859,16 +920,18 @@ class AgentManager:
                 error_code="agent_not_found",
             )
 
+        health_payload: dict[str, Any] = {
+            "agent_id": agent_id,
+            "previous_state": previous_state,
+            "new_state": new_state,
+            "reason": reason,
+        }
+        if params.get("detector") is not None:
+            health_payload["detector"] = str(params["detector"])
+        if isinstance(params.get("evidence"), Mapping):
+            health_payload["evidence"] = dict(params["evidence"])
         emitted: list[EmittedEvent] = [
-            EmittedEvent(
-                event_type="agent.health.changed",
-                payload={
-                    "agent_id": agent_id,
-                    "previous_state": previous_state,
-                    "new_state": new_state,
-                    "reason": reason,
-                },
-            )
+            EmittedEvent(event_type="agent.health.changed", payload=health_payload)
         ]
         if new_state == "stalled":
             emitted.append(

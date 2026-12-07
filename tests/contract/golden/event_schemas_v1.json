@@ -1755,5 +1755,62 @@
         "required": false
       }
     ]
+  },
+  "agent.health.changed": {
+    "event_type": "agent.health.changed",
+    "schema_version": 1,
+    "fields": [
+      {
+        "name": "agent_id",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "previous_state",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "new_state",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "reason",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "detector",
+        "type": "string",
+        "required": false
+      },
+      {
+        "name": "evidence",
+        "type": "object",
+        "required": false
+      }
+    ]
+  },
+  "agent.nudged": {
+    "event_type": "agent.nudged",
+    "schema_version": 1,
+    "fields": [
+      {
+        "name": "agent_id",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "prompt",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "interrupt",
+        "type": "boolean",
+        "required": true
+      }
+    ]
   }
 }
