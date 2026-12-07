@@ -44,6 +44,12 @@ from swarm_harness.core.kernel.replay import (
     ReplayResult,
     replay,
 )
+from swarm_harness.core.kernel.scheduler import (
+    KernelScheduler,
+    ManualClock,
+    ScheduledTimer,
+    SchedulerListener,
+)
 from swarm_harness.core.kernel.state import KernelStateStore
 from swarm_harness.core.kernel.validation import (
     parse_and_validate_envelope,
@@ -63,7 +69,9 @@ __all__ = [
     "HandlerOutput",
     "InMemoryAuthorityStateView",
     "InMemoryEventLog",
+    "KernelScheduler",
     "KernelStateStore",
+    "ManualClock",
     "PendingEffectSpec",
     "PluginRegistry",
     "PrimitiveRegistry",
@@ -72,6 +80,8 @@ __all__ = [
     "ReplayEngine",
     "ReplayResult",
     "RestartReconciler",
+    "ScheduledTimer",
+    "SchedulerListener",
     "SessionSpawnEffectDispatcher",
     "SystemClock",
     "apply_event_to_projections",
