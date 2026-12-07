@@ -235,6 +235,8 @@ from swarm_harness.core.domain.topology import (
     TopologyKind,
     TopologyOperation,
     build_topology_graph,
+    normalize_topology_spec,
+    topology_config_from_spec,
 )
 from swarm_harness.core.domain.workspace import (
     BASE_REF,
@@ -471,6 +473,7 @@ __all__ = [
     "is_allowed_path",
     "is_protected_path",
     "normalize_rel_path",
+    "normalize_topology_spec",
     "pairing_key",
     "parse_agent_state",
     "parse_run_state",
@@ -478,6 +481,7 @@ __all__ = [
     "promoted_ref_name",
     "resolve_revision_stances",
     "session_state_to_agent_state",
+    "topology_config_from_spec",
     "tree_branch_name",
     "validate_agent_transition",
     "validate_run_transition",

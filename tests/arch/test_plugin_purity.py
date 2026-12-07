@@ -204,7 +204,7 @@ def test_all_builtin_plugins_return_only_pure_effects_under_frozen_context() -> 
         *create_builtin_decision_plugins(),
         *create_builtin_policy_plugins(),
     )
-    assert len(all_plugins) == 20
+    assert len(all_plugins) == 27  # 9 topologies + 10 interactions + 5 decisions + 3 policies
     for plugin in all_plugins:
         assert isinstance(plugin, PluginInterface)
         assert_plugin_effects_pure(plugin.on_activate(ctx, {}))

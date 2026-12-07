@@ -56,7 +56,7 @@ from swarm_harness.core.planes.execution import (
 from swarm_harness.plugins.decision import create_builtin_decision_plugins
 from swarm_harness.plugins.interaction import create_builtin_interaction_plugins
 from swarm_harness.plugins.policy import create_builtin_policy_plugins
-from swarm_harness.plugins.topology import create_v1_topology_plugins
+from swarm_harness.plugins.topology import create_all_topology_plugins
 
 _INACTIVE_RUN_STATUSES: frozenset[str] = frozenset({"terminated", "completed"})
 
@@ -112,7 +112,7 @@ class SwarmExecutionDaemon:
             plugin_registry
             if plugin_registry is not None
             else PluginRegistry(
-                (*create_v1_topology_plugins(), *create_builtin_interaction_plugins())
+                (*create_all_topology_plugins(), *create_builtin_interaction_plugins())
             )
         )
         self._bus = CommandBus(storage=storage, clock=clock)
@@ -260,7 +260,7 @@ class SwarmDaemon:
             if plugin_registry is not None
             else PluginRegistry(
                 (
-                    *create_v1_topology_plugins(),
+                    *create_all_topology_plugins(),
                     *create_builtin_interaction_plugins(),
                     *create_builtin_decision_plugins(),
                     *create_builtin_policy_plugins(),

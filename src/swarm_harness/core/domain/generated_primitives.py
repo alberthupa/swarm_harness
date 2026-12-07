@@ -250,6 +250,12 @@ class TopologyReconfigureParams(TypedDict, total=False):
     graph: Required[str]
     edges: NotRequired[list[dict[str, Any]]]
     roles: NotRequired[dict[str, Any]]
+    hub: NotRequired[str]
+    parents: NotRequired[dict[str, Any]]
+    stages: NotRequired[list[Any]]
+    subgraphs: NotRequired[list[dict[str, Any]]]
+    blackboard_slices: NotRequired[dict[str, Any]]
+    allow_peer_candidate_read: NotRequired[bool]
 
 
 class TopologyShowParams(TypedDict, total=False):
@@ -327,6 +333,7 @@ class CandidatePublishParams(TypedDict, total=False):
     tree_commit: NotRequired[str]
     tree_id: NotRequired[str]
     revision: NotRequired[int]
+    parent_candidate_ids: NotRequired[list[str]]
 
 
 class CandidateApproveParams(TypedDict, total=False):

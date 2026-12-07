@@ -244,6 +244,7 @@ CORE_EVENT_SCHEMAS: Mapping[str, EventSchemaSpec] = MappingProxyType(
                 EventFieldSpec("graph", "string", required=True),
                 EventFieldSpec("edges", "array", required=False),
                 EventFieldSpec("roles", "object", required=False),
+                EventFieldSpec("spec", "object", required=False),
             ),
         ),
         "interaction.switched": EventSchemaSpec(
@@ -586,6 +587,7 @@ CORE_EVENT_SCHEMAS: Mapping[str, EventSchemaSpec] = MappingProxyType(
                 EventFieldSpec("artifact_ref", "string", required=False),
                 EventFieldSpec("tree_commit", "string", required=False),
                 EventFieldSpec("tree_id", "string", required=False),
+                EventFieldSpec("parent_candidate_ids", "array", required=False),
             ),
         ),
         "candidate.approved": EventSchemaSpec(

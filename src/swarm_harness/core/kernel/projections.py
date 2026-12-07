@@ -550,6 +550,7 @@ def _fold_topology(topo: TopologyProjection, event: Event) -> TopologyProjection
             edges=edges,
             roles=roles,
             history=(*topo.history, history_entry),
+            spec=dict(payload["spec"]) if isinstance(payload.get("spec"), Mapping) else {},
         )
 
     if etype == "agent.spawned" and payload.get("role") is not None:
@@ -563,6 +564,7 @@ def _fold_topology(topo: TopologyProjection, event: Event) -> TopologyProjection
             edges=topo.edges,
             roles=roles,
             history=topo.history,
+            spec=topo.spec,
         )
 
     if etype == "agent.killed":
@@ -577,6 +579,7 @@ def _fold_topology(topo: TopologyProjection, event: Event) -> TopologyProjection
             edges=edges,
             roles=roles,
             history=topo.history,
+            spec=topo.spec,
         )
 
     return TopologyProjection(
@@ -587,6 +590,7 @@ def _fold_topology(topo: TopologyProjection, event: Event) -> TopologyProjection
         edges=topo.edges,
         roles=topo.roles,
         history=topo.history,
+        spec=topo.spec,
     )
 
 
@@ -720,6 +724,8 @@ def _fold_candidates(cands: CandidatesProjection, event: Event) -> CandidatesPro
         }
         if payload.get("tree_id") is not None:
             rev_entry["tree_id"] = str(payload["tree_id"])
+        if isinstance(payload.get("parent_candidate_ids"), (list, tuple)):
+            rev_entry["parent_candidate_ids"] = [str(p) for p in payload["parent_candidate_ids"]]
         if existing is None:
             items[cid] = CandidateRecord(
                 candidate_id=cid,

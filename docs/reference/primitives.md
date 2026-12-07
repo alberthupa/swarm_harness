@@ -942,7 +942,7 @@ swarm candidate.object --run RUN_ID --candidate-id STRING --revision INTEGER --r
 Publish a new candidate or revision with provenance and optional commit id.
 
 ```text
-swarm candidate.publish --run RUN_ID --candidate-id STRING --summary STRING [--artifact-ref STRING] [--tree-commit STRING] [--tree-id STRING] [--revision INTEGER]
+swarm candidate.publish --run RUN_ID --candidate-id STRING --summary STRING [--artifact-ref STRING] [--tree-commit STRING] [--tree-id STRING] [--revision INTEGER] [--parent-candidate-ids ARRAY<STRING>]
 ```
 
 | Param | Type | Required | Notes |
@@ -953,6 +953,7 @@ swarm candidate.publish --run RUN_ID --candidate-id STRING --summary STRING [--a
 | `tree_commit` | string | no |  |
 | `tree_id` | string | no | Managed tree whose recorded head becomes the revision's tree_commit. |
 | `revision` | integer | no |  |
+| `parent_candidate_ids` | array<string> | no | Candidates this revision combines or builds on (synthesis citations). |
 
 ### `hypothesis.add`
 
@@ -1015,7 +1016,7 @@ swarm message.send --run RUN_ID --to STRING --body STRING [--channel STRING]
 Reconfigure the active inter-agent communication topology graph.
 
 ```text
-swarm topology.reconfigure --run RUN_ID --graph STRING [--edges ARRAY<OBJECT>] [--roles OBJECT]
+swarm topology.reconfigure --run RUN_ID --graph STRING [--edges ARRAY<OBJECT>] [--roles OBJECT] [--hub STRING] [--parents OBJECT] [--stages ARRAY] [--subgraphs ARRAY<OBJECT>] [--blackboard-slices OBJECT] [--allow-peer-candidate-read BOOLEAN]
 ```
 
 | Param | Type | Required | Notes |
@@ -1023,6 +1024,12 @@ swarm topology.reconfigure --run RUN_ID --graph STRING [--edges ARRAY<OBJECT>] [
 | `graph` | string | yes |  |
 | `edges` | array<object> | no |  |
 | `roles` | object | no |  |
+| `hub` | string | no | Star hub agent id. |
+| `parents` | object | no | Hierarchy child -> parent map. |
+| `stages` | array | no | Linear pipeline stages (array of agent-id arrays), in order. |
+| `subgraphs` | array<object> | no | Hybrid subgraphs, each {graph, agents, roles?, edges?, hub?, parents?, stages?}. |
+| `blackboard_slices` | object | no | Per-agent blackboard namespaces (star spokes). |
+| `allow_peer_candidate_read` | boolean | no |  |
 
 ### `topology.show` (read-only)
 

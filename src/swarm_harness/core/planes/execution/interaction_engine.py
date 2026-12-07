@@ -117,6 +117,10 @@ def _build_plugin_state_view(proj: RunProjectionSet) -> dict[str, Any]:
         "posts": [p.to_dict() for p in proj.shared_state.posts],
         "claims": {k: v.to_dict() for k, v in proj.shared_state.claims.items()},
         "hypotheses": {k: v.to_dict() for k, v in proj.shared_state.hypotheses.items()},
+        # Read-only workspace + evaluation views for protocols whose completion depends on
+        # integration commits or smoke checks (blackboard collaboration, M9-T2).
+        "trees": {tid: dict(t) for tid, t in proj.workspace.trees.items()},
+        "evaluations": {eid: dict(rec) for eid, rec in proj.evaluation.results.items()},
     }
 
 

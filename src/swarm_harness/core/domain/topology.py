@@ -872,6 +872,138 @@ def build_topology_graph(config: TopologyConfig, *, revision: int = 0) -> Topolo
     )
 
 
+_SPEC_KEYS: tuple[str, ...] = (
+    "edges",
+    "hub",
+    "parents",
+    "stages",
+    "subgraphs",
+    "blackboard_slices",
+    "allow_peer_candidate_read",
+)
+
+
+def _spec_edges(raw: Any) -> list[list[str]]:
+    if not isinstance(raw, (list, tuple)):
+        return []
+    out: list[list[str]] = []
+    for item in raw:
+        if isinstance(item, (list, tuple)) and len(item) == 2:
+            out.append([str(item[0]), str(item[1])])
+        elif isinstance(item, Mapping) and "from" in item and "to" in item:
+            out.append([str(item["from"]), str(item["to"])])
+        else:
+            msg = f"Invalid topology edge entry: {item!r}"
+            raise TopologyViolationError(msg)
+    return out
+
+
+def normalize_topology_spec(raw: Mapping[str, Any], *, nested: bool = False) -> dict[str, Any]:
+    """Validate + canonicalize declarative topology inputs into a JSON-safe spec (M9-T1).
+
+    The spec is what `topology.reconfigured` records, so hierarchy parents, linear stages, sparse
+    edges and hybrid subgraphs survive replay and rebuild the identical graph. Subgraph entries
+    (hybrid only) carry their own `graph` kind and explicit `agents`.
+    """
+    spec: dict[str, Any] = {}
+    if "edges" in raw and raw["edges"] is not None:
+        spec["edges"] = _spec_edges(raw["edges"])
+    if raw.get("hub") is not None:
+        spec["hub"] = str(raw["hub"])
+    parents = raw.get("parents")
+    if parents is not None:
+        if not isinstance(parents, Mapping):
+            msg = "Topology 'parents' must be an object mapping child -> parent"
+            raise TopologyViolationError(msg)
+        spec["parents"] = {str(k): str(v) for k, v in sorted(parents.items())}
+    stages = raw.get("stages")
+    if stages is not None:
+        if not isinstance(stages, (list, tuple)):
+            msg = "Topology 'stages' must be an array of stages"
+            raise TopologyViolationError(msg)
+        spec["stages"] = [
+            [str(a) for a in stage] if isinstance(stage, (list, tuple)) else [str(stage)]
+            for stage in stages
+        ]
+    slices = raw.get("blackboard_slices")
+    if slices is not None:
+        if not isinstance(slices, Mapping):
+            msg = "Topology 'blackboard_slices' must be an object"
+            raise TopologyViolationError(msg)
+        spec["blackboard_slices"] = {
+            str(k): sorted(str(t) for t in v) for k, v in sorted(slices.items())
+        }
+    if raw.get("allow_peer_candidate_read") is not None:
+        spec["allow_peer_candidate_read"] = bool(raw["allow_peer_candidate_read"])
+    subgraphs = raw.get("subgraphs")
+    if subgraphs is not None:
+        if nested:
+            msg = "Hybrid subgraphs cannot nest further subgraphs"
+            raise TopologyViolationError(msg)
+        if not isinstance(subgraphs, (list, tuple)):
+            msg = "Topology 'subgraphs' must be an array of subgraph objects"
+            raise TopologyViolationError(msg)
+        subs: list[dict[str, Any]] = []
+        for item in subgraphs:
+            if not isinstance(item, Mapping) or "graph" not in item:
+                msg = f"Hybrid subgraph needs a 'graph' kind: {item!r}"
+                raise TopologyViolationError(msg)
+            try:
+                sub_kind = TopologyKind(str(item["graph"]))
+            except ValueError as exc:
+                msg = f"Unknown hybrid subgraph kind '{item['graph']}'"
+                raise TopologyViolationError(msg) from exc
+            if sub_kind is TopologyKind.HYBRID:
+                msg = "A hybrid subgraph cannot itself be hybrid"
+                raise TopologyViolationError(msg)
+            sub = normalize_topology_spec(item, nested=True)
+            sub["graph"] = sub_kind.value
+            sub["agents"] = sorted({str(a) for a in item.get("agents", ())})
+            if isinstance(item.get("roles"), Mapping):
+                sub["roles"] = {str(k): str(v) for k, v in sorted(item["roles"].items())}
+            subs.append(sub)
+        spec["subgraphs"] = subs
+    return spec
+
+
+def topology_config_from_spec(
+    kind: TopologyKind,
+    spec: Mapping[str, Any],
+    *,
+    agents: tuple[str, ...] = (),
+    roles: Mapping[str, str] | None = None,
+) -> TopologyConfig:
+    """Rebuild a TopologyConfig from a recorded spec plus the live roster (pure, M9-T1)."""
+    subgraphs = tuple(
+        topology_config_from_spec(
+            TopologyKind(str(sub["graph"])),
+            sub,
+            agents=tuple(str(a) for a in sub.get("agents", ())),
+            roles={str(k): str(v) for k, v in dict(sub.get("roles", {})).items()},
+        )
+        for sub in spec.get("subgraphs", ())
+    )
+    return TopologyConfig(
+        kind=kind,
+        agents=agents,
+        roles=dict(roles) if roles is not None else {},
+        edges=tuple((str(a), str(b)) for a, b in spec.get("edges", ())),
+        hub=str(spec["hub"]) if spec.get("hub") is not None else None,
+        parents={str(k): str(v) for k, v in dict(spec.get("parents", {})).items()},
+        stages=tuple(tuple(str(a) for a in st) for st in spec.get("stages", ())),
+        subgraphs=subgraphs,
+        blackboard_slices={
+            str(k): tuple(str(t) for t in v)
+            for k, v in dict(spec.get("blackboard_slices", {})).items()
+        },
+        allow_peer_candidate_read=(
+            bool(spec["allow_peer_candidate_read"])
+            if spec.get("allow_peer_candidate_read") is not None
+            else None
+        ),
+    )
+
+
 __all__ = [
     "ALL_TOPOLOGIES",
     "TASK_INFO_TOPICS",
@@ -882,4 +1014,6 @@ __all__ = [
     "TopologyKind",
     "TopologyOperation",
     "build_topology_graph",
+    "normalize_topology_spec",
+    "topology_config_from_spec",
 ]

@@ -386,8 +386,12 @@ class TopologyProjection:
     edges: tuple[tuple[str, str], ...] = ()
     roles: Mapping[str, str] = field(default_factory=lambda: MappingProxyType({}))
     history: tuple[Mapping[str, Any], ...] = ()
+    # Declarative topology inputs (hub, parents, stages, subgraphs, slices, input edges) recorded
+    # by `topology.reconfigured` so hierarchy/linear/sparse/hybrid graphs rebuild exactly (M9-T1).
+    spec: Mapping[str, Any] = field(default_factory=lambda: MappingProxyType({}))
 
     def __post_init__(self) -> None:
+        object.__setattr__(self, "spec", _freeze_mapping(self.spec))
         normalized_edges = tuple(sorted((str(a), str(b)) for a, b in self.edges))
         object.__setattr__(self, "edges", normalized_edges)
         if not isinstance(self.roles, MappingProxyType):
@@ -411,6 +415,7 @@ class TopologyProjection:
             "edges": [[a, b] for a, b in self.edges],
             "roles": dict(self.roles),
             "history": [copy.deepcopy(dict(h)) for h in self.history],
+            "spec": copy.deepcopy(dict(self.spec)),
         }
 
     @classmethod
@@ -425,6 +430,7 @@ class TopologyProjection:
             edges=edges,
             roles={str(k): str(v) for k, v in dict(data.get("roles", {})).items()},
             history=tuple(dict(h) for h in data.get("history", ())),
+            spec=dict(data.get("spec", {})),
         )
 
 

@@ -18,7 +18,9 @@ from swarm_harness.core.domain import (
     TopologyPlugin,
     TopologyViolationError,
     build_topology_graph,
+    normalize_topology_spec,
     parse_agent_state,
+    topology_config_from_spec,
 )
 from swarm_harness.core.kernel import (
     CommandBus,
@@ -26,6 +28,17 @@ from swarm_harness.core.kernel import (
     EmittedEvent,
     HandlerOutput,
     PluginRegistry,
+)
+
+# `topology.reconfigure` params that carry declarative topology inputs (M9-T1).
+_SPEC_PARAMS: tuple[str, ...] = (
+    "edges",
+    "hub",
+    "parents",
+    "stages",
+    "subgraphs",
+    "blackboard_slices",
+    "allow_peer_candidate_read",
 )
 
 
@@ -47,21 +60,6 @@ def _reject(ctx: CommandContext, *, reason: str, error_code: str) -> HandlerOutp
         reason=reason,
         error_code=error_code,
     )
-
-
-def _parse_edges(raw_edges: Any) -> tuple[tuple[str, str], ...]:
-    if not isinstance(raw_edges, (list, tuple)):
-        return ()
-    parsed: list[tuple[str, str]] = []
-    for item in raw_edges:
-        if isinstance(item, (list, tuple)) and len(item) == 2:
-            parsed.append((str(item[0]), str(item[1])))
-        elif isinstance(item, Mapping) and "from" in item and "to" in item:
-            parsed.append((str(item["from"]), str(item["to"])))
-        else:
-            msg = f"Invalid edge entry in topology.reconfigure: {item!r}"
-            raise TopologyViolationError(msg)
-    return tuple(parsed)
 
 
 class TopologyService:
@@ -130,12 +128,19 @@ class TopologyService:
             rec = projections.roster.agents[aid]
             if rec.role is not None and aid not in roles:
                 roles[aid] = rec.role
-        config = TopologyConfig(
-            kind=kind,
-            agents=active_agents,
-            roles=roles,
-            edges=topo_proj.edges,
-        )
+        if topo_proj.spec:
+            # Rebuild from the recorded declarative inputs, not the derived edge list, so
+            # hierarchy parents / linear stages / hybrid subgraphs replay exactly (M9-T1).
+            config = topology_config_from_spec(
+                kind, topo_proj.spec, agents=active_agents, roles=roles
+            )
+        else:
+            config = TopologyConfig(
+                kind=kind,
+                agents=active_agents,
+                roles=roles,
+                edges=topo_proj.edges,
+            )
         return self._build_via_plugin_or_core(config, revision=topo_proj.revision)
 
     def current_graph(self, run_id: RunId) -> TopologyGraph:
@@ -188,13 +193,16 @@ class TopologyService:
         )
 
         try:
-            edges = _parse_edges(params.get("edges")) if "edges" in params else ()
-            config = TopologyConfig(
-                kind=kind,
-                agents=active_agents,
-                roles=roles,
-                edges=edges,
+            spec = normalize_topology_spec(
+                {k: params[k] for k in _SPEC_PARAMS if k in params and params[k] is not None}
             )
+            if kind is not TopologyKind.HYBRID and "subgraphs" in spec:
+                msg = f"Only hybrid topologies take subgraphs, not '{kind.value}'"
+                raise TopologyViolationError(msg)
+            if kind is TopologyKind.HYBRID and not spec.get("subgraphs"):
+                msg = "Hybrid topology requires at least one subgraph"
+                raise TopologyViolationError(msg)
+            config = topology_config_from_spec(kind, spec, agents=active_agents, roles=roles)
             graph = self._build_via_plugin_or_core(
                 config,
                 revision=proj.topology.revision + 1,
@@ -208,6 +216,8 @@ class TopologyService:
             "edges": canonical_edges,
             "roles": dict(graph.roles),
         }
+        if spec:
+            payload["spec"] = spec
         return HandlerOutput(
             events=(EmittedEvent(event_type="topology.reconfigured", payload=payload),),
             result=graph.to_dict(),

@@ -891,6 +891,42 @@
           "name": "roles",
           "required": false,
           "type": "object"
+        },
+        {
+          "description": "Star hub agent id.",
+          "name": "hub",
+          "required": false,
+          "type": "string"
+        },
+        {
+          "description": "Hierarchy child -> parent map.",
+          "name": "parents",
+          "required": false,
+          "type": "object"
+        },
+        {
+          "description": "Linear pipeline stages (array of agent-id arrays), in order.",
+          "name": "stages",
+          "required": false,
+          "type": "array"
+        },
+        {
+          "description": "Hybrid subgraphs, each {graph, agents, roles?, edges?, hub?, parents?, stages?}.",
+          "items_type": "object",
+          "name": "subgraphs",
+          "required": false,
+          "type": "array"
+        },
+        {
+          "description": "Per-agent blackboard namespaces (star spokes).",
+          "name": "blackboard_slices",
+          "required": false,
+          "type": "object"
+        },
+        {
+          "name": "allow_peer_candidate_read",
+          "required": false,
+          "type": "boolean"
         }
       ],
       "policy_action": "RECONFIGURE",
@@ -1323,6 +1359,13 @@
           "name": "revision",
           "required": false,
           "type": "integer"
+        },
+        {
+          "description": "Candidates this revision combines or builds on (synthesis citations).",
+          "items_type": "string",
+          "name": "parent_candidate_ids",
+          "required": false,
+          "type": "array"
         }
       ],
       "read_only": false,

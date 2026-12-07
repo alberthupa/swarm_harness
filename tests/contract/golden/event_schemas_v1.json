@@ -192,6 +192,11 @@
         "name": "roles",
         "type": "object",
         "required": false
+      },
+      {
+        "name": "spec",
+        "type": "object",
+        "required": false
       }
     ]
   },
@@ -918,6 +923,11 @@
       {
         "name": "tree_id",
         "type": "string",
+        "required": false
+      },
+      {
+        "name": "parent_candidate_ids",
+        "type": "array",
         "required": false
       }
     ]

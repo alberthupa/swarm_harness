@@ -592,6 +592,30 @@ primitives:
       - name: roles
         type: object
         required: false
+      - name: hub
+        type: string
+        required: false
+        description: Star hub agent id.
+      - name: parents
+        type: object
+        required: false
+        description: Hierarchy child -> parent map.
+      - name: stages
+        type: array
+        required: false
+        description: Linear pipeline stages (array of agent-id arrays), in order.
+      - name: subgraphs
+        type: array
+        items_type: object
+        required: false
+        description: Hybrid subgraphs, each {graph, agents, roles?, edges?, hub?, parents?, stages?}.
+      - name: blackboard_slices
+        type: object
+        required: false
+        description: Per-agent blackboard namespaces (star spokes).
+      - name: allow_peer_candidate_read
+        type: boolean
+        required: false
 
   - name: topology.show
     category: topology
@@ -877,6 +901,11 @@ primitives:
       - name: revision
         type: integer
         required: false
+      - name: parent_candidate_ids
+        type: array
+        items_type: string
+        required: false
+        description: Candidates this revision combines or builds on (synthesis citations).
 
   - name: candidate.approve
     category: shared_state
