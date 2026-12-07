@@ -14,6 +14,8 @@ from swarm_harness.core.kernel.bus import (
 )
 from swarm_harness.core.kernel.eventlog import InMemoryEventLog
 from swarm_harness.core.kernel.launch import (
+    CompositeEffectDispatcher,
+    ReportPersistEffectDispatcher,
     SessionSpawnEffectDispatcher,
     build_launch_request,
     deserialize_spawn_spec,
@@ -44,6 +46,12 @@ from swarm_harness.core.kernel.replay import (
     ReplayResult,
     replay,
 )
+from swarm_harness.core.kernel.scheduler import (
+    KernelScheduler,
+    ManualClock,
+    ScheduledTimer,
+    SchedulerListener,
+)
 from swarm_harness.core.kernel.state import KernelStateStore
 from swarm_harness.core.kernel.validation import (
     parse_and_validate_envelope,
@@ -58,12 +66,15 @@ __all__ = [
     "CommandBus",
     "CommandContext",
     "CommandHandler",
+    "CompositeEffectDispatcher",
     "EmittedEvent",
     "EventSubscriber",
     "HandlerOutput",
     "InMemoryAuthorityStateView",
     "InMemoryEventLog",
+    "KernelScheduler",
     "KernelStateStore",
+    "ManualClock",
     "PendingEffectSpec",
     "PluginRegistry",
     "PrimitiveRegistry",
@@ -71,7 +82,10 @@ __all__ = [
     "ReconnectPayload",
     "ReplayEngine",
     "ReplayResult",
+    "ReportPersistEffectDispatcher",
     "RestartReconciler",
+    "ScheduledTimer",
+    "SchedulerListener",
     "SessionSpawnEffectDispatcher",
     "SystemClock",
     "apply_event_to_projections",

@@ -110,7 +110,7 @@ class HarnessDriverPort(Protocol):
 
 @dataclass(frozen=True, slots=True)
 class EvaluationRequest:
-    """Minimal request contract sent to an independent evaluator (arch_summary.md §12.2)."""
+    """Request contract sent to an independent evaluator (arch_summary.md §12.1-12.2)."""
 
     eval_id: EvalId
     run_id: RunId
@@ -118,11 +118,41 @@ class EvaluationRequest:
     candidate_ids: tuple[CandidateId, ...] = ()
     criteria_revision: int = 1
     metadata: dict[str, Any] = field(default_factory=dict)
+    evaluator_id: str | None = None
+    evaluator_version: str = "1.0.0"
+    candidate_revisions: dict[str, int] = field(default_factory=dict)
+    candidate_authors: dict[str, str] = field(default_factory=dict)
+    base_dir: str | None = None
+    candidate_dirs: dict[str, str] = field(default_factory=dict)
+    allowed_paths: tuple[str, ...] = ()
+    protected_paths: tuple[str, ...] = ()
+    timeout_seconds: float = 30.0
+    at_seq: int = 0
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "eval_id": str(self.eval_id),
+            "run_id": str(self.run_id),
+            "category": self.category,
+            "candidate_ids": [str(c) for c in self.candidate_ids],
+            "criteria_revision": self.criteria_revision,
+            "metadata": dict(self.metadata),
+            "evaluator_id": self.evaluator_id,
+            "evaluator_version": self.evaluator_version,
+            "candidate_revisions": dict(self.candidate_revisions),
+            "candidate_authors": dict(self.candidate_authors),
+            "base_dir": self.base_dir,
+            "candidate_dirs": dict(self.candidate_dirs),
+            "allowed_paths": list(self.allowed_paths),
+            "protected_paths": list(self.protected_paths),
+            "timeout_seconds": self.timeout_seconds,
+            "at_seq": self.at_seq,
+        }
 
 
 @dataclass(frozen=True, slots=True)
 class EvaluationResult:
-    """Minimal structured result returned by an independent evaluator (arch_summary.md §12.2)."""
+    """Structured result returned by an independent evaluator (arch_summary.md §12.2)."""
 
     eval_id: EvalId
     run_id: RunId
@@ -131,6 +161,29 @@ class EvaluationResult:
     artifact: dict[str, Any] = field(default_factory=dict)
     process: dict[str, Any] = field(default_factory=dict)
     recommended_action: str | None = None
+    evaluator_id: str | None = None
+    evaluator_version: str | None = None
+    criteria_revision: int = 1
+    candidate_revisions: dict[str, int] = field(default_factory=dict)
+    protected_path_violations: dict[str, list[str]] = field(default_factory=dict)
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "eval_id": str(self.eval_id),
+            "run_id": str(self.run_id),
+            "at_seq": self.at_seq,
+            "category": self.category,
+            "artifact": dict(self.artifact),
+            "process": dict(self.process),
+            "recommended_action": self.recommended_action,
+            "evaluator_id": self.evaluator_id,
+            "evaluator_version": self.evaluator_version,
+            "criteria_revision": self.criteria_revision,
+            "candidate_revisions": dict(self.candidate_revisions),
+            "protected_path_violations": {
+                k: list(v) for k, v in self.protected_path_violations.items()
+            },
+        }
 
 
 @runtime_checkable

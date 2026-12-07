@@ -470,6 +470,251 @@ CORE_EVENT_SCHEMAS: Mapping[str, EventSchemaSpec] = MappingProxyType(
                 EventFieldSpec("objector_kind", "string", required=True),
             ),
         ),
+        "run.intake.started": EventSchemaSpec(
+            event_type="run.intake.started",
+            schema_version=EVENT_SCHEMA_VERSION,
+            fields=(
+                EventFieldSpec("topology", "string", required=True),
+                EventFieldSpec("intake_agents", "array", required=True),
+                EventFieldSpec("hub_id", "string", required=False),
+            ),
+        ),
+        "run.awaiting_approval": EventSchemaSpec(
+            event_type="run.awaiting_approval",
+            schema_version=EVENT_SCHEMA_VERSION,
+            fields=(
+                EventFieldSpec("objective_revision", "integer", required=True),
+                EventFieldSpec("config_revision", "integer", required=True),
+                EventFieldSpec("reason", "string", required=False),
+            ),
+        ),
+        "objective.proposed": EventSchemaSpec(
+            event_type="objective.proposed",
+            schema_version=EVENT_SCHEMA_VERSION,
+            fields=(
+                EventFieldSpec("revision", "integer", required=True),
+                EventFieldSpec("statement", "string", required=True),
+                EventFieldSpec("constraints", "array", required=False),
+                EventFieldSpec("success_criteria", "array", required=False),
+                EventFieldSpec("termination_conditions", "array", required=False),
+            ),
+        ),
+        "objective.amended": EventSchemaSpec(
+            event_type="objective.amended",
+            schema_version=EVENT_SCHEMA_VERSION,
+            fields=(
+                EventFieldSpec("revision", "integer", required=True),
+                EventFieldSpec("statement", "string", required=True),
+                EventFieldSpec("constraints", "array", required=False),
+                EventFieldSpec("success_criteria", "array", required=False),
+                EventFieldSpec("termination_conditions", "array", required=False),
+            ),
+        ),
+        "objective.approved": EventSchemaSpec(
+            event_type="objective.approved",
+            schema_version=EVENT_SCHEMA_VERSION,
+            fields=(
+                EventFieldSpec("revision", "integer", required=True),
+                EventFieldSpec("approved_by", "string", required=True),
+                EventFieldSpec("autonomous", "boolean", required=False),
+            ),
+        ),
+        "config.proposed": EventSchemaSpec(
+            event_type="config.proposed",
+            schema_version=EVENT_SCHEMA_VERSION,
+            fields=(
+                EventFieldSpec("revision", "integer", required=True),
+                EventFieldSpec("topology", "string", required=True),
+                EventFieldSpec("interaction", "string", required=True),
+                EventFieldSpec("decision", "string", required=True),
+                EventFieldSpec("agents", "array", required=True),
+                EventFieldSpec("control_policy", "string", required=False),
+                EventFieldSpec("evaluators", "array", required=False),
+            ),
+        ),
+        "config.amended": EventSchemaSpec(
+            event_type="config.amended",
+            schema_version=EVENT_SCHEMA_VERSION,
+            fields=(
+                EventFieldSpec("revision", "integer", required=True),
+                EventFieldSpec("topology", "string", required=True),
+                EventFieldSpec("interaction", "string", required=True),
+                EventFieldSpec("decision", "string", required=True),
+                EventFieldSpec("agents", "array", required=True),
+                EventFieldSpec("control_policy", "string", required=False),
+                EventFieldSpec("evaluators", "array", required=False),
+            ),
+        ),
+        "config.approved": EventSchemaSpec(
+            event_type="config.approved",
+            schema_version=EVENT_SCHEMA_VERSION,
+            fields=(
+                EventFieldSpec("revision", "integer", required=True),
+                EventFieldSpec("approved_by", "string", required=True),
+                EventFieldSpec("autonomous", "boolean", required=False),
+            ),
+        ),
+        "phase.started": EventSchemaSpec(
+            event_type="phase.started",
+            schema_version=EVENT_SCHEMA_VERSION,
+            fields=(
+                EventFieldSpec("phase_id", "string", required=True),
+                EventFieldSpec("index", "integer", required=False),
+                EventFieldSpec("topology", "string", required=False),
+                EventFieldSpec("interaction", "string", required=False),
+                EventFieldSpec("decision", "string", required=False),
+                EventFieldSpec("trigger", "string", required=False),
+            ),
+        ),
+        "phase.ended": EventSchemaSpec(
+            event_type="phase.ended",
+            schema_version=EVENT_SCHEMA_VERSION,
+            fields=(
+                EventFieldSpec("phase_id", "string", required=True),
+                EventFieldSpec("trigger", "string", required=False),
+                EventFieldSpec("reason", "string", required=False),
+            ),
+        ),
+        "deadline.reached": EventSchemaSpec(
+            event_type="deadline.reached",
+            schema_version=EVENT_SCHEMA_VERSION,
+            fields=(
+                EventFieldSpec("timer_id", "string", required=True),
+                EventFieldSpec("kind", "string", required=True),
+                EventFieldSpec("target_id", "string", required=False),
+            ),
+        ),
+        "decision.switched": EventSchemaSpec(
+            event_type="decision.switched",
+            schema_version=EVENT_SCHEMA_VERSION,
+            fields=(
+                EventFieldSpec("protocol", "string", required=True),
+                EventFieldSpec("config", "object", required=False),
+                EventFieldSpec("plugin_version", "string", required=False),
+            ),
+        ),
+        "decision.requested": EventSchemaSpec(
+            event_type="decision.requested",
+            schema_version=EVENT_SCHEMA_VERSION,
+            fields=(
+                EventFieldSpec("protocol", "string", required=True),
+                EventFieldSpec("candidate_ids", "array", required=False),
+                EventFieldSpec("reason", "string", required=False),
+            ),
+        ),
+        "decision.completed": EventSchemaSpec(
+            event_type="decision.completed",
+            schema_version=EVENT_SCHEMA_VERSION,
+            fields=(
+                EventFieldSpec("protocol", "string", required=True),
+                EventFieldSpec("accepted", "boolean", required=True),
+                EventFieldSpec("rationale", "string", required=True),
+                EventFieldSpec("selected_candidate_id", "string", required=False),
+                EventFieldSpec("preserved_candidate_ids", "array", required=False),
+                EventFieldSpec("verified_by_eval_id", "string", required=False),
+            ),
+        ),
+        "evaluation.configured": EventSchemaSpec(
+            event_type="evaluation.configured",
+            schema_version=EVENT_SCHEMA_VERSION,
+            fields=(EventFieldSpec("evaluators", "array", required=True),),
+        ),
+        "evaluation.requested": EventSchemaSpec(
+            event_type="evaluation.requested",
+            schema_version=EVENT_SCHEMA_VERSION,
+            fields=(
+                EventFieldSpec("eval_id", "string", required=True),
+                EventFieldSpec("category", "string", required=True),
+                EventFieldSpec("evaluator_id", "string", required=True),
+                EventFieldSpec("criteria_revision", "integer", required=True),
+                EventFieldSpec("candidate_ids", "array", required=False),
+                EventFieldSpec("candidate_revisions", "object", required=False),
+                EventFieldSpec("candidate_authors", "object", required=False),
+            ),
+        ),
+        "evaluation.denied": EventSchemaSpec(
+            event_type="evaluation.denied",
+            schema_version=EVENT_SCHEMA_VERSION,
+            fields=(
+                EventFieldSpec("evaluator_id", "string", required=True),
+                EventFieldSpec("reason", "string", required=True),
+                EventFieldSpec("code", "string", required=True),
+                EventFieldSpec("candidate_id", "string", required=False),
+            ),
+        ),
+        "evaluation.completed": EventSchemaSpec(
+            event_type="evaluation.completed",
+            schema_version=EVENT_SCHEMA_VERSION,
+            fields=(
+                EventFieldSpec("eval_id", "string", required=True),
+                EventFieldSpec("category", "string", required=True),
+                EventFieldSpec("at_seq", "integer", required=True),
+                EventFieldSpec("evaluator_id", "string", required=False),
+                EventFieldSpec("evaluator_version", "string", required=False),
+                EventFieldSpec("criteria_revision", "integer", required=False),
+                EventFieldSpec("candidate_revisions", "object", required=False),
+                EventFieldSpec("artifact", "object", required=False),
+                EventFieldSpec("process", "object", required=False),
+                EventFieldSpec("recommended_action", "string", required=False),
+                EventFieldSpec("stale", "boolean", required=False),
+            ),
+        ),
+        "run.paused": EventSchemaSpec(
+            event_type="run.paused",
+            schema_version=EVENT_SCHEMA_VERSION,
+            fields=(EventFieldSpec("reason", "string", required=False),),
+        ),
+        "run.resumed": EventSchemaSpec(
+            event_type="run.resumed",
+            schema_version=EVENT_SCHEMA_VERSION,
+            fields=(EventFieldSpec("reason", "string", required=False),),
+        ),
+        "run.escalated": EventSchemaSpec(
+            event_type="run.escalated",
+            schema_version=EVENT_SCHEMA_VERSION,
+            fields=(
+                EventFieldSpec("reason", "string", required=True),
+                EventFieldSpec("severity", "string", required=False),
+                EventFieldSpec("options", "array", required=False),
+            ),
+        ),
+        "run.finalizing": EventSchemaSpec(
+            event_type="run.finalizing",
+            schema_version=EVENT_SCHEMA_VERSION,
+            fields=(
+                EventFieldSpec("outcome", "string", required=True),
+                EventFieldSpec("reason", "string", required=False),
+                EventFieldSpec("active_agents", "array", required=False),
+            ),
+        ),
+        "run.report.written": EventSchemaSpec(
+            event_type="run.report.written",
+            schema_version=EVENT_SCHEMA_VERSION,
+            fields=(
+                EventFieldSpec("report", "object", required=True),
+                EventFieldSpec("report_blob_key", "string", required=False),
+            ),
+        ),
+        "run.terminated": EventSchemaSpec(
+            event_type="run.terminated",
+            schema_version=EVENT_SCHEMA_VERSION,
+            fields=(
+                EventFieldSpec("outcome", "string", required=True),
+                EventFieldSpec("reason", "string", required=False),
+                EventFieldSpec("selected_candidate_id", "string", required=False),
+                EventFieldSpec("report_blob_key", "string", required=False),
+            ),
+        ),
+        "budget.updated": EventSchemaSpec(
+            event_type="budget.updated",
+            schema_version=EVENT_SCHEMA_VERSION,
+            fields=(
+                EventFieldSpec("max_tokens", "integer", required=False),
+                EventFieldSpec("max_cost_usd", "number", required=False),
+                EventFieldSpec("max_wall_seconds", "integer", required=False),
+                EventFieldSpec("max_turns", "integer", required=False),
+            ),
+        ),
     }
 )
 

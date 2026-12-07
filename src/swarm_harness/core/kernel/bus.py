@@ -107,9 +107,12 @@ EventSubscriber = Callable[[Event], None]
 ALLOWED_PLUGIN_EMIT_EVENTS: frozenset[str] = frozenset(
     {
         "phase.exit_condition_met",
+        "phase.started",
+        "phase.ended",
         "diagnostic.raised",
         "agent.health.changed",
         "agent.stalled",
+        "run.intake.started",
     }
 )
 

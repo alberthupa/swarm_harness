@@ -21,6 +21,7 @@ Open source, cross-platform (Linux, macOS, Windows), free to use.
 - [docs/architecture/persistence-and-replay.md](docs/architecture/persistence-and-replay.md) — `StoragePort` adapters (in-memory & SQLite/`events.jsonl`), rebuildable projections, replay/reconnect, and restart reconciliation.
 - [docs/architecture/sessions-and-harnesses.md](docs/architecture/sessions-and-harnesses.md) — `SessionPort`, `FakeSessionAdapter`, `hc` framed JSON-RPC adapter, resolved launch settings recording, and `CodexHarnessDriver`.
 - [docs/architecture/execution-plane.md](docs/architecture/execution-plane.md) — `AgentManager`, `TopologyService` (9 topologies), `MessageRouter`, `SharedStateService`, `InteractionProtocolEngine` + plugins, and `SwarmExecutionDaemon` trust lifecycle.
+- [docs/architecture/control-and-evaluation-planes.md](docs/architecture/control-and-evaluation-planes.md) — `KernelScheduler`, `ObjectiveManager` (D6 intake), `ControlPolicyEngine` + plugins, `DecisionEngine` + plugins (`truth_wins` invariant), `EvaluationGateway` + fake/shell clean-room evaluators, `LifecycleManager`, and `SwarmDaemon`.
 - [docs/adr/0001-record-architecture-decisions.md](docs/adr/0001-record-architecture-decisions.md) — Architecture Decision Records (`docs/adr/`).
 - [docs/runbooks/dev.md](docs/runbooks/dev.md) — local setup, `task check` usage, and contributor workflow.
 
@@ -40,7 +41,7 @@ It must be green before any milestone is closed. See [project.md](project.md) §
 
 ## Status
 
-Active development: M0–M4 complete and reviewed (`PASS`); M4 (execution plane: `AgentManager`, `TopologyService`, `MessageRouter`, `SharedStateService`, `InteractionProtocolEngine` + plugins, trust lifecycle & daemon startup wiring) reviewed & accepted ([M4-check.md](progress/checks/M4-check.md)).
+Active development: M0–M4 complete and reviewed (`PASS`); M5 (control + evaluation planes, kernel scheduler, clean-room shell/fake evaluators, truth-wins invariant, first end-to-end loop on fakes) code landed and awaiting checker review.
 
 ## License
 

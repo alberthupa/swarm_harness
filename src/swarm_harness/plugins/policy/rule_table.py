@@ -1,0 +1,345 @@
+"""Pure rule-table control policy plugin (M5-T3, arch_summary.md §9, §11.3)."""
+
+from __future__ import annotations
+
+import copy
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
+from types import MappingProxyType
+from typing import Any
+
+from swarm_harness.core.domain import (
+    Done,
+    Effects,
+    Event,
+    PluginContext,
+    PluginKind,
+    Primitive,
+    ProposedPrimitive,
+    RunId,
+)
+
+
+def _freeze_mapping(data: Mapping[str, Any]) -> Mapping[str, Any]:
+    if isinstance(data, MappingProxyType):
+        return data
+    return MappingProxyType(copy.deepcopy(dict(data)))
+
+
+@dataclass(frozen=True, slots=True)
+class PolicyRule:
+    """Declarative `(state, evidence) -> ProposedPrimitive` rule."""
+
+    name: str
+    event_type: str
+    when: Mapping[str, Any] = field(default_factory=lambda: MappingProxyType({}))
+    actions: tuple[Mapping[str, Any], ...] = ()
+    once: bool = False
+    justification: str | None = None
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "when", _freeze_mapping(self.when))
+        object.__setattr__(self, "actions", tuple(_freeze_mapping(a) for a in self.actions))
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, Any]) -> PolicyRule:
+        raw_actions = data.get("actions", ())
+        return cls(
+            name=str(data["name"]),
+            event_type=str(data["event_type"]),
+            when=dict(data.get("when", {})),
+            actions=tuple(dict(a) for a in raw_actions),
+            once=bool(data.get("once", False)),
+            justification=(
+                str(data["justification"]) if data.get("justification") is not None else None
+            ),
+        )
+
+
+DEFAULT_ADAPTIVE_RULES: tuple[PolicyRule, ...] = (
+    PolicyRule(
+        name="explore_to_peer_review",
+        event_type="phase.exit_condition_met",
+        when={"interaction_protocol": "independent_exploration"},
+        actions=(
+            {"primitive": "topology.reconfigure", "params": {"graph": "blackboard"}},
+            {"primitive": "interaction.switch", "params": {"protocol": "peer_review"}},
+        ),
+        once=True,
+        justification="Exploration exit condition met; transition to blackboard peer review",
+    ),
+    PolicyRule(
+        name="deliberation_to_peer_review",
+        event_type="phase.exit_condition_met",
+        when={"interaction_protocol": "deliberation"},
+        actions=(
+            {"primitive": "topology.reconfigure", "params": {"graph": "blackboard"}},
+            {"primitive": "interaction.switch", "params": {"protocol": "peer_review"}},
+        ),
+        once=True,
+        justification="Deliberation exit condition met; transition to blackboard peer review",
+    ),
+    PolicyRule(
+        name="peer_review_to_evaluate",
+        event_type="phase.exit_condition_met",
+        when={"interaction_protocol": "peer_review"},
+        actions=({"primitive": "evaluation.request", "params": {"category": "artifact"}},),
+        once=True,
+        justification="Peer review exit condition met; request independent artifact evaluation",
+    ),
+    PolicyRule(
+        name="artifact_eval_to_decision",
+        event_type="evaluation.completed",
+        when={"payload_equals": {"category": "artifact"}},
+        actions=({"primitive": "decision.request", "params": {"reason": "evaluation_completed"}},),
+        once=False,
+        justification="Independent artifact evaluation completed; run decision protocol",
+    ),
+    PolicyRule(
+        name="accepted_decision_to_terminate",
+        event_type="decision.completed",
+        when={"decision_accepted": True},
+        actions=(
+            {
+                "primitive": "run.terminate",
+                "params": {
+                    "outcome": "accepted",
+                    "selected_candidate_id": "$selected_candidate_id",
+                    "reason": "Decision protocol accepted verified candidate",
+                },
+            },
+        ),
+        once=True,
+        justification="Decision protocol accepted a candidate; terminate run cleanly",
+    ),
+)
+
+
+def _latest_artifact_eval(state: Mapping[str, Any], event: Event) -> Mapping[str, Any] | None:
+    if event.type == "evaluation.completed":
+        raw_art = event.payload.get("artifact")
+        if isinstance(raw_art, Mapping):
+            return raw_art
+    eval_results = state.get("evaluations")
+    if isinstance(eval_results, Mapping) and eval_results:
+        latest_id = state.get("latest_eval_id")
+        if isinstance(latest_id, str):
+            rec = eval_results.get(latest_id)
+            if isinstance(rec, Mapping):
+                art = rec.get("artifact")
+                if isinstance(art, Mapping):
+                    return art
+    return None
+
+
+def _max_composite_score(artifact: Mapping[str, Any] | None) -> float | None:
+    if artifact is None:
+        return None
+    scores = artifact.get("scores")
+    if not isinstance(scores, Mapping):
+        return None
+    vals: list[float] = []
+    for entry in scores.values():
+        if isinstance(entry, Mapping):
+            raw = entry.get("composite")
+            if isinstance(raw, (int, float)) and not isinstance(raw, bool):
+                vals.append(float(raw))
+        elif isinstance(entry, (int, float)) and not isinstance(entry, bool):
+            vals.append(float(entry))
+    return max(vals) if vals else None
+
+
+def _any_constraints_satisfied(artifact: Mapping[str, Any] | None) -> bool:
+    if artifact is None:
+        return False
+    constraints = artifact.get("constraints_satisfied")
+    if not isinstance(constraints, Mapping):
+        return False
+    return any(v is True for v in constraints.values())
+
+
+def _rule_matches(rule: PolicyRule, state: Mapping[str, Any], event: Event) -> bool:
+    if rule.event_type != "*" and rule.event_type != event.type:
+        return False
+
+    when = rule.when
+    if not when:
+        return True
+
+    if "status" in when and state.get("status") != when["status"]:
+        return False
+
+    if "topology" in when and state.get("topology") != when["topology"]:
+        return False
+
+    if "decision_protocol" in when and state.get("decision_protocol") != when["decision_protocol"]:
+        return False
+
+    if "interaction_protocol" in when:
+        current_proto = event.payload.get("protocol") or state.get("interaction_protocol")
+        if current_proto != when["interaction_protocol"]:
+            return False
+
+    phases = state.get("phases", ())
+    phase_count = len(phases) if isinstance(phases, (list, tuple)) else 0
+    if "phase_count_eq" in when and phase_count != int(when["phase_count_eq"]):
+        return False
+    if "phase_count_gte" in when and phase_count < int(when["phase_count_gte"]):
+        return False
+    if "phase_count_lte" in when and phase_count > int(when["phase_count_lte"]):
+        return False
+
+    cands = state.get("candidates", {})
+    cand_count = len(cands) if isinstance(cands, Mapping) else 0
+    if "has_candidates" in when and bool(cand_count > 0) is not bool(when["has_candidates"]):
+        return False
+    if "min_candidates" in when and cand_count < int(when["min_candidates"]):
+        return False
+
+    artifact = _latest_artifact_eval(state, event)
+    if "constraints_satisfied" in when and (
+        _any_constraints_satisfied(artifact) is not bool(when["constraints_satisfied"])
+    ):
+        return False
+
+    if "min_composite_score" in when:
+        max_score = _max_composite_score(artifact)
+        if max_score is None or max_score < float(when["min_composite_score"]):
+            return False
+
+    if "decision_accepted" in when:
+        accepted_val = (
+            bool(event.payload.get("accepted"))
+            if event.type == "decision.completed"
+            else bool(state.get("latest_decision_accepted", False))
+        )
+        if accepted_val is not bool(when["decision_accepted"]):
+            return False
+
+    if "recommended_action" in when:
+        rec = event.payload.get("recommended_action")
+        if rec != when["recommended_action"]:
+            return False
+
+    if "payload_equals" in when and isinstance(when["payload_equals"], Mapping):
+        for key, expected in when["payload_equals"].items():
+            if event.payload.get(key) != expected:
+                return False
+
+    return True
+
+
+def _resolve_action_params(
+    raw_params: Mapping[str, Any],
+    state: Mapping[str, Any],
+    event: Event,
+) -> dict[str, Any]:
+    resolved: dict[str, Any] = {}
+    for key, val in raw_params.items():
+        if val == "$selected_candidate_id":
+            cand = event.payload.get("selected_candidate_id") or state.get("selected_candidate_id")
+            if cand is not None:
+                resolved[key] = str(cand)
+        elif val == "$candidate_id":
+            cand = event.payload.get("candidate_id")
+            if cand is not None:
+                resolved[key] = str(cand)
+        else:
+            resolved[key] = copy.deepcopy(val)
+    return resolved
+
+
+def evaluate_rule_table(
+    rules: Sequence[PolicyRule],
+    state: Mapping[str, Any],
+    event: Event,
+    *,
+    fired_once: set[str] | None = None,
+) -> tuple[ProposedPrimitive, ...]:
+    """Pure function mapping `(rules, state, event)` to proposed primitives."""
+    proposals: list[ProposedPrimitive] = []
+    for rule in rules:
+        if rule.once and fired_once is not None and rule.name in fired_once:
+            continue
+        if not _rule_matches(rule, state, event):
+            continue
+        for action in rule.actions:
+            prim_name = str(action["primitive"])
+            raw_params = action.get("params", {})
+            params = (
+                _resolve_action_params(raw_params, state, event)
+                if isinstance(raw_params, Mapping)
+                else {}
+            )
+            proposals.append(
+                ProposedPrimitive(
+                    primitive=Primitive(name=prim_name, params=params),
+                    justification=rule.justification or f"rule:{rule.name}",
+                    cause=event.event_id,
+                )
+            )
+        if rule.once and fired_once is not None:
+            fired_once.add(rule.name)
+    return tuple(proposals)
+
+
+class RuleTableControlPolicy:
+    """Deterministic adaptive control policy driven by a declarative rule table (arch §9, §11.3)."""
+
+    @property
+    def id(self) -> str:
+        return "rule_table"
+
+    @property
+    def version(self) -> str:
+        return "1.0.0"
+
+    @property
+    def kind(self) -> PluginKind:
+        return PluginKind.CONTROL_POLICY
+
+    @property
+    def config_schema(self) -> Mapping[str, Any]:
+        return {
+            "type": "object",
+            "properties": {
+                "rules": {"type": "array"},
+            },
+        }
+
+    def __init__(self) -> None:
+        self._rules_by_run: dict[RunId, tuple[PolicyRule, ...]] = {}
+        self._fired_once: dict[RunId, set[str]] = {}
+
+    def on_activate(self, ctx: PluginContext, config: Mapping[str, Any]) -> Effects:
+        raw_rules = config.get("rules")
+        if isinstance(raw_rules, (list, tuple)) and raw_rules:
+            parsed: list[PolicyRule] = []
+            for item in raw_rules:
+                if isinstance(item, PolicyRule):
+                    parsed.append(item)
+                elif isinstance(item, Mapping):
+                    parsed.append(PolicyRule.from_dict(item))
+            self._rules_by_run[ctx.run_id] = tuple(parsed)
+        else:
+            self._rules_by_run[ctx.run_id] = DEFAULT_ADAPTIVE_RULES
+        self._fired_once[ctx.run_id] = set()
+        return ()
+
+    def on_event(self, ctx: PluginContext, event: Event) -> Effects:
+        rules = self._rules_by_run.get(ctx.run_id, DEFAULT_ADAPTIVE_RULES)
+        fired = self._fired_once.setdefault(ctx.run_id, set())
+        return evaluate_rule_table(rules, ctx.state, event, fired_once=fired)
+
+    def on_deactivate(self, ctx: PluginContext) -> Effects:
+        fired = sorted(self._fired_once.pop(ctx.run_id, set()))
+        self._rules_by_run.pop(ctx.run_id, None)
+        return (Done(result={"policy": self.id, "fired_once_rules": fired}),)
+
+
+__all__ = [
+    "DEFAULT_ADAPTIVE_RULES",
+    "PolicyRule",
+    "RuleTableControlPolicy",
+    "evaluate_rule_table",
+]

@@ -159,9 +159,11 @@ def test_plugin_purity_harness_accepts_pure_effects_and_rejects_impure_output() 
 
 @pytest.mark.arch
 def test_all_builtin_plugins_return_only_pure_effects_under_frozen_context() -> None:
-    """Every built-in topology and interaction plugin must be strictly pure (arch §3.2, §9)."""
+    """Every built-in topology, interaction, decision, and policy plugin must be strictly pure."""
     from swarm_harness.core.kernel import ReadOnlyPluginContext
+    from swarm_harness.plugins.decision import create_builtin_decision_plugins
     from swarm_harness.plugins.interaction import create_builtin_interaction_plugins
+    from swarm_harness.plugins.policy import create_builtin_policy_plugins
     from swarm_harness.plugins.topology import create_all_topology_plugins
 
     class _Clock:
@@ -181,6 +183,9 @@ def test_all_builtin_plugins_return_only_pure_effects_under_frozen_context() -> 
             "candidates": {},
             "hypotheses": {},
             "posts": [],
+            "evaluations": {},
+            "phases": [],
+            "decisions": [],
         },
     )
     sample_event = Event(
@@ -196,8 +201,10 @@ def test_all_builtin_plugins_return_only_pure_effects_under_frozen_context() -> 
     all_plugins: tuple[PluginInterface, ...] = (
         *create_all_topology_plugins(),
         *create_builtin_interaction_plugins(),
+        *create_builtin_decision_plugins(),
+        *create_builtin_policy_plugins(),
     )
-    assert len(all_plugins) == 12
+    assert len(all_plugins) == 20
     for plugin in all_plugins:
         assert isinstance(plugin, PluginInterface)
         assert_plugin_effects_pure(plugin.on_activate(ctx, {}))

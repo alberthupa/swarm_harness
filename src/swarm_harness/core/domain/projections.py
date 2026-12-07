@@ -10,6 +10,12 @@ from typing import Any
 
 from swarm_harness.core.domain.authority import ApprovalMode
 from swarm_harness.core.domain.ids import PhaseId, RunId
+from swarm_harness.core.domain.lifecycle import (
+    ConfigRevision,
+    DecisionRecord,
+    ObjectiveRevision,
+    PhaseRecord,
+)
 from swarm_harness.core.domain.session import (
     HarnessCapabilityDescriptor,
     ResolvedLaunchSettings,
@@ -21,6 +27,8 @@ PROJECTION_TOPOLOGY = "topology"
 PROJECTION_BUDGET = "budget"
 PROJECTION_CANDIDATES = "candidates"
 PROJECTION_SHARED_STATE = "shared_state"
+PROJECTION_CONTROL = "control"
+PROJECTION_EVALUATION = "evaluation"
 
 ALL_PROJECTION_NAMES: tuple[str, ...] = (
     PROJECTION_RUN_STATE,
@@ -29,6 +37,8 @@ ALL_PROJECTION_NAMES: tuple[str, ...] = (
     PROJECTION_BUDGET,
     PROJECTION_CANDIDATES,
     PROJECTION_SHARED_STATE,
+    PROJECTION_CONTROL,
+    PROJECTION_EVALUATION,
 )
 
 DEFAULT_REVISIONS: Mapping[str, int] = MappingProxyType(
@@ -760,6 +770,150 @@ class SharedStateProjection:
 
 
 @dataclass(frozen=True, slots=True)
+class ControlProjection:
+    """Projected objectives, configs, phases, decisions, escalations, and final report (M5)."""
+
+    run_id: RunId
+    at_seq: int = 0
+    objectives: tuple[ObjectiveRevision, ...] = ()
+    approved_objective_revision: int | None = None
+    configs: tuple[ConfigRevision, ...] = ()
+    approved_config_revision: int | None = None
+    control_policy: str | None = None
+    control_policy_config: Mapping[str, Any] = field(default_factory=lambda: MappingProxyType({}))
+    phases: tuple[PhaseRecord, ...] = ()
+    decisions: tuple[DecisionRecord, ...] = ()
+    escalations: tuple[Mapping[str, Any], ...] = ()
+    final_report: Mapping[str, Any] | None = None
+
+    def __post_init__(self) -> None:
+        object.__setattr__(
+            self,
+            "control_policy_config",
+            _freeze_mapping(self.control_policy_config),
+        )
+        object.__setattr__(
+            self,
+            "escalations",
+            tuple(_freeze_mapping(e) for e in self.escalations),
+        )
+        if self.final_report is not None:
+            object.__setattr__(self, "final_report", _freeze_mapping(self.final_report))
+
+    @property
+    def latest_objective(self) -> ObjectiveRevision | None:
+        return self.objectives[-1] if self.objectives else None
+
+    @property
+    def latest_config(self) -> ConfigRevision | None:
+        return self.configs[-1] if self.configs else None
+
+    @property
+    def latest_decision(self) -> DecisionRecord | None:
+        return self.decisions[-1] if self.decisions else None
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "run_id": str(self.run_id),
+            "at_seq": self.at_seq,
+            "objectives": [o.to_dict() for o in self.objectives],
+            "approved_objective_revision": self.approved_objective_revision,
+            "configs": [c.to_dict() for c in self.configs],
+            "approved_config_revision": self.approved_config_revision,
+            "control_policy": self.control_policy,
+            "control_policy_config": copy.deepcopy(dict(self.control_policy_config)),
+            "phases": [p.to_dict() for p in self.phases],
+            "decisions": [d.to_dict() for d in self.decisions],
+            "escalations": [copy.deepcopy(dict(e)) for e in self.escalations],
+            "final_report": (
+                copy.deepcopy(dict(self.final_report)) if self.final_report is not None else None
+            ),
+        }
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, Any]) -> ControlProjection:
+        raw_report = data.get("final_report")
+        return cls(
+            run_id=RunId(str(data["run_id"])),
+            at_seq=int(data.get("at_seq", 0)),
+            objectives=tuple(ObjectiveRevision.from_dict(o) for o in data.get("objectives", ())),
+            approved_objective_revision=(
+                int(data["approved_objective_revision"])
+                if data.get("approved_objective_revision") is not None
+                else None
+            ),
+            configs=tuple(ConfigRevision.from_dict(c) for c in data.get("configs", ())),
+            approved_config_revision=(
+                int(data["approved_config_revision"])
+                if data.get("approved_config_revision") is not None
+                else None
+            ),
+            control_policy=(
+                str(data["control_policy"]) if data.get("control_policy") is not None else None
+            ),
+            control_policy_config=dict(data.get("control_policy_config", {})),
+            phases=tuple(PhaseRecord.from_dict(p) for p in data.get("phases", ())),
+            decisions=tuple(DecisionRecord.from_dict(d) for d in data.get("decisions", ())),
+            escalations=tuple(dict(e) for e in data.get("escalations", ())),
+            final_report=dict(raw_report) if isinstance(raw_report, Mapping) else None,
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class EvaluationProjection:
+    """Projected evaluator configurations, requests, and verified evaluation results (M5)."""
+
+    run_id: RunId
+    at_seq: int = 0
+    evaluators: tuple[Mapping[str, Any], ...] = ()
+    requests: Mapping[str, Mapping[str, Any]] = field(default_factory=lambda: MappingProxyType({}))
+    results: Mapping[str, Mapping[str, Any]] = field(default_factory=lambda: MappingProxyType({}))
+    latest_eval_id: str | None = None
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "evaluators", tuple(_freeze_mapping(e) for e in self.evaluators))
+        if not isinstance(self.requests, MappingProxyType):
+            object.__setattr__(
+                self,
+                "requests",
+                MappingProxyType(
+                    {str(k): _freeze_mapping(v) for k, v in sorted(self.requests.items())}
+                ),
+            )
+        if not isinstance(self.results, MappingProxyType):
+            object.__setattr__(
+                self,
+                "results",
+                MappingProxyType(
+                    {str(k): _freeze_mapping(v) for k, v in sorted(self.results.items())}
+                ),
+            )
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "run_id": str(self.run_id),
+            "at_seq": self.at_seq,
+            "evaluators": [copy.deepcopy(dict(e)) for e in self.evaluators],
+            "requests": {k: copy.deepcopy(dict(v)) for k, v in sorted(self.requests.items())},
+            "results": {k: copy.deepcopy(dict(v)) for k, v in sorted(self.results.items())},
+            "latest_eval_id": self.latest_eval_id,
+        }
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, Any]) -> EvaluationProjection:
+        return cls(
+            run_id=RunId(str(data["run_id"])),
+            at_seq=int(data.get("at_seq", 0)),
+            evaluators=tuple(dict(e) for e in data.get("evaluators", ())),
+            requests={str(k): dict(v) for k, v in dict(data.get("requests", {})).items()},
+            results={str(k): dict(v) for k, v in dict(data.get("results", {})).items()},
+            latest_eval_id=(
+                str(data["latest_eval_id"]) if data.get("latest_eval_id") is not None else None
+            ),
+        )
+
+
+@dataclass(frozen=True, slots=True)
 class RunProjectionSet:
     """Coherent bundle of all rebuildable projections at a single sequence number."""
 
@@ -771,6 +925,42 @@ class RunProjectionSet:
     budget: BudgetProjection
     candidates: CandidatesProjection
     shared_state: SharedStateProjection
+    control: ControlProjection = field(init=False)
+    evaluation: EvaluationProjection = field(init=False)
+
+    def __init__(
+        self,
+        run_id: RunId,
+        at_seq: int,
+        run_state: RunStateProjection,
+        roster: RosterProjection,
+        topology: TopologyProjection,
+        budget: BudgetProjection,
+        candidates: CandidatesProjection,
+        shared_state: SharedStateProjection,
+        control: ControlProjection | None = None,
+        evaluation: EvaluationProjection | None = None,
+    ) -> None:
+        object.__setattr__(self, "run_id", run_id)
+        object.__setattr__(self, "at_seq", at_seq)
+        object.__setattr__(self, "run_state", run_state)
+        object.__setattr__(self, "roster", roster)
+        object.__setattr__(self, "topology", topology)
+        object.__setattr__(self, "budget", budget)
+        object.__setattr__(self, "candidates", candidates)
+        object.__setattr__(self, "shared_state", shared_state)
+        object.__setattr__(
+            self,
+            "control",
+            control if control is not None else ControlProjection(run_id=run_id, at_seq=at_seq),
+        )
+        object.__setattr__(
+            self,
+            "evaluation",
+            evaluation
+            if evaluation is not None
+            else EvaluationProjection(run_id=run_id, at_seq=at_seq),
+        )
 
     def as_projection_map(self) -> dict[str, dict[str, Any]]:
         """Serialize as named projection dicts suitable for StoragePort persistence."""
@@ -781,6 +971,8 @@ class RunProjectionSet:
             PROJECTION_BUDGET: self.budget.to_dict(),
             PROJECTION_CANDIDATES: self.candidates.to_dict(),
             PROJECTION_SHARED_STATE: self.shared_state.to_dict(),
+            PROJECTION_CONTROL: self.control.to_dict(),
+            PROJECTION_EVALUATION: self.evaluation.to_dict(),
         }
 
     def to_dict(self) -> dict[str, Any]:
@@ -807,6 +999,18 @@ class RunProjectionSet:
             if raw_shared is not None
             else SharedStateProjection(run_id=run_id, at_seq=run_state.at_seq)
         )
+        raw_control = data.get(PROJECTION_CONTROL)
+        control = (
+            ControlProjection.from_dict(raw_control)
+            if raw_control is not None
+            else ControlProjection(run_id=run_id, at_seq=run_state.at_seq)
+        )
+        raw_eval = data.get(PROJECTION_EVALUATION)
+        evaluation = (
+            EvaluationProjection.from_dict(raw_eval)
+            if raw_eval is not None
+            else EvaluationProjection(run_id=run_id, at_seq=run_state.at_seq)
+        )
         seqs = {
             run_state.at_seq,
             roster.at_seq,
@@ -814,6 +1018,8 @@ class RunProjectionSet:
             budget.at_seq,
             candidates.at_seq,
             shared_state.at_seq,
+            control.at_seq,
+            evaluation.at_seq,
         }
         if len(seqs) != 1:
             msg = f"Inconsistent projection at_seq values for run '{run_id}': {sorted(seqs)}"
@@ -827,6 +1033,8 @@ class RunProjectionSet:
             budget=budget,
             candidates=candidates,
             shared_state=shared_state,
+            control=control,
+            evaluation=evaluation,
         )
 
     @classmethod
@@ -840,6 +1048,8 @@ __all__ = [
     "DEFAULT_REVISIONS",
     "PROJECTION_BUDGET",
     "PROJECTION_CANDIDATES",
+    "PROJECTION_CONTROL",
+    "PROJECTION_EVALUATION",
     "PROJECTION_ROSTER",
     "PROJECTION_RUN_STATE",
     "PROJECTION_SHARED_STATE",
@@ -852,6 +1062,8 @@ __all__ = [
     "BudgetProjection",
     "CandidateRecord",
     "CandidatesProjection",
+    "ControlProjection",
+    "EvaluationProjection",
     "HypothesisRecord",
     "RosterProjection",
     "RunProjectionSet",

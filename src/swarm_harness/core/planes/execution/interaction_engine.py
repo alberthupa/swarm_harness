@@ -31,6 +31,7 @@ from swarm_harness.core.kernel import (
     CommandContext,
     EmittedEvent,
     HandlerOutput,
+    KernelScheduler,
     PluginRegistry,
     ReadOnlyPluginContext,
     validate_plugin_effects,
@@ -122,10 +123,12 @@ class InteractionProtocolEngine:
         bus: CommandBus,
         plugin_registry: PluginRegistry,
         *,
+        scheduler: KernelScheduler | None = None,
         dispatch_proposals: bool = False,
     ) -> None:
         self._bus = bus
         self._registry = plugin_registry
+        self._scheduler = scheduler
         self._dispatch_proposals = dispatch_proposals
         self._active_plugins: dict[RunId, PluginInterface] = {}
         self._active_configs: dict[RunId, dict[str, Any]] = {}
@@ -135,7 +138,10 @@ class InteractionProtocolEngine:
 
         self._bus.register_handler("interaction.switch", self._handle_switch)
         self._bus.register_handler("interaction.show", self._handle_show)
-        self._unsubscribe = self._bus.subscribe(self._on_committed_event)
+        if self._scheduler is not None:
+            self._unsubscribe = self._scheduler.subscribe(self._on_committed_event)
+        else:
+            self._unsubscribe = self._bus.subscribe(self._on_committed_event)
 
     def close(self) -> None:
         """Detach event subscription from CommandBus."""

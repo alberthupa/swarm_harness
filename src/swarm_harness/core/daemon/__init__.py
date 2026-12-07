@@ -1,5 +1,9 @@
 """Composition root: wires concrete adapters and plugins into domain ports."""
 
-from swarm_harness.core.daemon.runtime import StartupReconciliationReport, SwarmExecutionDaemon
+from swarm_harness.core.daemon.runtime import (
+    StartupReconciliationReport,
+    SwarmDaemon,
+    SwarmExecutionDaemon,
+)
 
-__all__ = ["StartupReconciliationReport", "SwarmExecutionDaemon"]
+__all__ = ["StartupReconciliationReport", "SwarmDaemon", "SwarmExecutionDaemon"]

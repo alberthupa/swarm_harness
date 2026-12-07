@@ -168,6 +168,26 @@ def test_ast_guard_catches_forbidden_domain_imports(tmp_path: Path) -> None:
             "import swarm_harness.plugins.topology\n",
             "Dimension plugins are mutually independent",
         ),
+        (
+            "core/planes/control/_bad_eval_import.py",
+            "import swarm_harness.core.planes.evaluation\n",
+            "Planes are isolated from each other",
+        ),
+        (
+            "core/planes/evaluation/_bad_control_import.py",
+            "import swarm_harness.core.planes.control\n",
+            "Planes are isolated from each other",
+        ),
+        (
+            "plugins/decision/_bad_policy_import.py",
+            "import swarm_harness.plugins.policy\n",
+            "Dimension plugins are mutually independent",
+        ),
+        (
+            "adapters/evaluator_shell/_bad_fake_import.py",
+            "import swarm_harness.adapters.evaluator_fake\n",
+            "Concrete adapters are independent leaves",
+        ),
     ],
 )
 def test_import_linter_rejects_forbidden_imports(
