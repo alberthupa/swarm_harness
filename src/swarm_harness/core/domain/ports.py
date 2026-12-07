@@ -28,6 +28,15 @@ from swarm_harness.core.domain.session import (
     TrustLease,
     TrustReconciliationReport,
 )
+from swarm_harness.core.domain.workspace import (
+    BundleOutcome,
+    CommitOutcome,
+    MergeOutcome,
+    PromoteOutcome,
+    RunRootInfo,
+    TreeInfo,
+    TreeKind,
+)
 
 
 @runtime_checkable
@@ -266,21 +275,75 @@ class StoragePort(Protocol):
 
 @runtime_checkable
 class WorkspacePort(Protocol):
-    """Port for multi-tree git/directory workspace management (arch_summary.md §10.5.1)."""
+    """Port for the run's git forest (arch_summary.md §10.5, §10.5.1, §13.2; M7, ADR 0015).
 
-    def create(self, run_id: RunId, name: str, *, base_ref: str) -> str: ...
+    Refs accepted wherever a `ref` is taken: `"base"` (the run's pinned `base_sha`), a tree id
+    (that tree's current head), or a backend ref/commit id. Every mutating call returns the
+    resulting commit id so callers can record it in the event log.
+    """
 
-    def checkout(self, run_id: RunId, tree_id: str, ref: str) -> str: ...
+    def init_run(self, run_id: RunId, *, source: str, base_ref: str = "HEAD") -> RunRootInfo:
+        """Materialize the run root pinned at `base_ref` of `source` (shadow repo if not git)."""
+        ...
 
-    def branch(self, run_id: RunId, source_tree: str, new_name: str) -> str: ...
+    def create(
+        self,
+        run_id: RunId,
+        tree_id: str,
+        *,
+        base_ref: str,
+        kind: TreeKind = TreeKind.CANDIDATE,
+        owner_agent_id: str | None = None,
+    ) -> TreeInfo: ...
 
-    def merge(self, run_id: RunId, target_tree: str, source_ref: str) -> Mapping[str, Any]: ...
+    def checkout(self, run_id: RunId, tree_id: str, ref: str) -> TreeInfo: ...
+
+    def branch(
+        self,
+        run_id: RunId,
+        source_tree: str,
+        new_tree_id: str,
+        *,
+        kind: TreeKind = TreeKind.CANDIDATE,
+        owner_agent_id: str | None = None,
+    ) -> TreeInfo: ...
+
+    def commit(self, run_id: RunId, tree_id: str, message: str) -> CommitOutcome: ...
+
+    def merge(self, run_id: RunId, target_tree: str, source_ref: str) -> MergeOutcome:
+        """Merge `source_ref` into `target_tree`; a conflict leaves the tree head unchanged."""
+        ...
 
     def diff(self, run_id: RunId, base_ref: str, head_ref: str) -> str: ...
 
-    def promote(self, run_id: RunId, tree_id: str, target_ref: str) -> str: ...
+    def promote(self, run_id: RunId, tree_id: str, target_ref: str) -> PromoteOutcome: ...
 
-    def list_trees(self, run_id: RunId) -> Sequence[Mapping[str, Any]]: ...
+    def list_trees(self, run_id: RunId) -> Sequence[TreeInfo]: ...
+
+    def resolve(self, run_id: RunId, ref: str) -> str: ...
+
+    def read_file(self, run_id: RunId, ref: str, path: str) -> str | None:
+        """Content of `path` at commit `ref` (None when absent) — read-only peer inspection."""
+        ...
+
+    def bind_view(self, run_id: RunId, agent_id: str, tree_id: str) -> str:
+        """Point the agent's stable view path (`trees/view/<agent>`) at a tree; return it."""
+        ...
+
+    def bundle(self, run_id: RunId) -> BundleOutcome:
+        """Capture every tree and commit of the forest into the run's `repo.bundle`."""
+        ...
+
+    def restore(
+        self,
+        run_id: RunId,
+        bundle_path: str,
+        trees: Sequence[TreeInfo],
+        *,
+        base_sha: str,
+    ) -> Sequence[TreeInfo]:
+        """Rebuild the forest from `repo.bundle` with each tree at its recorded head."""
+        ...
 
 
 __all__ = [
