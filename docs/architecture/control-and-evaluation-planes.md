@@ -27,7 +27,8 @@ authoritative state outside `CommandBus` projections:
 | --- | --- | --- |
 | `ObjectiveManager` | `core/planes/control/objective_manager.py` | `run.create`, `objective.{propose,amend,approve,show}`, `config.{propose,amend,approve,show}`, `start_intake` (D6 star intake), `apply_approved_config` |
 | `ControlPolicyEngine` | `core/planes/control/policy_engine.py` | Runs `CONTROL_POLICY` plugins (`static`, `rule_table`, `hybrid`) under deep-frozen `ReadOnlyPluginContext`; enforces `ProposedPrimitive`-only return contract, anti-thrash cooldowns, and `AuthorityGuard` routing |
-| `DecisionEngine` | `core/planes/control/decision_engine.py` | `decision.{switch,request,result}`; runs `DECISION` plugins (`none`, `unanimity`, `majority`, `best_of_n`, `truth_wins`); enforces core truth-wins invariant on `decision.result` |
+| `DecisionEngine` | `core/planes/control/decision_engine.py` | `decision.{switch,request,result}`; runs `DECISION` plugins (`none`, `unanimity`, `majority`, `best_of_n`, `truth_wins`, `delegated`; M9: `weighted`, `pareto`, `satisficing`, `argument_based`, `agentic_subrun`); enforces the core truth-wins invariant on `decision.result` (satisficing included); routes `subrun.reported` to the active plugin |
+| `ForkService` | `core/planes/control/fork_service.py` | `run.fork` (records `run.forked`), materializes the child (forest from a covering `repo.bundle`, `CommandBus.seed_forked_run`, runtime re-activation, `config_overrides` + `apply` as the forking actor), internal `subrun.report` for decision sub-runs; reconciled on boot. [ADR 0018](../adr/0018-counterfactual-fork-and-agentic-sub-runs.md) |
 | `LifecycleManager` | `core/planes/control/lifecycle_manager.py` | `run.{pause,resume,terminate,status}`, `budget.{set,show}`, `escalate`; enforces truth-wins gate on `run.terminate(accepted)`; stops active sessions via `session.stop` and persists `FinalRunReport` to projection + `final_report.json` blob |
 
 ## Evaluation Plane (`core/planes/evaluation/`) & Adapters
@@ -45,11 +46,19 @@ authoritative state outside `CommandBus` projections:
   strict timeout and captured stdout/stderr + optional JSON metrics.
 - Both `FakeEvaluatorAdapter` and `ShellEvaluatorAdapter` pass the shared `EvaluatorPort`
   conformance kit (`tests/contract/evaluator_conformance.py`).
+- **Process diagnostics (M9-T4, [ADR 0019](../adr/0019-m9-dimension-matrix-and-process-diagnostics.md))**:
+  `DiagnosticEngine` (`core/planes/evaluation/diagnostics.py`) feeds every committed event to the
+  `DIAGNOSTIC` plugins (`plugins/diagnostic`: `premature_convergence`, `minority_neglect`,
+  `stagnation`, `excessive_communication`). It records only `diagnostic.raised` (actor
+  `service:diagnostic:<id>`, once per subject, with evidence and a `suggested_primitive`) and
+  never acts. The rule table adopts suggestions only through the opt-in
+  `DIAGNOSTIC_ADAPTIVE_RULES` (`$suggested_primitive`). Findings fold into
+  `evaluation.diagnostics`. Fixture traces: `tests/integration/fixtures/diagnostics/`.
 
 ## Three-Plane Composition Root (`core/daemon/runtime.py`)
 
 `SwarmDaemon` wires `CommandBus`, `KernelScheduler`, `CompositeEffectDispatcher`
 (`SessionSpawnEffectDispatcher` + `ReportPersistEffectDispatcher`), all Execution, Control,
 and Evaluation plane services, and all built-in plugins (`topology`, `interaction`,
-`decision`, `policy`). See `tests/integration/test_end_to_end_loop_fakes.py` for full
+`decision`, `policy`, `diagnostic`), plus the `ForkService` and `DiagnosticEngine` (M9). See `tests/integration/test_end_to_end_loop_fakes.py` for full
 deterministic multi-phase aim→result runs and SQLite event-log replay verification.

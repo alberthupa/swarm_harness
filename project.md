@@ -101,7 +101,7 @@ blocked. Update the *Status* and *Reviewed by* columns when a milestone closes.
 | M6 — Prototype parity, health, limits, durability | [x] | [x] | PASS-WITH-NITS (nits resolved) | Reviewed ([M6-check.md](progress/checks/M6-check.md)); finding 1 (departed-peer abort) + nit 2 fixed, nit 3 not reproducible (guarded by test), nit 4 accepted; tag `m6-done` |
 | M7 — Git multi-tree model + workspace manager | [x] | [x] | PASS | Reviewed & re-checked ([M7-check.md](progress/checks/M7-check.md)): B1/N1/N2 fixed, regression in the wired suite, `task check` green; T1–T4 PASS; tag `m7-done` |
 | M8 — Cockpit TUI, operator agent, client protocol | [x] | [x] | PASS | Reviewed & re-checked ([M8-check.md](progress/checks/M8-check.md)): initial FAIL (B1 `daemon stop` reply race, N1 cockpit reconnect, N2, palette nit) all fixed; fix is load-bearing (real-process regression fails pre-fix); `task check` green (core 473, arch 37, integration 111, event-contract 4); tag `m8-done` |
-| M9 — Full dimension matrix, diagnostics, replay/fork | [ ] | [ ] | — | |
+| M9 — Full dimension matrix, diagnostics, replay/fork | [~] | [x] | — (awaiting checker) | Implemented on branch `m09-dimension-matrix-diagnostics-fork` ([progress/M9.md](progress/M9.md)); `task check` green (core 581, arch 37, integration 135, event-contract 4); ADRs 0018/0019; not merged yet |
 | M10 — RSI, benchmark suite, run history analytics | [ ] | [ ] | — | |
 | M11 — Web sibling, packaging, release | [ ] | [ ] | — | |
 
@@ -728,28 +728,28 @@ Reference: arch_summary §14 (clients/interfaces), §5.1 clients, §7.1 approval
 **Goal:** all topologies/interactions/decisions; process diagnostics; replay
 scrubber and counterfactual fork.
 
-Status: [ ]
+Status: [~] — implemented, awaiting checker
 
 Reference: arch_summary §9, §10.3, §10.4, §12.3 (diagnostics), §13.4
 (replay/fork).
 
 **Tasks**
 
-- [ ] **M9-T1 — Remaining topologies** (hierarchy, sparse, linear, hybrid) +
+- [x] **M9-T1 — Remaining topologies** (hierarchy, sparse, linear, hybrid) +
   matrix tests.
-- [ ] **M9-T2 — Remaining interactions** (delegation, negotiation, synthesis,
+- [x] **M9-T2 — Remaining interactions** (delegation, negotiation, synthesis,
   emergent, adversarial, blackboard collaboration).
-- [ ] **M9-T3 — Remaining decisions** (weighted, Pareto, argument-based,
+- [x] **M9-T3 — Remaining decisions** (weighted, Pareto, argument-based,
   satisficing, agentic sub-run / fork).
-- [ ] **M9-T4 — Process diagnostics** (premature convergence, minority neglect,
+- [x] **M9-T4 — Process diagnostics** (premature convergence, minority neglect,
   stagnation, chatter) + `diagnostic.*` events.
-- [ ] **M9-T5 — Replay scrubber + `swarm fork --at-seq`.**
+- [x] **M9-T5 — Replay scrubber + `swarm fork --at-seq`.**
   - DoD per task: plugin conformance suite passes for each new plugin; diagnostics
   have fixture traces; fork reproduces and diverges correctly from `repo.bundle`.
 
 **Milestone M9 DoD**
-- [ ] Every dimension in arch §17.1 "Later" moved to implemented (or explicitly
-  deferred with an ADR).
+- [x] Every dimension in arch §17.1 "Later" moved to implemented (or explicitly
+  deferred with an ADR): ADR 0019 §5.
 - [ ] Tag `m9-done` pushed; progress logged.
 
 ---

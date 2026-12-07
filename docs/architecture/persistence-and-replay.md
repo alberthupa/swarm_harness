@@ -58,6 +58,29 @@ from committed `Event` records via `apply_event_to_projections()` and
   implements `snapshot + after_seq` reconnect semantics for stateless clients.
 - `ReplayEngine.rebuild_projections(run_id)` folds from offset 0 and refreshes
   all five persisted projections.
+- `ReplayScrubber(run_id, events)` (M9-T5) gives random access for the scrubber.
+  - `frame(at_seq)` returns the event at that seq, every projection, and the names of the
+    projections it changed.
+  - `timeline()` lists landmark events.
+  - It checkpoints every 64 events, so stepping in either direction refolds at most one
+    window.
+  - Served read-only as `run.replay` / `run.timeline`; used by `swarm replay` and the cockpit.
+  - `tests/module/test_replay_scrubber.py` checks every frame against the live projections at
+    that seq.
+
+## Counterfactual forks (M9-T5, ADR 0018)
+
+- A fork's log is the parent's events `1..N` plus `run.fork.seeded`.
+  - Events are copied with their type, payload, actor, timestamp and phase; ids are re-keyed to
+    the child.
+  - Written atomically by `CommandBus.seed_forked_run` at `expected_last_seq = 0`.
+- Replaying a child therefore reproduces the parent at `N` with no special case.
+- `run.fork.seeded`:
+  - detaches every agent;
+  - applies the budget slice;
+  - rewrites tree paths to the child's forest, which is restored from a `repo.bundle` covering
+    `N`.
+- `run_state.lineage` links parent and children.
 
 ## Atomic commits, ordered post-commit dispatch, and restart reconciliation
 
