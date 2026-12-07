@@ -150,6 +150,9 @@ class ConfigProposeParams(TypedDict, total=False):
     agents: Required[list[dict[str, Any]]]
     control_policy: NotRequired[str]
     evaluators: NotRequired[list[dict[str, Any]]]
+    interaction_config: NotRequired[dict[str, Any]]
+    decision_config: NotRequired[dict[str, Any]]
+    control_policy_config: NotRequired[dict[str, Any]]
 
 
 class ConfigAmendParams(TypedDict, total=False):

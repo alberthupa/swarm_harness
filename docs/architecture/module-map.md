@@ -16,7 +16,8 @@ architecture defined in [arch_summary.md](../../arch_summary.md) (§5 and §15).
 | Control API gateway | `swarm_harness.core.api` | `core.kernel`, `core.domain` | Primitive registry export, framed JSON-RPC 2.0, MCP mapping, WebSocket/SSE. |
 | Composition root | `swarm_harness.core.daemon` | any internal package | Wires concrete adapters and discovered plugins into domain ports. Never imported by any other package. |
 | Dimension plugins | `swarm_harness.plugins.*` | `core.domain` | `topology`, `interaction`, `decision`, `evaluator`, `diagnostic`, `health`, `policy`. Reactive, side-effect-free (`Effects` only). |
-| Driven adapters | `swarm_harness.adapters.*` | `core.domain` | Independent leaves implementing domain ports: `session_hc`, `session_fake`, `harness_{claude,codex,opencode,pi,agy}`, `storage_memory`, `storage_sqlite`, `workspace_git`, `evaluator_{fake,shell,llm}`. |
+| Driven adapters | `swarm_harness.adapters.*` | `core.domain` | Independent leaves implementing domain ports: `session_hc`, `session_fake`, `harness_{claude,codex,opencode,pi,agy}`, `harness_fake` (deterministic driver for any harness id), `storage_memory`, `storage_sqlite`, `workspace_git`, `evaluator_{fake,shell,llm}`. |
+| Run presets | `swarm_harness.presets` | *(none; stdlib only)* | Committed run configs as pure data (`swarm_debate.json` = prototype parity, see [prototype-parity.md](prototype-parity.md)). |
 | Stateless clients | `swarm_harness.clients.*` | *(wire protocol only)* | `cli`, `tui`, `agent_tool`, `operator`. Must not import `core`, `plugins`, or `adapters`. |
 
 ## Enforced architectural boundaries

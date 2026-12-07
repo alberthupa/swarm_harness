@@ -26,6 +26,7 @@ from swarm_harness.core.domain.decision import (
     find_verified_independent_evaluation,
 )
 from swarm_harness.core.domain.effects import (
+    INTERACTION_CLOCK_TIMER_KIND,
     AgentDirective,
     Done,
     Effect,
@@ -173,6 +174,7 @@ from swarm_harness.core.domain.registry import (
     PrimitiveCategory,
     PrimitiveSpec,
 )
+from swarm_harness.core.domain.review import RevisionStances, resolve_revision_stances
 from swarm_harness.core.domain.session import (
     LABEL_SWARM_AGENT,
     LABEL_SWARM_HARNESS,
@@ -222,6 +224,7 @@ __all__ = [
     "DEFAULT_PROTECTED_PATHS",
     "DEFAULT_REVISIONS",
     "EVENT_SCHEMA_VERSION",
+    "INTERACTION_CLOCK_TIMER_KIND",
     "INTERNAL_PRIMITIVE_NAMES",
     "LABEL_SWARM_AGENT",
     "LABEL_SWARM_HARNESS",
@@ -336,6 +339,7 @@ __all__ = [
     "ReconciliationReport",
     "ResolvedLaunchPlan",
     "ResolvedLaunchSettings",
+    "RevisionStances",
     "RosterProjection",
     "RunId",
     "RunLifecycleState",
@@ -387,6 +391,7 @@ __all__ = [
     "normalize_rel_path",
     "parse_agent_state",
     "parse_run_state",
+    "resolve_revision_stances",
     "session_state_to_agent_state",
     "validate_agent_transition",
     "validate_run_transition",

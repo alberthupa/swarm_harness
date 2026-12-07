@@ -900,6 +900,21 @@ def _fold_control(
                 agents=tuple(dict(a) for a in payload.get("agents", ())),
                 control_policy=cfg_policy,
                 evaluators=tuple(dict(e) for e in payload.get("evaluators", ())),
+                interaction_config=(
+                    dict(payload["interaction_config"])
+                    if isinstance(payload.get("interaction_config"), Mapping)
+                    else {}
+                ),
+                decision_config=(
+                    dict(payload["decision_config"])
+                    if isinstance(payload.get("decision_config"), Mapping)
+                    else {}
+                ),
+                control_policy_config=(
+                    dict(payload["control_policy_config"])
+                    if isinstance(payload.get("control_policy_config"), Mapping)
+                    else {}
+                ),
                 author_id=event.actor.id,
                 author_kind=event.actor.kind.value,
                 at_seq=event.seq,

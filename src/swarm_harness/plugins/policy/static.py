@@ -185,6 +185,10 @@ class StaticPhaseScriptPolicy:
     def _advance_next_phase(self, prog: _ScriptProgress, event: Event) -> Effects:
         next_idx = prog.current_index + 1
         if next_idx >= len(prog.phases):
+            # Final step: re-arm it so a later exit (e.g. a new revision after a rejected
+            # decision) requests evaluation/decision again instead of stalling (M6-T1).
+            prog.eval_requested_for_step = False
+            prog.decision_requested_for_step = False
             return ()
         prog.current_index = next_idx
         prog.eval_requested_for_step = False

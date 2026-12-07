@@ -250,6 +250,15 @@ primitives:
         type: array
         items_type: object
         required: false
+      - name: interaction_config
+        type: object
+        required: false
+      - name: decision_config
+        type: object
+        required: false
+      - name: control_policy_config
+        type: object
+        required: false
 
   - name: config.amend
     category: config

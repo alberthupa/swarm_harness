@@ -14,6 +14,7 @@ from swarm_harness.core.domain import (
     PluginKind,
     RunId,
     find_verified_independent_evaluation,
+    resolve_revision_stances,
 )
 
 
@@ -40,23 +41,13 @@ def _target_candidates(
 
 
 def _current_revision_approvers(cand: Mapping[str, Any]) -> set[str]:
-    rev = int(cand.get("current_revision", 1))
-    approvals = cand.get("approvals")
-    if not isinstance(approvals, Mapping):
-        return set()
-    return {
-        str(actor_id)
-        for actor_id, info in approvals.items()
-        if isinstance(info, Mapping) and int(info.get("revision", -1)) == rev
-    }
+    """Reviewers whose latest stance on the current revision is approval (M6-T1)."""
+    return set(resolve_revision_stances(cand).approvers)
 
 
 def _has_current_revision_objections(cand: Mapping[str, Any]) -> bool:
-    rev = int(cand.get("current_revision", 1))
-    objections = cand.get("objections")
-    if not isinstance(objections, (list, tuple)):
-        return False
-    return any(isinstance(o, Mapping) and int(o.get("revision", -1)) == rev for o in objections)
+    """True iff some reviewer's latest stance on the current revision is an objection."""
+    return resolve_revision_stances(cand).has_unresolved_objections
 
 
 def _required_voters(state: Mapping[str, Any], config: Mapping[str, Any]) -> list[str]:

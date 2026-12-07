@@ -591,7 +591,7 @@ Reference: arch_summary §17.3 (prototype mapping), §10.2 (health), §11.1.1
 
 **Tasks**
 
-- [ ] **M6-T1 — Prototype-as-config.** Blackboard topology + peer-review
+- [x] **M6-T1 — Prototype-as-config.** Blackboard topology + peer-review
   interaction + unanimity decision + static policy reproducing `swarm-debate.sh`.
   - DoD: integration test asserts the same approve-all-current-revision outcome;
     linked from `progress/M6.md`.

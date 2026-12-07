@@ -530,6 +530,9 @@ CORE_EVENT_SCHEMAS: Mapping[str, EventSchemaSpec] = MappingProxyType(
                 EventFieldSpec("agents", "array", required=True),
                 EventFieldSpec("control_policy", "string", required=False),
                 EventFieldSpec("evaluators", "array", required=False),
+                EventFieldSpec("interaction_config", "object", required=False),
+                EventFieldSpec("decision_config", "object", required=False),
+                EventFieldSpec("control_policy_config", "object", required=False),
             ),
         ),
         "config.amended": EventSchemaSpec(
@@ -543,6 +546,9 @@ CORE_EVENT_SCHEMAS: Mapping[str, EventSchemaSpec] = MappingProxyType(
                 EventFieldSpec("agents", "array", required=True),
                 EventFieldSpec("control_policy", "string", required=False),
                 EventFieldSpec("evaluators", "array", required=False),
+                EventFieldSpec("interaction_config", "object", required=False),
+                EventFieldSpec("decision_config", "object", required=False),
+                EventFieldSpec("control_policy_config", "object", required=False),
             ),
         ),
         "config.approved": EventSchemaSpec(

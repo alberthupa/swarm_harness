@@ -44,6 +44,20 @@ _PRE_RUNNING_STATES: frozenset[RunLifecycleState] = frozenset(
     }
 )
 
+# Optional per-dimension plugin configs carried by a ConfigRevision (M6-T1).
+_PLUGIN_CONFIG_KEYS: tuple[str, ...] = (
+    "interaction_config",
+    "decision_config",
+    "control_policy_config",
+)
+
+
+def _switch_params(protocol: str, config: Mapping[str, Any]) -> dict[str, Any]:
+    params: dict[str, Any] = {"protocol": protocol}
+    if config:
+        params["config"] = copy.deepcopy(dict(config))
+    return params
+
 
 def _reject(ctx: CommandContext, *, reason: str, error_code: str) -> HandlerOutput:
     return HandlerOutput(
@@ -429,6 +443,17 @@ class ObjectiveManager:
             payload["control_policy"] = str(params["control_policy"])
         if params.get("evaluators") is not None:
             payload["evaluators"] = [copy.deepcopy(dict(e)) for e in params["evaluators"]]
+        for cfg_key in _PLUGIN_CONFIG_KEYS:
+            raw_cfg = params.get(cfg_key)
+            if raw_cfg is None:
+                continue
+            if not isinstance(raw_cfg, Mapping):
+                return _reject(
+                    ctx,
+                    reason=f"'{cfg_key}' must be an object",
+                    error_code="invalid_plugin_config",
+                )
+            payload[cfg_key] = copy.deepcopy(dict(raw_cfg))
 
         events: list[EmittedEvent] = [EmittedEvent(event_type="config.proposed", payload=payload)]
 
@@ -542,6 +567,20 @@ class ObjectiveManager:
             payload["evaluators"] = [copy.deepcopy(dict(e)) for e in evaluators]
         elif latest.evaluators:
             payload["evaluators"] = [copy.deepcopy(dict(e)) for e in latest.evaluators]
+        for cfg_key in _PLUGIN_CONFIG_KEYS:
+            if cfg_key in changes:
+                raw_cfg = changes[cfg_key]
+                if not isinstance(raw_cfg, Mapping):
+                    return _reject(
+                        ctx,
+                        reason=f"'{cfg_key}' must be an object",
+                        error_code="invalid_plugin_config",
+                    )
+                payload[cfg_key] = copy.deepcopy(dict(raw_cfg))
+            else:
+                inherited = getattr(latest, cfg_key)
+                if inherited:
+                    payload[cfg_key] = copy.deepcopy(dict(inherited))
 
         return HandlerOutput(
             events=(EmittedEvent(event_type="config.amended", payload=payload),),
@@ -801,7 +840,7 @@ class ObjectiveManager:
                     actor=actor,
                     mode=PrimitiveMode.COMMAND,
                     primitive="decision.switch",
-                    params={"protocol": cfg.decision},
+                    params=_switch_params(cfg.decision, cfg.decision_config),
                     cause=cause,
                 )
             )
@@ -852,7 +891,7 @@ class ObjectiveManager:
                     actor=actor,
                     mode=PrimitiveMode.COMMAND,
                     primitive="interaction.switch",
-                    params={"protocol": cfg.interaction},
+                    params=_switch_params(cfg.interaction, cfg.interaction_config),
                     cause=cause,
                 )
             )

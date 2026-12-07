@@ -7,6 +7,7 @@ from types import MappingProxyType
 from typing import Any
 
 from swarm_harness.core.domain import (
+    INTERACTION_CLOCK_TIMER_KIND,
     AgentDirective,
     AgentId,
     Done,
@@ -19,7 +20,15 @@ from swarm_harness.core.domain import (
     Primitive,
     ProposedPrimitive,
     RunId,
+    resolve_revision_stances,
 )
+
+INTERACTION_CLOCK_KIND = INTERACTION_CLOCK_TIMER_KIND
+_DEFAULT_CLOCK_TEXT = (
+    "CLOCK: Continue the review. Read the blackboard and check candidate status. "
+    "Review the current revision, address material feedback, and approve it when ready."
+)
+_BUSY_AGENT_STATES: frozenset[str] = frozenset({"working", "blocked"})
 
 
 def _active_agents(state: Mapping[str, Any]) -> tuple[str, ...]:
@@ -29,12 +38,34 @@ def _active_agents(state: Mapping[str, Any]) -> tuple[str, ...]:
     return ()
 
 
+def _revision_author(rec: Mapping[str, Any], revision: int) -> str:
+    """Author of `revision` (whoever published it), falling back to the candidate creator."""
+    revisions = rec.get("revisions", ())
+    if isinstance(revisions, (list, tuple)):
+        for entry in reversed(revisions):
+            if not isinstance(entry, Mapping) or int(entry.get("revision", -1)) != revision:
+                continue
+            actor = entry.get("actor")
+            if isinstance(actor, Mapping) and actor.get("id") is not None:
+                return str(actor["id"])
+    return str(rec.get("author_id", ""))
+
+
 class PeerReviewPlugin:
     """Interaction plugin: structured peer reviews on the latest candidate revision (arch §10.4).
 
     Required outputs: `candidate.approve` / `candidate.object` on latest revision.
-    Completion trigger: quorum of non-author peer approvals on the latest revision
-    with zero unresolved objections on that revision.
+    Completion trigger: quorum of peer approvals on the latest revision with zero unresolved
+    objections on that revision. Stances resolve latest-wins per reviewer
+    (`resolve_revision_stances`). By default only non-author peers count; with
+    `count_author_approval` the author's own sign-off counts too and the default quorum is every
+    active agent (prototype parity: "all peers approve the same current revision", §17.3).
+
+    The author is whoever published the current revision. The exit trigger fires at most once per
+    `(candidate, revision)`; a rejected `decision.completed` re-arms it so later stance changes on
+    the same revision are re-evaluated instead of stalling the phase. On `deadline.reached` of kind
+    `interaction_clock` it sends a CLOCK reminder to every active agent that is not busy
+    (`working`/`blocked`), mirroring the prototype supervisor's periodic CLOCK messages.
     """
 
     def __init__(self) -> None:
@@ -44,11 +75,14 @@ class PeerReviewPlugin:
                 "properties": {
                     "quorum": {"type": "integer", "minimum": 1},
                     "require_zero_unresolved_objections": {"type": "boolean"},
+                    "count_author_approval": {"type": "boolean"},
+                    "clock_interval_seconds": {"type": "number", "exclusiveMinimum": 0},
+                    "clock_text": {"type": "string"},
                 },
             }
         )
         self._configs: dict[RunId, dict[str, Any]] = {}
-        self._exit_emitted: dict[RunId, bool] = {}
+        self._exits: dict[RunId, set[tuple[str, int]]] = {}
 
     @property
     def id(self) -> str:
@@ -73,8 +107,10 @@ class PeerReviewPlugin:
         self._configs[ctx.run_id] = {
             "quorum": quorum,
             "require_zero_unresolved_objections": require_zero_obj,
+            "count_author_approval": bool(config.get("count_author_approval", False)),
+            "clock_text": str(config.get("clock_text", _DEFAULT_CLOCK_TEXT)),
         }
-        self._exit_emitted[ctx.run_id] = False
+        self._exits[ctx.run_id] = set()
 
         raw_cands = ctx.state.get("candidates", {})
         cand_map = raw_cands if isinstance(raw_cands, Mapping) else {}
@@ -96,11 +132,43 @@ class PeerReviewPlugin:
             )
         return tuple(directives)
 
+    def _config(self, run_id: RunId) -> dict[str, Any]:
+        return self._configs.get(
+            run_id,
+            {
+                "quorum": None,
+                "require_zero_unresolved_objections": True,
+                "count_author_approval": False,
+                "clock_text": _DEFAULT_CLOCK_TEXT,
+            },
+        )
+
+    def _clock_directives(self, ctx: PluginContext) -> Effects:
+        roster_raw = ctx.state.get("roster", {})
+        roster = roster_raw if isinstance(roster_raw, Mapping) else {}
+        text = str(self._config(ctx.run_id)["clock_text"])
+        directives: list[Effect] = []
+        for agent_id in _active_agents(ctx.state):
+            rec = roster.get(agent_id)
+            status = str(rec.get("status", "")) if isinstance(rec, Mapping) else ""
+            if status in _BUSY_AGENT_STATES:
+                continue
+            directives.append(
+                AgentDirective(
+                    to=AgentId(agent_id),
+                    text=text,
+                    metadata={"protocol": self.id, "kind": INTERACTION_CLOCK_KIND},
+                )
+            )
+        return tuple(directives)
+
     def on_event(self, ctx: PluginContext, event: Event) -> Effects:
-        if self._exit_emitted.get(ctx.run_id, False):
+        active = _active_agents(ctx.state)
+        if event.type == "deadline.reached":
+            if str(event.payload.get("kind", "")) == INTERACTION_CLOCK_KIND:
+                return self._clock_directives(ctx)
             return ()
 
-        active = _active_agents(ctx.state)
         if event.type == "candidate.published":
             cid = str(event.payload.get("candidate_id", ""))
             rev = event.payload.get("revision", 1)
@@ -122,15 +190,20 @@ class PeerReviewPlugin:
                 )
             return tuple(directives)
 
+        if event.type == "decision.completed":
+            if not bool(event.payload.get("accepted")):
+                # Re-arm: later stance changes on the same revision may satisfy the decision.
+                self._exits[ctx.run_id] = set()
+            return ()
+
         if event.type not in {"candidate.approved", "candidate.objected"}:
             return ()
 
-        cfg = self._configs.get(
-            ctx.run_id,
-            {"quorum": None, "require_zero_unresolved_objections": True},
-        )
+        cfg = self._config(ctx.run_id)
         configured_quorum = cfg["quorum"]
         require_zero_obj = bool(cfg["require_zero_unresolved_objections"])
+        count_author = bool(cfg["count_author_approval"])
+        exits = self._exits.setdefault(ctx.run_id, set())
 
         raw_cands = ctx.state.get("candidates", {})
         cand_map = raw_cands if isinstance(raw_cands, Mapping) else {}
@@ -138,37 +211,25 @@ class PeerReviewPlugin:
         for cid, rec in sorted(cand_map.items()):
             if not isinstance(rec, Mapping):
                 continue
-            author = str(rec.get("author_id", ""))
             current_rev = int(rec.get("current_revision", 0))
-            if current_rev <= 0:
+            author = _revision_author(rec, current_rev)
+            if current_rev <= 0 or (str(cid), current_rev) in exits:
                 continue
 
-            peer_pool = [a for a in active if a != author]
+            peer_pool = [a for a in active if count_author or a != author]
             needed_quorum = (
                 int(configured_quorum) if configured_quorum is not None else max(1, len(peer_pool))
             )
 
-            raw_approvals = rec.get("approvals", {})
-            approvals = raw_approvals if isinstance(raw_approvals, Mapping) else {}
+            stances = resolve_revision_stances(rec, revision=current_rev)
+            if require_zero_obj and stances.has_unresolved_objections:
+                continue
             current_approvers = sorted(
-                str(aid)
-                for aid, app in approvals.items()
-                if str(aid) != author
-                and isinstance(app, Mapping)
-                and int(app.get("revision", 0)) == current_rev
+                aid for aid in stances.approvers if count_author or aid != author
             )
 
-            raw_objections = rec.get("objections", ())
-            current_objections = [
-                obj
-                for obj in raw_objections
-                if isinstance(obj, Mapping) and int(obj.get("revision", 0)) == current_rev
-            ]
-            if require_zero_obj and current_objections:
-                continue
-
             if len(current_approvers) >= needed_quorum:
-                self._exit_emitted[ctx.run_id] = True
+                exits.add((str(cid), current_rev))
                 return (
                     Emit(
                         event_type="phase.exit_condition_met",
@@ -198,9 +259,9 @@ class PeerReviewPlugin:
         return ()
 
     def on_deactivate(self, ctx: PluginContext) -> Effects:
-        met = self._exit_emitted.pop(ctx.run_id, False)
+        met = bool(self._exits.pop(ctx.run_id, set()))
         self._configs.pop(ctx.run_id, None)
         return (Done(result={"protocol": self.id, "exit_condition_met": met}),)
 
 
-__all__ = ["PeerReviewPlugin"]
+__all__ = ["INTERACTION_CLOCK_KIND", "PeerReviewPlugin"]
