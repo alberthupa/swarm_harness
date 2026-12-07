@@ -160,6 +160,7 @@
           "type": "string"
         },
         {
+          "description": "Child config switches, e.g. {interaction:{protocol,config}, decision:{...}, topology:{graph,...}}.",
           "name": "config_overrides",
           "required": false,
           "type": "object"
@@ -168,6 +169,26 @@
           "name": "budget_slice",
           "required": false,
           "type": "object"
+        },
+        {
+          "description": "Id for the child run (defaults to <run>-fork-<n>).",
+          "name": "child_run_id",
+          "required": false,
+          "type": "string"
+        },
+        {
+          "description": "Primitives ({primitive, params}) applied to the child after it is seeded.",
+          "items_type": "object",
+          "name": "apply",
+          "required": false,
+          "type": "array"
+        },
+        {
+          "description": "Candidates a decision sub-run chooses between.",
+          "items_type": "string",
+          "name": "candidate_ids",
+          "required": false,
+          "type": "array"
         }
       ],
       "policy_action": "FORK",
@@ -2662,6 +2683,52 @@
         },
         {
           "name": "recommended_action",
+          "required": false,
+          "type": "string"
+        }
+      ],
+      "read_only": false,
+      "structural": false
+    },
+    {
+      "allow_additional_params": false,
+      "allowed_service_principals": [
+        "fork_service"
+      ],
+      "category": "internal",
+      "default_permissions": {
+        "operator": "deny",
+        "policy": "deny",
+        "service": "allow",
+        "swarm_agent": "deny",
+        "user": "deny"
+      },
+      "description": "Report a decision sub-run's outcome back to its parent run.",
+      "internal_only": true,
+      "name": "subrun.report",
+      "params": [
+        {
+          "name": "child_run_id",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "name": "accepted",
+          "required": true,
+          "type": "boolean"
+        },
+        {
+          "name": "selected_candidate_id",
+          "required": false,
+          "type": "string"
+        },
+        {
+          "name": "rationale",
+          "required": false,
+          "type": "string"
+        },
+        {
+          "name": "protocol",
           "required": false,
           "type": "string"
         }

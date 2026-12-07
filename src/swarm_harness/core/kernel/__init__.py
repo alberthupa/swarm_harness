@@ -24,7 +24,11 @@ from swarm_harness.core.kernel.governor import (
     BudgetReserve,
     ResourceGovernor,
 )
-from swarm_harness.core.kernel.ids import approved_command_ids, internal_command_ids
+from swarm_harness.core.kernel.ids import (
+    approved_command_ids,
+    fork_command_ids,
+    internal_command_ids,
+)
 from swarm_harness.core.kernel.launch import (
     CompositeEffectDispatcher,
     ReportPersistEffectDispatcher,
@@ -113,6 +117,7 @@ __all__ = [
     "default_primitives_yaml_path",
     "deserialize_spawn_spec",
     "fold_events",
+    "fork_command_ids",
     "initial_projections",
     "internal_command_ids",
     "load_primitive_registry",

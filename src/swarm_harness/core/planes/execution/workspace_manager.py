@@ -819,11 +819,13 @@ class WorkspaceManager:
         port: WorkspacePort | None = None,
         at_seq: int | None = None,
         bundle_path: str | None = None,
+        target_run_id: RunId | None = None,
     ) -> list[TreeInfo]:
         """Rebuild worktrees from `repo.bundle` with every tree at its recorded head.
 
         Heads come from the event log (folded up to `at_seq`), never from the bundle's branch
         tips, so a forest can be restored as of any sequence number the bundle covers.
+        `target_run_id` restores into another run's directory (a fork, M9-T5).
         """
         target = port if port is not None else self._port
         current = self.forest(run_id)
@@ -840,7 +842,8 @@ class WorkspaceManager:
         trees = [
             TreeInfo.from_dict({**dict(t), "tree_id": tid}) for tid, t in sorted(ws.trees.items())
         ]
-        return list(target.restore(run_id, path, trees, base_sha=ws.base_sha))
+        dest = target_run_id if target_run_id is not None else run_id
+        return list(target.restore(dest, path, trees, base_sha=ws.base_sha))
 
 
 class WorkspaceEffectDispatcher:

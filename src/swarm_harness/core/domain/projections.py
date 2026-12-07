@@ -98,8 +98,12 @@ class RunStateProjection:
     applied_count: int = 0
     rejected_count: int = 0
     recoveries: int = 0
+    # Fork lineage (M9-T5, arch §13.4): on a child `parent_run_id` / `forked_at_seq` / `purpose`
+    # (+ `fork_event_id`); on a parent the `children` it forked, newest last.
+    lineage: Mapping[str, Any] = field(default_factory=lambda: MappingProxyType({}))
 
     def __post_init__(self) -> None:
+        object.__setattr__(self, "lineage", _freeze_mapping(self.lineage))
         if not isinstance(self.revisions, MappingProxyType):
             merged = dict(DEFAULT_REVISIONS)
             merged.update({str(k): int(v) for k, v in self.revisions.items()})
@@ -156,6 +160,7 @@ class RunStateProjection:
             "applied_count": self.applied_count,
             "rejected_count": self.rejected_count,
             "recoveries": self.recoveries,
+            "lineage": copy.deepcopy(dict(self.lineage)),
         }
 
     @classmethod
@@ -213,6 +218,7 @@ class RunStateProjection:
             applied_count=int(data.get("applied_count", 0)),
             rejected_count=int(data.get("rejected_count", 0)),
             recoveries=int(data.get("recoveries", 0)),
+            lineage=dict(data.get("lineage", {})),
         )
 
 

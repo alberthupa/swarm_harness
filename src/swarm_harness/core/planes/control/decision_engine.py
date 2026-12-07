@@ -76,6 +76,8 @@ def _build_decision_state_view(proj: RunProjectionSet) -> dict[str, Any]:
         "candidates": {cid: rec.to_dict() for cid, rec in proj.candidates.candidates.items()},
         "evaluations": {eid: dict(rec) for eid, rec in proj.evaluation.results.items()},
         "latest_eval_id": proj.evaluation.latest_eval_id,
+        # Argument graph for argument-based selection (M9-T3).
+        "posts": [p.to_dict() for p in proj.shared_state.posts],
     }
 
 
@@ -114,7 +116,12 @@ class DecisionEngine:
         if self._scheduler is not None:
             self._unsubscribe = self._scheduler.subscribe(
                 self._on_event,
-                event_types=("decision.switched", "decision.requested", "run.terminated"),
+                event_types=(
+                    "decision.switched",
+                    "decision.requested",
+                    "subrun.reported",
+                    "run.terminated",
+                ),
             )
         else:
             self._unsubscribe = self._bus.subscribe(self._on_event)
@@ -319,6 +326,13 @@ class DecisionEngine:
             validate_plugin_effects(plugin.on_activate(self._make_context(run_id), cfg))
             return
 
+        if event.type == "subrun.reported":
+            # A decision sub-run finished (M9-T3): only the active plugin can adopt it.
+            active = self._active_plugins.get(run_id)
+            if active is not None:
+                self._apply_effects(run_id, active, event)
+            return
+
         if event.type != "decision.requested":
             return
 
@@ -330,7 +344,9 @@ class DecisionEngine:
                 return
             self._active_plugins[run_id] = plugin
             validate_plugin_effects(plugin.on_activate(self._make_context(run_id), {}))
+        self._apply_effects(run_id, plugin, event)
 
+    def _apply_effects(self, run_id: RunId, plugin: PluginInterface, event: Event) -> None:
         ctx = self._make_context(run_id)
         effects = validate_plugin_effects(plugin.on_event(ctx, event))
         decision_actor = Actor(kind=ActorKind.POLICY, id=f"decision:{plugin.id}")

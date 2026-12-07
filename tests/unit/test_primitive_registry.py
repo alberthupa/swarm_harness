@@ -112,6 +112,7 @@ ARCH_8_3_CATALOGUE: frozenset[str] = frozenset(
         "run.recovered",
         "tree.recorded",
         "approval.expire",  # M8-T5 (ADR 0016)
+        "subrun.report",  # M9-T3 (ADR 0018)
         "deadline.reached",
     }
 )

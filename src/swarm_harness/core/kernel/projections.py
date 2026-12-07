@@ -258,6 +258,82 @@ def _fold_run_state(state: RunStateProjection, event: Event) -> RunStateProjecti
         applied_count=applied_count,
         rejected_count=rejected_count,
         recoveries=state.recoveries + (1 if etype == "run.recovered" else 0),
+        lineage=_fold_lineage(state.lineage, event),
+    )
+
+
+def _fold_lineage(lineage: Mapping[str, Any], event: Event) -> Mapping[str, Any]:
+    """Fork lineage (M9-T5): a parent lists its children, a child names its parent."""
+    payload = event.payload
+    if event.type == "run.forked":
+        children = [copy.deepcopy(dict(c)) for c in lineage.get("children", ())]
+        children.append(
+            {
+                "child_run_id": str(payload["child_run_id"]),
+                "at_seq": int(payload["at_seq"]),
+                "purpose": str(payload.get("purpose", "counterfactual")),
+                "fork_event_id": str(event.event_id),
+            }
+        )
+        return {**copy.deepcopy(dict(lineage)), "children": children}
+    if event.type == "run.fork.seeded":
+        # A child starts with the parent's lineage copied in; it is replaced, not merged.
+        return {
+            "parent_run_id": str(payload["parent_run_id"]),
+            "forked_at_seq": int(payload["at_seq"]),
+            "purpose": str(payload.get("purpose", "counterfactual")),
+            "fork_event_id": str(payload.get("fork_event_id", "")),
+            "children": [],
+        }
+    return lineage
+
+
+def _apply_fork_seed(state: RunProjectionSet, event: Event) -> RunProjectionSet:
+    """Fold `run.fork.seeded` beyond lineage (M9-T5, ADR 0018).
+
+    - The fork owns no live session: every agent is detached (`lost`, no session id), so no
+      directive meant for the child can reach the parent's terminals.
+    - A budget slice replaces the inherited limits.
+    - Restored trees point at the child's own worktree paths.
+    """
+    payload = event.payload
+    agents = {
+        aid: replace(rec, status="lost", session_id=None, updated_at_seq=event.seq)
+        if rec.status not in {"done", "exited", "failed", "lost"}
+        else replace(rec, session_id=None)
+        for aid, rec in state.roster.agents.items()
+    }
+    roster = replace(state.roster, agents=agents)
+    budget = state.budget
+    slice_ = payload.get("budget_slice")
+    if isinstance(slice_, Mapping):
+        changes = {
+            k: slice_[k]
+            for k in ("max_tokens", "max_cost_usd", "max_wall_seconds", "max_turns")
+            if k in slice_
+        }
+        budget = replace(budget, **changes)
+    workspace = state.workspace
+    restored = payload.get("restored_trees")
+    if isinstance(restored, (list, tuple)) and restored:
+        trees = {k: dict(v) for k, v in workspace.trees.items()}
+        for tree in restored:
+            if isinstance(tree, Mapping) and str(tree.get("tree_id")) in trees:
+                trees[str(tree["tree_id"])]["path"] = str(tree.get("path"))
+        workspace = WorkspaceProjection.from_dict({**workspace.to_dict(), "trees": trees})
+    return RunProjectionSet(
+        run_id=state.run_id,
+        at_seq=state.at_seq,
+        run_state=state.run_state,
+        roster=roster,
+        topology=state.topology,
+        budget=budget,
+        candidates=state.candidates,
+        shared_state=state.shared_state,
+        control=state.control,
+        evaluation=state.evaluation,
+        health=state.health,
+        workspace=workspace,
     )
 
 
@@ -1438,7 +1514,7 @@ def apply_event_to_projections(state: RunProjectionSet, event: Event) -> RunProj
 
     new_run_state = _fold_run_state(state.run_state, event)
     new_topology = _fold_topology(state.topology, event)
-    return RunProjectionSet(
+    folded = RunProjectionSet(
         run_id=state.run_id,
         at_seq=event.seq,
         run_state=new_run_state,
@@ -1458,6 +1534,9 @@ def apply_event_to_projections(state: RunProjectionSet, event: Event) -> RunProj
         health=_fold_health(state.health, event),
         workspace=_fold_workspace(state.workspace, event),
     )
+    if event.type == "run.fork.seeded":
+        folded = _apply_fork_seed(folded, event)
+    return folded
 
 
 def fold_events(

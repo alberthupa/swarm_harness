@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from types import MappingProxyType
+from typing import Any
 
 from swarm_harness.core.daemon.recovery import RunRecovery, RunRecoveryReport
 from swarm_harness.core.domain import (
@@ -37,6 +38,7 @@ from swarm_harness.core.kernel import (
 from swarm_harness.core.planes.control import (
     ControlPolicyEngine,
     DecisionEngine,
+    ForkService,
     LifecycleManager,
     ObjectiveManager,
 )
@@ -53,7 +55,7 @@ from swarm_harness.core.planes.execution import (
     TopologyService,
     WorkspaceManager,
 )
-from swarm_harness.plugins.decision import create_builtin_decision_plugins
+from swarm_harness.plugins.decision import create_all_decision_plugins
 from swarm_harness.plugins.interaction import create_builtin_interaction_plugins
 from swarm_harness.plugins.policy import create_builtin_policy_plugins
 from swarm_harness.plugins.topology import create_all_topology_plugins
@@ -262,7 +264,7 @@ class SwarmDaemon:
                 (
                     *create_all_topology_plugins(),
                     *create_builtin_interaction_plugins(),
-                    *create_builtin_decision_plugins(),
+                    *create_all_decision_plugins(),
                     *create_builtin_policy_plugins(),
                 )
             )
@@ -348,6 +350,14 @@ class SwarmDaemon:
             scheduler=self._scheduler,
             cooldown_seqs=policy_cooldown_seqs,
             auto_activate_from_config=auto_activate_policy,
+        )
+        # Counterfactual forks + decision sub-runs (M9-T3/T5, ADR 0018). The composition root
+        # bridges the planes: forest restore (execution) and plugin re-activation.
+        self._fork_service = ForkService(
+            self._bus,
+            scheduler=self._scheduler,
+            restore_workspace=self._restore_fork_forest if workspace is not None else None,
+            restore_runtime=self._restore_fork_runtime,
         )
 
         # 4. Evaluation plane.
@@ -466,6 +476,25 @@ class SwarmDaemon:
         return self._evaluation_gateway
 
     @property
+    def fork_service(self) -> ForkService:
+        return self._fork_service
+
+    def _restore_fork_forest(
+        self, parent: RunId, child: RunId, at_seq: int, bundle_path: str
+    ) -> list[dict[str, Any]]:
+        assert self._workspace_manager is not None
+        trees = self._workspace_manager.restore_forest(
+            parent, at_seq=at_seq, bundle_path=bundle_path, target_run_id=child
+        )
+        return [t.to_dict() for t in trees]
+
+    def _restore_fork_runtime(self, child: RunId) -> None:
+        """Re-activate a freshly seeded fork's plugins from its copied log (as after a crash)."""
+        self._interaction_engine.restore(child)
+        self._decision_engine.restore(child)
+        self._policy_engine.restore(child)
+
+    @property
     def last_startup_report(self) -> StartupReconciliationReport | None:
         return self._last_startup_report
 
@@ -517,6 +546,8 @@ class SwarmDaemon:
             for rid in resolved_active:
                 if self._storage.last_seq(rid) > 0:
                     recovered[rid] = self._recovery.recover(rid)
+            # Finish forks a crash interrupted between `run.forked` and the child's seed.
+            self._fork_service.reconcile(tuple(self._storage.list_runs()))
         report = StartupReconciliationReport(
             storage_report=storage_report,
             active_run_ids=resolved_active,
@@ -529,6 +560,7 @@ class SwarmDaemon:
     def close(self) -> None:
         """Detach all runtime subscriptions cleanly."""
         self._evaluation_gateway.close()
+        self._fork_service.close()
         self._policy_engine.close()
         self._decision_engine.close()
         self._objective_manager.close()

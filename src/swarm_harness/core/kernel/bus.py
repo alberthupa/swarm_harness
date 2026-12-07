@@ -520,6 +520,107 @@ class CommandBus:
         self._notify_subscribers((ev,))
         return ev
 
+    def seed_forked_run(
+        self,
+        child_run_id: RunId,
+        *,
+        parent_run_id: RunId,
+        at_seq: int,
+        seeded_payload: Mapping[str, Any],
+        actor: Actor,
+    ) -> tuple[Event, ...]:
+        """Atomically seed a counterfactual fork from the parent's log prefix (M9-T5, ADR 0018).
+
+        The child's log becomes the parent's events `1..at_seq` (same type, payload, actor,
+        timestamp and phase; ids and causes re-keyed to the child) followed by one
+        `run.fork.seeded` event. Folding the copied prefix reproduces the parent's projections
+        as of `at_seq` exactly; everything after `run.fork.seeded` is the child's own history.
+
+        Idempotent: if the child already has events, nothing is written and its existing
+        prefix is returned. Only service principals may seed (the fork service).
+        """
+        if actor.kind is not ActorKind.SERVICE:
+            msg = f"Fork seeding requires a service principal, got '{actor.kind.value}'"
+            raise AuthorizationError(msg, code="service_principal_required")
+        if child_run_id == parent_run_id:
+            msg = "A fork must have its own run id"
+            raise ValueError(msg)
+        self.ensure_hydrated(parent_run_id)
+        parent_events = tuple(e for e in self._event_log.events(parent_run_id) if e.seq <= at_seq)
+        if at_seq < 1 or len(parent_events) != at_seq:
+            msg = (
+                f"Cannot fork run '{parent_run_id}' at seq {at_seq}: "
+                f"log has {self._event_log.last_seq(parent_run_id)} events"
+            )
+            raise ValueError(msg)
+
+        parent_prefix = f"ev_{parent_run_id}_"
+        child_prefix = f"ev_{child_run_id}_"
+
+        def _rekey(event_id: EventId | None) -> EventId | None:
+            if event_id is None:
+                return None
+            raw = str(event_id)
+            return (
+                EventId(child_prefix + raw[len(parent_prefix) :])
+                if raw.startswith(parent_prefix)
+                else event_id
+            )
+
+        commit_lock = self._get_commit_lock(child_run_id)
+        with commit_lock:
+            self._hydrate_run_locked(child_run_id)
+            if self._event_log.last_seq(child_run_id) > 0:
+                return tuple(self._event_log.events(child_run_id))
+            copied = [
+                Event(
+                    event_id=EventId(f"{child_prefix}{ev.seq:06d}"),
+                    run_id=child_run_id,
+                    seq=ev.seq,
+                    type=ev.type,
+                    schema_version=ev.schema_version,
+                    timestamp=ev.timestamp,
+                    actor=ev.actor,
+                    payload=copy.deepcopy(dict(ev.payload)),
+                    phase_id=ev.phase_id,
+                    cause=_rekey(ev.cause),
+                )
+                for ev in parent_events
+            ]
+            seed = Event(
+                event_id=EventId(f"{child_prefix}{at_seq + 1:06d}"),
+                run_id=child_run_id,
+                seq=at_seq + 1,
+                type="run.fork.seeded",
+                timestamp=self._now_iso(),
+                actor=actor,
+                payload={
+                    **copy.deepcopy(dict(seeded_payload)),
+                    "parent_run_id": str(parent_run_id),
+                    "at_seq": at_seq,
+                },
+                phase_id=parent_events[-1].phase_id,
+                cause=_rekey(parent_events[-1].event_id),
+            )
+            events = (*copied, seed)
+            projections = self._state.projections(child_run_id)
+            for ev in events:
+                projections = apply_event_to_projections(projections, ev)
+            if self._storage is not None:
+                self._storage.commit(
+                    CommitBatch(
+                        run_id=child_run_id,
+                        expected_last_seq=0,
+                        events=events,
+                        projections=projections.as_projection_map(),
+                    )
+                )
+            self._event_log._hydrate_events_with_token(self._write_token, child_run_id, events)
+            self._state._set_projections_with_token(self._write_token, projections)
+
+        self._notify_subscribers((seed,))
+        return events
+
     def register_handler(self, primitive_name: str, handler: CommandHandler) -> None:
         """Register or replace a typed command handler for a registered primitive."""
         self._registry.require(primitive_name)
