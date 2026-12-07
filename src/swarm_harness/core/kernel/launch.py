@@ -9,10 +9,12 @@ the requested aliases.
 from __future__ import annotations
 
 import contextlib
-from collections.abc import Mapping
+import json
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 from swarm_harness.core.domain import (
+    EffectDispatcher,
     HarnessCapabilityDescriptor,
     HarnessDriverError,
     HarnessDriverPort,
@@ -23,6 +25,7 @@ from swarm_harness.core.domain import (
     SessionNotFoundError,
     SessionPort,
     SessionSpawnSpec,
+    StoragePort,
     TrustLease,
 )
 from swarm_harness.core.kernel.bus import (
@@ -389,7 +392,39 @@ class SessionSpawnEffectDispatcher:
         self._session_port.interrupt(session_id)
 
 
+class ReportPersistEffectDispatcher:
+    """Post-commit EffectDispatcher persisting FinalRunReport blobs via StoragePort (M5-T6)."""
+
+    def __init__(self, storage: StoragePort | None) -> None:
+        self._storage = storage
+        self.written_reports: dict[RunId, str] = {}
+
+    def dispatch(self, effect: PendingEffect) -> None:
+        if effect.kind != "report.persist":
+            return
+        if self._storage is None:
+            return
+        blob_key = str(effect.payload.get("blob_key", "final_report.json"))
+        report = effect.payload.get("report", {})
+        encoded = (json.dumps(report, indent=2, sort_keys=True) + "\n").encode("utf-8")
+        ref = self._storage.save_blob(effect.run_id, blob_key, encoded)
+        self.written_reports[effect.run_id] = ref
+
+
+class CompositeEffectDispatcher:
+    """Composes multiple post-commit EffectDispatchers in deterministic order."""
+
+    def __init__(self, dispatchers: Sequence[EffectDispatcher]) -> None:
+        self._dispatchers: tuple[EffectDispatcher, ...] = tuple(dispatchers)
+
+    def dispatch(self, effect: PendingEffect) -> None:
+        for dispatcher in self._dispatchers:
+            dispatcher.dispatch(effect)
+
+
 __all__ = [
+    "CompositeEffectDispatcher",
+    "ReportPersistEffectDispatcher",
     "SessionSpawnEffectDispatcher",
     "build_launch_request",
     "deserialize_spawn_spec",

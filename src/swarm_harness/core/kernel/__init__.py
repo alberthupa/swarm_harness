@@ -14,6 +14,8 @@ from swarm_harness.core.kernel.bus import (
 )
 from swarm_harness.core.kernel.eventlog import InMemoryEventLog
 from swarm_harness.core.kernel.launch import (
+    CompositeEffectDispatcher,
+    ReportPersistEffectDispatcher,
     SessionSpawnEffectDispatcher,
     build_launch_request,
     deserialize_spawn_spec,
@@ -64,6 +66,7 @@ __all__ = [
     "CommandBus",
     "CommandContext",
     "CommandHandler",
+    "CompositeEffectDispatcher",
     "EmittedEvent",
     "EventSubscriber",
     "HandlerOutput",
@@ -79,6 +82,7 @@ __all__ = [
     "ReconnectPayload",
     "ReplayEngine",
     "ReplayResult",
+    "ReportPersistEffectDispatcher",
     "RestartReconciler",
     "ScheduledTimer",
     "SchedulerListener",
