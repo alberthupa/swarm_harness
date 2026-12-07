@@ -49,7 +49,7 @@ Decisions: [ADR 0016](../adr/0016-approval-gates-execution-timeout-and-per-run-o
 | `events.read {run_id, after_seq, limit<=1000}` | yes | `{events, last_seq}` |
 | `events.subscribe {run_id, after_seq?}` | yes | `{subscription_id, snapshot+snapshot_seq | after_seq}` then `events.event` pushes |
 | `events.unsubscribe {subscription_id}` | yes | `{unsubscribed: true}` |
-| `daemon.shutdown` | user | `{stopping: true}` |
+| `daemon.shutdown` | user | `{stopping: true}`, sent before the daemon stops; connections flush queued frames on close. `swarm daemon stop` then waits for the socket to go away and prints `swarmd stopped` |
 | `initialize`, `tools/list`, `tools/call` | `tools/*` yes | MCP shapes |
 
 Envelope bodies omit `actor` (ignored if present). Validation failures are JSON-RPC errors
@@ -79,4 +79,6 @@ frame when events arrive); the event feed comes from the stream. Keys: `:` palet
 `deny ID reason`, `propose <primitive> k=v`, any `<primitive> k=v`), `a`/`d` approve/deny the
 oldest pending, `tab` select agent, `j` jump into the agent's session with `hc attach`, `r`
 refresh, `q` quit. Losing the connection shows `RECONNECTING`; the cockpit resubscribes with
-`after_seq=last_seq` and refetches the snapshot.
+`after_seq=last_seq` and refetches the snapshot. `swarm tui` passes the cockpit a reconnect
+factory (`clients/cli/main.py:reconnect_factory`) that reuses the state dir and token and never
+auto-starts swarmd.

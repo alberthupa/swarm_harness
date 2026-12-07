@@ -100,7 +100,7 @@ blocked. Update the *Status* and *Reviewed by* columns when a milestone closes.
 | M5 — Control + evaluation planes; first end-to-end loop | [x] | [x] | PASS-WITH-NITS (nits resolved) | Reviewed ([M5-check.md](progress/checks/M5-check.md)); nits #1/#3/#4/#5 fixed, #2 resolved by ADR 0008 & tracked in M8-T5; tag `m5-done` |
 | M6 — Prototype parity, health, limits, durability | [x] | [x] | PASS-WITH-NITS (nits resolved) | Reviewed ([M6-check.md](progress/checks/M6-check.md)); finding 1 (departed-peer abort) + nit 2 fixed, nit 3 not reproducible (guarded by test), nit 4 accepted; tag `m6-done` |
 | M7 — Git multi-tree model + workspace manager | [x] | [x] | PASS | Reviewed & re-checked ([M7-check.md](progress/checks/M7-check.md)): B1/N1/N2 fixed, regression in the wired suite, `task check` green; T1–T4 PASS; tag `m7-done` |
-| M8 — Cockpit TUI, operator agent, client protocol | [~] | [x] | — | All tasks done on branch `m08-cockpit-operator-client`, `task check` green ([M8.md](progress/M8.md)); awaiting checker; not merged/tagged (owner: stay on feature branch) |
+| M8 — Cockpit TUI, operator agent, client protocol | [~] | [x] | — | All tasks done on branch `m08-cockpit-operator-client`, `task check` green ([M8.md](progress/M8.md)); checker FAIL (B1 shutdown race, N1 cockpit reconnect) fixed, awaiting re-check; not merged/tagged (owner: stay on feature branch) |
 | M9 — Full dimension matrix, diagnostics, replay/fork | [ ] | [ ] | — | |
 | M10 — RSI, benchmark suite, run history analytics | [ ] | [ ] | — | |
 | M11 — Web sibling, packaging, release | [ ] | [ ] | — | |
@@ -687,7 +687,7 @@ Reference: arch_summary §10.5 + §10.5.1, §13.2 (storage layout `trees/`,
 **Goal:** the human-facing v1: a stateless TUI over the control API + event
 stream, a primitive-translating operator agent, approval gates.
 
-Status: [~]  (code complete on `m08-cockpit-operator-client`; awaiting checker; [M8.md](progress/M8.md))
+Status: [~]  (code complete on `m08-cockpit-operator-client`; checker findings fixed, awaiting re-check; [M8.md](progress/M8.md))
 
 Reference: arch_summary §14 (clients/interfaces), §5.1 clients, §7.1 approval.
 

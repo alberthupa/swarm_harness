@@ -19,7 +19,9 @@ authentication, and how clients that "depend only on the wire protocol" get type
    per WebSocket message. (`hc`'s 9-byte channel header is `hc`'s protocol, not ours.)
 2. **Methods.** `session.hello`, `registry.describe`, `command.validate`, `command.submit`,
    `runs.list`, `run.snapshot`, `events.read`, `events.subscribe`, `events.unsubscribe`,
-   `daemon.shutdown` (user only), and the MCP trio `initialize` / `tools/list` / `tools/call`.
+   `daemon.shutdown` (user only; the stop is triggered only after the reply is queued, and the
+   socket adapter flushes queued frames before closing a connection), and the MCP trio
+   `initialize` / `tools/list` / `tools/call`.
    See `docs/architecture/control-api.md`.
 3. **Actor from a token.** `session.hello {token}` binds the connection to an actor; every
    method but `session.hello`, `registry.describe` and `initialize` requires it. The gateway
