@@ -365,11 +365,40 @@ class WorkspaceManager:
         params = ctx.envelope.params
         return self._promote_request(ctx, str(params["source"]), str(params["target_ref"]))
 
+    def _agent_assignment_reject(
+        self, ctx: CommandContext, agent_ids: list[str], tree_id: str | None
+    ) -> HandlerOutput | None:
+        """M7 checker N1: an agent may only assign *itself*, never onto another agent's tree.
+
+        Users, operators and policies are unrestricted (arch §8.4); for swarm agents this closes
+        the "adopt a peer's tree, then snapshot/publish it" path.
+        """
+        actor = ctx.envelope.actor
+        if actor.kind is not ActorKind.SWARM_AGENT:
+            return None
+        if any(a != actor.id for a in agent_ids):
+            return _reject(
+                ctx,
+                reason=f"Agent '{actor.id}' may only change its own workspace assignment",
+                error_code="assignment_not_own",
+            )
+        if tree_id is not None:
+            owner = self._proj(ctx).workspace.trees.get(tree_id, {}).get("owner_agent_id")
+            if owner is not None and owner != actor.id:
+                return _reject(
+                    ctx,
+                    reason=f"Tree '{tree_id}' is owned by agent '{owner}'",
+                    error_code="tree_not_owned",
+                )
+        return None
+
     def _handle_isolate(self, ctx: CommandContext) -> HandlerOutput:
         params = ctx.envelope.params
         agent_id = str(params["agent_id"])
         tree_id = f"agent-{agent_id}"
-        reject = self._require_initialized(ctx)
+        reject = self._require_initialized(ctx) or self._agent_assignment_reject(
+            ctx, [agent_id], None
+        )
         if reject is not None:
             return reject
         try:
@@ -412,6 +441,9 @@ class WorkspaceManager:
         agent_ids = [str(a) for a in params["agent_ids"]]
         if not agent_ids:
             return _reject(ctx, reason="agent_ids must not be empty", error_code="invalid_params")
+        reject = self._agent_assignment_reject(ctx, agent_ids, tree_id)
+        if reject is not None:
+            return reject
         proj = self._proj(ctx)
         events: list[EmittedEvent] = []
         effects: list[PendingEffectSpec] = []

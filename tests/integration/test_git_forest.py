@@ -356,3 +356,28 @@ def test_a_tree_op_interrupted_by_a_crash_is_resumed_once_on_restart(tmp_path: P
     finally:
         daemon_b.close()
         storage_b.close()
+
+
+def test_an_agent_cannot_adopt_a_peers_tree(h: Harness) -> None:
+    """M7 checker N1: assignment, not just snapshotting, is ownership-gated for agents."""
+    _two_isolated_agents(h)
+    ok(h(USER, "tree.create", {"name": "integration", "base_ref": "base", "kind": "integration"}))
+
+    # The checker's takeover: bo points itself at ada's tree.
+    rejected(
+        h("bo", "workspace.share", {"agent_ids": ["bo"], "workspace_id": "agent-ada"}),
+        "tree_not_owned",
+    )
+    # Nor may it move another agent, or isolate on someone else's behalf.
+    rejected(
+        h("bo", "workspace.share", {"agent_ids": ["ada"], "workspace_id": "integration"}),
+        "assignment_not_own",
+    )
+    rejected(h("bo", "workspace.isolate", {"agent_id": "ada"}), "assignment_not_own")
+    assert h.forest.views["bo"]["tree_id"] == "agent-bo"
+    rejected(h("bo", "tree.commit", {"tree_id": "agent-ada"}), "tree_not_owned")
+
+    # Joining an unowned shared tree itself is fine, and the user may assign anyone anywhere.
+    ok(h("bo", "workspace.share", {"agent_ids": ["bo"], "workspace_id": "integration"}))
+    ok(h(USER, "workspace.share", {"agent_ids": ["ada"], "workspace_id": "agent-bo"}))
+    assert h.forest.views["ada"]["tree_id"] == "agent-bo"

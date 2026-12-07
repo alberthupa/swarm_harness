@@ -99,7 +99,7 @@ blocked. Update the *Status* and *Reviewed by* columns when a milestone closes.
 | M4 — Execution plane: agents, topology, router, shared state | [x] | [x] | PASS | Reviewed & PASS ([M4-check.md](progress/checks/M4-check.md)); topology/router/shared-state/trust all proven; tag `m4-done` @ `393bb12` |
 | M5 — Control + evaluation planes; first end-to-end loop | [x] | [x] | PASS-WITH-NITS (nits resolved) | Reviewed ([M5-check.md](progress/checks/M5-check.md)); nits #1/#3/#4/#5 fixed, #2 resolved by ADR 0008 & tracked in M8-T5; tag `m5-done` |
 | M6 — Prototype parity, health, limits, durability | [x] | [x] | PASS-WITH-NITS (nits resolved) | Reviewed ([M6-check.md](progress/checks/M6-check.md)); finding 1 (departed-peer abort) + nit 2 fixed, nit 3 not reproducible (guarded by test), nit 4 accepted; tag `m6-done` |
-| M7 — Git multi-tree model + workspace manager | [~] | [x] | FAIL | Checked ([M7-check.md](progress/checks/M7-check.md)); T1/T2/T4 PASS, T3 FAIL — crash-resume of `commit`/`merge` records false provenance (B1) + 2 nits; not merged/pushed, on branch `m07-git-multitree-workspace` |
+| M7 — Git multi-tree model + workspace manager | [~] | [x] | FAIL → fixes landed, awaiting re-check | Checked ([M7-check.md](progress/checks/M7-check.md)): T1/T2/T4 PASS, T3 FAIL (B1). B1, N1, N2 fixed on branch `m07-git-multitree-workspace` (checker repro passes); tag `m7-done` local; not merged/pushed |
 | M8 — Cockpit TUI, operator agent, client protocol | [ ] | [ ] | — | |
 | M9 — Full dimension matrix, diagnostics, replay/fork | [ ] | [ ] | — | |
 | M10 — RSI, benchmark suite, run history analytics | [ ] | [ ] | — | |

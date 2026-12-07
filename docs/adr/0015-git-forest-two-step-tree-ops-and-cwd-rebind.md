@@ -86,6 +86,12 @@ harnesses resolve their cwd once at startup (§10.5)? And where does the forest 
      `AgentManager.plan_respawn` stops the session, spawns it again in the view, and delivers a
      continuation brief naming the new tree and commit. `agent.restarted` records the new
      `options`, so the roster keeps the cwd the session really uses.
+   **Amended after the M7 checker (N1):** assignment is ownership-gated for swarm agents too.
+   An agent may only change *its own* assignment (`workspace.isolate` / `workspace.share` naming
+   another agent → `assignment_not_own`), and never onto a tree owned by another agent
+   (`tree_not_owned`); unowned shared trees (integration) stay joinable. Users, operators and
+   policies are unrestricted (arch §8.4). Without this, "owner **or** assignee" checks on
+   `tree.commit` / `candidate.publish` could be bypassed by self-assignment.
 8. **Registry.** New primitives are `workspace.init` and `workspace.bundle`. `tree.commit` is new
    and allowed for agents (owner-checked). The internal primitive is `tree.recorded`. There are
    optional `kind`/`owner_agent_id` on `tree.create`/`tree.branch`, and
@@ -104,7 +110,9 @@ harnesses resolve their cwd once at startup (§10.5)? And where does the forest 
   shadow fallback all pass one conformance kit (`tests/contract/workspace_conformance.py`).
 - New architecture guards:
   - every `tree.*` / `workspace.*` primitive has a typed handler;
-  - symlink, `copytree` and `rmtree` calls live only in `adapters/`.
+  - filesystem mutation lives only in `adapters/`: symlink/copy/move/remove/mkdir/write calls,
+    `os`/`shutil` `remove`/`replace`/`rename`, and `open` in a write mode, with a self-test
+    proving each banned shape is caught (widened after checker nit N2).
 - Known limits:
   - Uncommitted changes in the user's checkout are not part of `base_sha`.
   - Windows junctions for views are not implemented yet (arch §18.1, M11).
