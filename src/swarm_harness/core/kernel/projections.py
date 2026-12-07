@@ -1191,6 +1191,13 @@ def _fold_evaluation(evaluation: EvaluationProjection, event: Event) -> Evaluati
 def _fold_health(health: HealthProjection, event: Event) -> HealthProjection:
     etype = event.type
     payload = event.payload
+    if etype == "limit.detected":
+        limits = {k: dict(v) for k, v in health.limits.items()}
+        key = str(payload["pairing"])
+        per_kind = limits.setdefault(key, {})
+        kind = str(payload["limit_kind"])
+        per_kind[kind] = int(per_kind.get(kind, 0)) + 1
+        return replace(health, at_seq=event.seq, limits=limits)
     if etype == "agent.health.changed":
         agents = {k: dict(v) for k, v in health.agents.items()}
         aid = str(payload["agent_id"])

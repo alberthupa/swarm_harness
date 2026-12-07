@@ -64,10 +64,22 @@ def _build_policy_state_view(proj: RunProjectionSet) -> dict[str, Any]:
             aid: {
                 "harness": rec.harness,
                 "model": rec.model,
+                "effort": rec.effort,
+                "cwd": (str(rec.options["cwd"]) if rec.options.get("cwd") is not None else None),
                 "status": rec.status,
                 "health": rec.health,
+                "limit_fallbacks": (
+                    list(rec.capability_descriptor.limits.fallbacks)
+                    if rec.capability_descriptor is not None
+                    else None
+                ),
             }
             for aid, rec in sorted(proj.roster.agents.items())
+        },
+        "pairing_health": {
+            key: str(proj.health.results[cid]["verdict"])
+            for key, cid in sorted(proj.health.latest_by_pairing.items())
+            if cid in proj.health.results
         },
         "candidates": {cid: rec.to_dict() for cid, rec in proj.candidates.candidates.items()},
         "phases": [p.to_dict() for p in proj.control.phases],

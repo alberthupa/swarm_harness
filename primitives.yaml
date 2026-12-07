@@ -378,6 +378,12 @@ primitives:
       - name: reason
         type: string
         required: false
+      - name: delay_seconds
+        type: number
+        required: false
+      - name: continuation
+        type: string
+        required: false
 
   - name: agents.expand
     category: agents
@@ -469,6 +475,13 @@ primitives:
   # ---------------------------------------------------------------------------
   # Health
   # ---------------------------------------------------------------------------
+      - name: effort
+        type: string
+        required: false
+      - name: continuation
+        type: string
+        required: false
+
   - name: health.check
     category: health
     description: Preflight-check a pairing, model, and working directory before spawning.
@@ -1479,12 +1492,15 @@ primitives:
       - name: limit_kind
         type: string
         required: true
-        enum: [rate_limit, quota_exhausted, context_window, auth_error]
+        enum: [rate_limit, quota_exhausted, context_window_exceeded, model_unavailable, transient_error]
       - name: detail
         type: string
         required: true
       - name: retry_after_seconds
-        type: integer
+        type: number
+        required: false
+      - name: session_id
+        type: string
         required: false
 
   - name: evaluation.completed

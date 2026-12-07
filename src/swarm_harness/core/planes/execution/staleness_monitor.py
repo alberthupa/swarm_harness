@@ -234,6 +234,13 @@ class StalenessMonitor:
                 track.markers.clear()
                 track.gone = False
             return
+        if etype == "limit.detected":
+            # The limit fallback ladder owns this agent until it is restarted or replaced
+            # (ADR 0012); do not double-report the dead session as unresponsive.
+            track = run.agents.get(str(payload["agent_id"]))
+            if track is not None:
+                track.gone = True
+            return
         if etype == "agent.killed":
             run.agents.pop(str(payload["agent_id"]), None)
             return

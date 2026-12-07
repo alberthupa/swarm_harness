@@ -17,6 +17,7 @@ from swarm_harness.core.domain import (
     ProposedPrimitive,
     RunId,
 )
+from swarm_harness.plugins.policy.limits import LimitLadder
 from swarm_harness.plugins.policy.recovery import RecoveryLadder
 
 
@@ -51,19 +52,26 @@ class StaticPhaseScriptPolicy:
             "properties": {
                 "phases": {"type": "array"},
                 "recovery": {"type": "object"},
+                "limits": {"type": "object"},
             },
         }
 
     def __init__(self) -> None:
         self._progress: dict[RunId, _ScriptProgress] = {}
         self._recovery = RecoveryLadder()
+        self._limits = LimitLadder()
 
     @property
     def recovery(self) -> RecoveryLadder:
         return self._recovery
 
+    @property
+    def limits(self) -> LimitLadder:
+        return self._limits
+
     def on_activate(self, ctx: PluginContext, config: Mapping[str, Any]) -> Effects:
         self._recovery.activate(ctx.run_id, config)
+        self._limits.activate(ctx.run_id, config)
         raw_phases = config.get("phases", ())
         phases = (
             tuple(copy.deepcopy(dict(p)) for p in raw_phases if isinstance(p, Mapping))
@@ -120,6 +128,12 @@ class StaticPhaseScriptPolicy:
     def on_event(self, ctx: PluginContext, event: Event) -> Effects:
         if event.type == "agent.health.changed":
             return self._recovery.on_event(ctx, event)
+        limit_effects = tuple(self._limits.on_event(ctx, event))
+        if self._limits.handles(event):
+            return limit_effects
+        return (*limit_effects, *self._on_policy_event(ctx, event))
+
+    def _on_policy_event(self, ctx: PluginContext, event: Event) -> Effects:
         prog = self._progress.get(ctx.run_id)
         if prog is None or prog.terminated or not prog.phases:
             return ()
@@ -212,6 +226,7 @@ class StaticPhaseScriptPolicy:
     def on_deactivate(self, ctx: PluginContext) -> Effects:
         prog = self._progress.pop(ctx.run_id, None)
         self._recovery.deactivate(ctx.run_id)
+        self._limits.deactivate(ctx.run_id)
         return (
             Done(
                 result={

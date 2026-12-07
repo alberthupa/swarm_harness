@@ -185,6 +185,8 @@ class AgentKillParams(TypedDict, total=False):
 class AgentRestartParams(TypedDict, total=False):
     agent_id: Required[str]
     reason: NotRequired[str]
+    delay_seconds: NotRequired[int | float]
+    continuation: NotRequired[str]
 
 
 class AgentsExpandParams(TypedDict, total=False):
@@ -208,6 +210,8 @@ class PairingReplaceParams(TypedDict, total=False):
     model: Required[str]
     reason: NotRequired[str]
     options: NotRequired[dict[str, Any]]
+    effort: NotRequired[str]
+    continuation: NotRequired[str]
 
 
 class HealthCheckParams(TypedDict, total=False):
@@ -484,7 +488,8 @@ class LimitDetectedParams(TypedDict, total=False):
     agent_id: Required[str]
     limit_kind: Required[str]
     detail: Required[str]
-    retry_after_seconds: NotRequired[int]
+    retry_after_seconds: NotRequired[int | float]
+    session_id: NotRequired[str]
 
 
 class EvaluationCompletedParams(TypedDict, total=False):

@@ -20,11 +20,13 @@ from swarm_harness.core.domain import (
     TrustReconciliationReport,
 )
 from swarm_harness.core.kernel import (
+    BudgetReserve,
     CommandBus,
     CompositeEffectDispatcher,
     KernelScheduler,
     PluginRegistry,
     ReportPersistEffectDispatcher,
+    ResourceGovernor,
     RestartReconciler,
     load_projection_set,
 )
@@ -40,6 +42,7 @@ from swarm_harness.core.planes.execution import (
     AgentManager,
     HealthMonitor,
     InteractionProtocolEngine,
+    LimitWatcher,
     MessageRouter,
     SharedStateService,
     StalenessMonitor,
@@ -232,6 +235,7 @@ class SwarmDaemon:
         require_preflight: bool | None = None,
         health_cache_ttl_seconds: float = DEFAULT_HEALTH_CACHE_TTL_SECONDS,
         staleness: StalenessThresholds | None = None,
+        budget_reserve: BudgetReserve | None = None,
     ) -> None:
         self._storage = storage
         # Preflight is on when the daemon is given health checkers, unless explicitly set.
@@ -253,9 +257,13 @@ class SwarmDaemon:
             )
         )
 
-        # 1. Run kernel: CommandBus + KernelScheduler + composed post-commit EffectDispatcher.
-        self._bus = CommandBus(storage=storage, clock=clock)
+        # 1. Run kernel: CommandBus (+ resource governor) + KernelScheduler + composed
+        #    post-commit EffectDispatcher.
+        self._governor = ResourceGovernor(budget_reserve)
+        self._bus = CommandBus(storage=storage, clock=clock, budget_hook=self._governor)
+        self._governor.bind(self._bus.state_store.projections)
         self._scheduler = KernelScheduler(self._bus, auto_phase_transitions=True)
+        self._limit_watcher = LimitWatcher(self._bus, self._scheduler)
 
         # 2. Execution plane.
         self._agent_manager = AgentManager(
@@ -382,6 +390,14 @@ class SwarmDaemon:
         return self._health_monitor
 
     @property
+    def governor(self) -> ResourceGovernor:
+        return self._governor
+
+    @property
+    def limit_watcher(self) -> LimitWatcher:
+        return self._limit_watcher
+
+    @property
     def staleness_monitor(self) -> StalenessMonitor | None:
         return self._staleness_monitor
 
@@ -449,6 +465,7 @@ class SwarmDaemon:
         self._health_monitor.close()
         if self._staleness_monitor is not None:
             self._staleness_monitor.close()
+        self._limit_watcher.close()
         self._scheduler.close()
 
 

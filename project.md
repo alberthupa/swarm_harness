@@ -608,7 +608,7 @@ Reference: arch_summary §17.3 (prototype mapping), §10.2 (health), §11.1.1
     approved the current revision is detected and handled by the ladder (ends in
     escalate/abort, like `swarm-debate.sh`); asserted on the `swarm_debate` preset.
 
-- [ ] **M6-T4 — Provider-limit handling.** `limit.*` classification; retry/
+- [x] **M6-T4 — Provider-limit handling.** `limit.*` classification; retry/
   reroute/compact/reduce/escalate; continuity via `pairing.replaced`; budget
   accounting.
   - DoD: limit fixtures through the fallback ladder; continuity preserved; no

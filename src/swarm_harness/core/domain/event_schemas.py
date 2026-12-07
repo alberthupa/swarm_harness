@@ -284,6 +284,30 @@ CORE_EVENT_SCHEMAS: Mapping[str, EventSchemaSpec] = MappingProxyType(
                 EventFieldSpec("interrupt", "boolean", required=True),
             ),
         ),
+        "limit.detected": EventSchemaSpec(
+            event_type="limit.detected",
+            schema_version=EVENT_SCHEMA_VERSION,
+            fields=(
+                EventFieldSpec("agent_id", "string", required=True),
+                EventFieldSpec("limit_kind", "string", required=True),
+                EventFieldSpec("detail", "string", required=True),
+                EventFieldSpec("harness", "string", required=True),
+                EventFieldSpec("model", "string", required=True),
+                EventFieldSpec("pairing", "string", required=True),
+                EventFieldSpec("occurrence", "integer", required=True),
+                EventFieldSpec("retry_after_seconds", "number", required=False),
+                EventFieldSpec("session_id", "string", required=False),
+            ),
+        ),
+        "agent.restart.scheduled": EventSchemaSpec(
+            event_type="agent.restart.scheduled",
+            schema_version=EVENT_SCHEMA_VERSION,
+            fields=(
+                EventFieldSpec("agent_id", "string", required=True),
+                EventFieldSpec("delay_seconds", "number", required=True),
+                EventFieldSpec("reason", "string", required=True),
+            ),
+        ),
         "health.check.requested": EventSchemaSpec(
             event_type="health.check.requested",
             schema_version=EVENT_SCHEMA_VERSION,
@@ -329,6 +353,8 @@ CORE_EVENT_SCHEMAS: Mapping[str, EventSchemaSpec] = MappingProxyType(
                 EventFieldSpec("resolved_settings", "object", required=False),
                 EventFieldSpec("capability_descriptor", "object", required=False),
                 EventFieldSpec("pairing_fingerprint", "string", required=False),
+                EventFieldSpec("effort", "string", required=False),
+                EventFieldSpec("continuation", "string", required=False),
             ),
         ),
         "agent.state.changed": EventSchemaSpec(
@@ -387,6 +413,7 @@ CORE_EVENT_SCHEMAS: Mapping[str, EventSchemaSpec] = MappingProxyType(
                 EventFieldSpec("reason", "string", required=False),
                 EventFieldSpec("status", "string", required=False),
                 EventFieldSpec("session_id", "string", required=False),
+                EventFieldSpec("continuation", "string", required=False),
             ),
         ),
         "agent.directive.sent": EventSchemaSpec(

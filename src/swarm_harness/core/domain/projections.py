@@ -934,8 +934,10 @@ class HealthProjection:
     results: Mapping[str, Mapping[str, Any]] = field(default_factory=lambda: MappingProxyType({}))
     latest_by_pairing: Mapping[str, str] = field(default_factory=lambda: MappingProxyType({}))
     agents: Mapping[str, Mapping[str, Any]] = field(default_factory=lambda: MappingProxyType({}))
+    limits: Mapping[str, Mapping[str, Any]] = field(default_factory=lambda: MappingProxyType({}))
 
     def __post_init__(self) -> None:
+        object.__setattr__(self, "limits", _freeze_keyed(self.limits))
         object.__setattr__(self, "requests", _freeze_keyed(self.requests))
         object.__setattr__(self, "results", _freeze_keyed(self.results))
         object.__setattr__(self, "agents", _freeze_keyed(self.agents))
@@ -960,6 +962,7 @@ class HealthProjection:
             "results": {k: copy.deepcopy(dict(v)) for k, v in sorted(self.results.items())},
             "latest_by_pairing": dict(sorted(self.latest_by_pairing.items())),
             "agents": {k: copy.deepcopy(dict(v)) for k, v in sorted(self.agents.items())},
+            "limits": {k: copy.deepcopy(dict(v)) for k, v in sorted(self.limits.items())},
         }
 
     @classmethod
@@ -973,6 +976,7 @@ class HealthProjection:
                 str(k): str(v) for k, v in dict(data.get("latest_by_pairing", {})).items()
             },
             agents={str(k): dict(v) for k, v in dict(data.get("agents", {})).items()},
+            limits={str(k): dict(v) for k, v in dict(data.get("limits", {})).items()},
         )
 
 

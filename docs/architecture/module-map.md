@@ -8,9 +8,9 @@ architecture defined in [arch_summary.md](../../arch_summary.md) (§5 and §15).
 | Architecture block (§5 / §15) | Package path | Allowed internal imports | Responsibility |
 | --- | --- | --- | --- |
 | Domain vocabulary & ports | `swarm_harness.core.domain` | *(none)* | Primitives, `Envelope`, `Event`, `Effect`, `Actor`, typed IDs, driven `Port` protocols, `PluginInterface`. Pure Python 3.11+ stdlib only. |
-| Run kernel | `swarm_harness.core.kernel` | `core.domain` | Command bus, authority guard, append-only event log, projections, scheduler, plugin registry. |
-| Execution plane | `swarm_harness.core.planes.execution` | `core.kernel`, `core.domain` | Agent manager, health monitor, topology service, message router, interaction engine, shared state, workspace manager. |
-| Control plane | `swarm_harness.core.planes.control` | `core.kernel`, `core.domain` | Objective manager, control policy engine, decision engine, resource governor, lifecycle/termination. |
+| Run kernel | `swarm_harness.core.kernel` | `core.domain` | Command bus, authority guard, resource governor (`governor.py`, the `BudgetHook` the guard consults; kernel-resident because the bus calls it, ADR 0012), append-only event log, projections, scheduler, plugin registry. |
+| Execution plane | `swarm_harness.core.planes.execution` | `core.kernel`, `core.domain` | Agent manager, health monitor (preflight), staleness monitor (runtime), limit watcher, topology service, message router, interaction engine, shared state, workspace manager. |
+| Control plane | `swarm_harness.core.planes.control` | `core.kernel`, `core.domain` | Objective manager, control policy engine, decision engine, lifecycle/termination. Recovery and limit fallback ladders are pure policy-plugin components (`plugins/policy/recovery.py`, `limits.py`). |
 | Evaluation plane | `swarm_harness.core.planes.evaluation` | `core.kernel`, `core.domain` | Evaluation gateway, artifact evaluators, process diagnostics. |
 | Learning & history | `swarm_harness.core.learning` | `core.domain` | Run registry, artifact store, analytics, lesson extractor, prior store. |
 | Control API gateway | `swarm_harness.core.api` | `core.kernel`, `core.domain` | Primitive registry export, framed JSON-RPC 2.0, MCP mapping, WebSocket/SSE. |

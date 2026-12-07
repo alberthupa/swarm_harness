@@ -1,7 +1,7 @@
 # Health, limits and recovery (M6)
 
 How the code implements arch_summary.md §10.2 (health), §11.1.1 (limits) and §8.5/§11.4
-(durability). Decisions: ADR 0010 (preflight), ADR 0011 (runtime staleness and recovery ladder), and later M6 ADRs.
+(durability). Decisions: ADR 0010 (preflight), ADR 0011 (runtime staleness and recovery ladder), ADR 0012 (provider limits, fallback ladder, budget governor), and later M6 ADRs.
 
 ## Preflight `health.check` (M6-T2)
 
@@ -79,3 +79,49 @@ once per window (reason `still_<state>`), and each alert moves the ladder up one
 The `swarm_debate` preset uses
 `unresponsive: [abort_if_unapproved]`, `stalled: [nudge, escalate]`, `blocked: [escalate]`.
 That copies the script: a peer that exits before signing off aborts the debate.
+
+## Provider limits and the fallback ladder (M6-T4)
+
+| Piece | Module | Role |
+| --- | --- | --- |
+| Classification | `AgentManager.ingest_session_event` | Turns a `SessionEventKind.LIMIT` (the driver's or adapter's `LimitKind` plus retry hint) into `limit.detected`, submitted as `limit_watcher` |
+| Watcher | `core/planes/execution/limit_watcher.py` | `LimitWatcher` handles `limit.detected` and adds the pairing and its per-run `occurrence`. It arms a `limit_retry:<agent>` timer on `agent.restart.scheduled` and cancels it on restart, replace, kill or run end |
+| Projection | `health.limits[pairing][kind]` | Count of repeated limits per (harness, model, worktree), kept for RSI |
+| Ladder | `plugins/policy/limits.py` | `LimitLadder` under `control_policy_config.limits`, used by `static` and `rule_table`/`hybrid` |
+| Governor | `core/kernel/governor.py` | `ResourceGovernor` (`BudgetHook`) on the daemon's bus. It refuses provider dispatches once hard budgets plus reserve are reached (`budget_exceeded`) |
+
+**Default ladders.** Each `limit.detected` for an agent and kind moves that agent's ladder up one
+rung. Progress by the agent resets it.
+
+| Limit kind | Default rungs, in order |
+| --- | --- |
+| `transient_error` | `retry`, `retry`, `reroute`, `escalate` |
+| `rate_limit` | `retry`, `reroute`, `reduce`, `escalate` |
+| `quota_exhausted` | `reroute`, `reduce`, `escalate` |
+| `context_window_exceeded` | `compact`, `reroute`, `escalate` |
+| `model_unavailable` | `reroute`, `escalate` |
+
+**Rungs.**
+
+| Rung | Primitive | Behaviour |
+| --- | --- | --- |
+| `retry` | `agent.restart{delay_seconds}` | Waits for the provider's hint, otherwise `backoff_base_seconds · 2^n` (capped). The restart handler records `agent.restart.scheduled`, then the `limit_retry` timer fires and the ladder proposes the restart |
+| `compact` | `agent.restart{continuation}` | Same pairing. The new session receives a continuation brief built from projected candidates and the agent's own open objections |
+| `reroute` | `pairing.replace` | Moves to the next unused alternate in `limits.alternates[agent]`, skipping the current pairing and any pairing whose latest preflight verdict is unhealthy |
+| `reduce` | `agents.reduce` | Only while more than `min_agents` are active |
+| `degrade` | `interaction.switch` | Switches to `limits.degrade_interaction` |
+| `escalate` | `escalate{critical}` + `run.pause` | Also the single fallback once the ladder runs out |
+
+`retry` needs the `retry` capability in the pairing's descriptor and `compact` needs
+`compact_context` (`limits.fallbacks`). Any rung that needs a provider (`retry`, `compact`,
+`reroute`) is skipped once the run budget is exhausted, and the escalation then says so.
+
+**Continuity.** `pairing.replace` keeps `agent_id`, so authorship, approvals and blackboard history
+carry over. It inherits `options` (worktree `cwd`) and `effort` unless overridden. It sends the
+continuation after spawn and refuses a pairing whose latest preflight verdict is unhealthy.
+
+**Budget.** Usage is keyed by `agent_id` and is never reset by a restart or reroute. Retries are
+charged to the same run, and the governor applies the same rule to every actor.
+
+**Staleness.** A `limit.detected` hands the agent to the limit ladder. The `StalenessMonitor` stops
+alerting for that agent until it is restarted or replaced, so the two ladders never both act.

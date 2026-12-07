@@ -408,6 +408,16 @@
         "name": "pairing_fingerprint",
         "type": "string",
         "required": false
+      },
+      {
+        "name": "effort",
+        "type": "string",
+        "required": false
+      },
+      {
+        "name": "continuation",
+        "type": "string",
+        "required": false
       }
     ]
   },
@@ -552,6 +562,11 @@
       },
       {
         "name": "session_id",
+        "type": "string",
+        "required": false
+      },
+      {
+        "name": "continuation",
         "type": "string",
         "required": false
       }
@@ -1809,6 +1824,78 @@
       {
         "name": "interrupt",
         "type": "boolean",
+        "required": true
+      }
+    ]
+  },
+  "limit.detected": {
+    "event_type": "limit.detected",
+    "schema_version": 1,
+    "fields": [
+      {
+        "name": "agent_id",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "limit_kind",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "detail",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "harness",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "model",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "pairing",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "occurrence",
+        "type": "integer",
+        "required": true
+      },
+      {
+        "name": "retry_after_seconds",
+        "type": "number",
+        "required": false
+      },
+      {
+        "name": "session_id",
+        "type": "string",
+        "required": false
+      }
+    ]
+  },
+  "agent.restart.scheduled": {
+    "event_type": "agent.restart.scheduled",
+    "schema_version": 1,
+    "fields": [
+      {
+        "name": "agent_id",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "delay_seconds",
+        "type": "number",
+        "required": true
+      },
+      {
+        "name": "reason",
+        "type": "string",
         "required": true
       }
     ]

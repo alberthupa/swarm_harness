@@ -7,6 +7,11 @@ from swarm_harness.core.planes.execution.health_monitor import (
     HealthMonitor,
 )
 from swarm_harness.core.planes.execution.interaction_engine import InteractionProtocolEngine
+from swarm_harness.core.planes.execution.limit_watcher import (
+    LIMIT_RETRY_TIMER_KIND,
+    LimitWatcher,
+    limit_retry_timer_id,
+)
 from swarm_harness.core.planes.execution.router import (
     BROADCAST_TARGETS,
     MessageRouter,
@@ -25,13 +30,16 @@ __all__ = [
     "DEFAULT_HEALTH_CACHE_TTL_SECONDS",
     "HEALTH_MONITOR_PRINCIPAL",
     "HEALTH_WATCH_TIMER_KIND",
+    "LIMIT_RETRY_TIMER_KIND",
     "PROGRESS_EVENT_TYPES",
     "AgentManager",
     "HealthMonitor",
     "InteractionProtocolEngine",
+    "LimitWatcher",
     "MessageRouter",
     "SharedStateService",
     "StalenessMonitor",
     "TopologyService",
     "format_routed_message",
+    "limit_retry_timer_id",
 ]

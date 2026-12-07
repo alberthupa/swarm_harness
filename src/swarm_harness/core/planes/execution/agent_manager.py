@@ -78,6 +78,16 @@ DEFAULT_NUDGE_PROMPT = (
 )
 
 
+def _continuation_effect(agent_id: str, text: str) -> PendingEffectSpec:
+    """Post-spawn continuation prompt; resolves the *new* session at dispatch time."""
+    return PendingEffectSpec(
+        kind="session.send",
+        target_id=agent_id,
+        payload={"agent_id": agent_id, "text": text, "wait_until_idle": True, "force": False},
+        supports_dedup=False,
+    )
+
+
 class AgentManager:
     """Manages agent lifecycle transitions and session-port dispatch strictly via CommandBus.
 
@@ -195,7 +205,12 @@ class AgentManager:
         agent_id: str | None = None,
         cause: EventId | None = None,
     ) -> CommandReply | None:
-        """Translate a SessionPort push event into an `observe_session` primitive on CommandBus."""
+        """Translate a SessionPort push event into an `observe_session` primitive on CommandBus.
+
+        LIMIT events become `limit.detected` submitted by `limit_watcher` (ADR 0012 §1).
+        """
+        if event.kind is SessionEventKind.LIMIT and event.limit is not None:
+            return self._ingest_limit(event, agent_id=agent_id, cause=cause)
         if event.kind not in {
             SessionEventKind.CREATED,
             SessionEventKind.STATUS,
@@ -239,6 +254,38 @@ class AgentManager:
                 actor=Actor(kind=ActorKind.SERVICE, id="session_observer"),
                 mode=PrimitiveMode.COMMAND,
                 primitive="observe_session",
+                params=params,
+                cause=cause,
+            )
+        )
+
+    def _ingest_limit(
+        self,
+        event: SessionEvent,
+        *,
+        agent_id: str | None,
+        cause: EventId | None,
+    ) -> CommandReply | None:
+        run_id, resolved_agent_id = self._resolve_session_owner(event, explicit_agent_id=agent_id)
+        if run_id is None or resolved_agent_id is None or event.limit is None:
+            return None
+        params: dict[str, Any] = {
+            "agent_id": resolved_agent_id,
+            "limit_kind": event.limit.value,
+            "detail": event.reason or event.limit.value,
+            "session_id": event.session_id,
+        }
+        if event.retry_after_s is not None:
+            params["retry_after_seconds"] = float(event.retry_after_s)
+        env_id, cmd_id = self._next_cmd_ids(run_id, "limit")
+        return self._bus.dispatch(
+            Envelope(
+                envelope_id=env_id,
+                command_id=cmd_id,
+                run_id=run_id,
+                actor=Actor(kind=ActorKind.SERVICE, id="limit_watcher"),
+                mode=PrimitiveMode.COMMAND,
+                primitive="limit.detected",
                 params=params,
                 cause=cause,
             )
@@ -357,7 +404,7 @@ class AgentManager:
         return self._projections_for(ctx).roster.agents
 
     def _preflight_gate(
-        self, ctx: CommandContext, params: Mapping[str, Any]
+        self, ctx: CommandContext, params: Mapping[str, Any], *, require_verdict: bool = True
     ) -> tuple[HandlerOutput | None, dict[str, Any]]:
         """Defense-in-depth spawn gate on the run's preflight verdicts (ADR 0010 §6)."""
         options = params.get("options")
@@ -372,7 +419,7 @@ class AgentManager:
             pairing_key(harness, model, cwd)
         )
         if record is None:
-            if self._require_preflight:
+            if self._require_preflight and require_verdict:
                 return (
                     _reject(
                         ctx,
@@ -494,6 +541,26 @@ class AgentManager:
                 reason=f"Unknown agent '{agent_id}'",
                 error_code="agent_not_found",
             )
+        delay = float(params.get("delay_seconds", 0) or 0)
+        if delay < 0:
+            return _reject(
+                ctx, reason="delay_seconds must be >= 0", error_code="invalid_delay_seconds"
+            )
+        if delay > 0:
+            # Backoff retry (ADR 0012 §2): record intent; LimitWatcher arms the timer and the
+            # policy proposes the actual restart when it fires.
+            return HandlerOutput(
+                events=(
+                    EmittedEvent(
+                        event_type="agent.restart.scheduled",
+                        payload={"agent_id": agent_id, "delay_seconds": delay, "reason": reason},
+                    ),
+                ),
+                result={"agent_id": agent_id, "scheduled": True, "delay_seconds": delay},
+            )
+        continuation = (
+            str(params["continuation"]) if params.get("continuation") is not None else None
+        )
 
         driver = self._require_driver(existing.harness)
         relaunch_params: dict[str, Any] = {
@@ -525,17 +592,17 @@ class AgentManager:
             )
         )
 
+        if continuation is not None:
+            effects.append(_continuation_effect(agent_id, continuation))
+        restarted_payload: dict[str, Any] = {
+            "agent_id": agent_id,
+            "reason": reason,
+            "status": AgentLifecycleState.STARTING.value,
+        }
+        if continuation is not None:
+            restarted_payload["continuation"] = continuation
         return HandlerOutput(
-            events=(
-                EmittedEvent(
-                    event_type="agent.restarted",
-                    payload={
-                        "agent_id": agent_id,
-                        "reason": reason,
-                        "status": AgentLifecycleState.STARTING.value,
-                    },
-                ),
-            ),
+            events=(EmittedEvent(event_type="agent.restarted", payload=restarted_payload),),
             pending_effects=tuple(effects),
             result={
                 "agent_id": agent_id,
@@ -755,8 +822,23 @@ class AgentManager:
                 error_code="agent_not_found",
             )
 
+        # Continuity (ADR 0012 §3): inherit worktree/options and effort unless overridden.
+        launch_params: dict[str, Any] = dict(params)
+        if not isinstance(params.get("options"), Mapping):
+            launch_params["options"] = dict(existing.options)
+        if params.get("effort") is None and existing.effort is not None:
+            launch_params["effort"] = existing.effort
+        launch_params.pop("continuation", None)
+        launch_params.pop("reason", None)
+        gate_reject, _ = self._preflight_gate(ctx, launch_params, require_verdict=False)
+        if gate_reject is not None:
+            return gate_reject
+        continuation = (
+            str(params["continuation"]) if params.get("continuation") is not None else None
+        )
+
         driver = self._require_driver(harness)
-        plan = driver.resolve_launch(build_launch_request(ctx.envelope.run_id, params))
+        plan = driver.resolve_launch(build_launch_request(ctx.envelope.run_id, launch_params))
 
         resolved_dict = plan.resolved_settings.to_dict()
         descriptor_dict = plan.capability_descriptor.to_dict()
@@ -767,11 +849,7 @@ class AgentManager:
             "harness": harness,
             "model": plan.resolved_settings.resolved_model,
             "reason": str(params.get("reason", "pairing_replaced")),
-            "options": (
-                dict(params.get("options", {}))
-                if isinstance(params.get("options"), Mapping)
-                else {}
-            ),
+            "options": dict(launch_params["options"]),
             "resolved_settings": resolved_dict,
             "capability_descriptor": descriptor_dict,
             "pairing_fingerprint": fingerprint,
@@ -796,6 +874,11 @@ class AgentManager:
                 supports_dedup=True,
             )
         )
+        if launch_params.get("effort") is not None:
+            payload["effort"] = str(launch_params["effort"])
+        if continuation is not None:
+            payload["continuation"] = continuation
+            effects.append(_continuation_effect(agent_id, continuation))
 
         return HandlerOutput(
             events=(

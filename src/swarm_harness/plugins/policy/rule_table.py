@@ -18,6 +18,7 @@ from swarm_harness.core.domain import (
     ProposedPrimitive,
     RunId,
 )
+from swarm_harness.plugins.policy.limits import LimitLadder
 from swarm_harness.plugins.policy.recovery import RecoveryLadder
 
 
@@ -306,6 +307,7 @@ class RuleTableControlPolicy:
             "properties": {
                 "rules": {"type": "array"},
                 "recovery": {"type": "object"},
+                "limits": {"type": "object"},
             },
         }
 
@@ -313,13 +315,19 @@ class RuleTableControlPolicy:
         self._rules_by_run: dict[RunId, tuple[PolicyRule, ...]] = {}
         self._fired_once: dict[RunId, set[str]] = {}
         self._recovery = RecoveryLadder()
+        self._limits = LimitLadder()
 
     @property
     def recovery(self) -> RecoveryLadder:
         return self._recovery
 
+    @property
+    def limits(self) -> LimitLadder:
+        return self._limits
+
     def on_activate(self, ctx: PluginContext, config: Mapping[str, Any]) -> Effects:
         self._recovery.activate(ctx.run_id, config)
+        self._limits.activate(ctx.run_id, config)
         raw_rules = config.get("rules")
         if isinstance(raw_rules, (list, tuple)) and raw_rules:
             parsed: list[PolicyRule] = []
@@ -337,6 +345,12 @@ class RuleTableControlPolicy:
     def on_event(self, ctx: PluginContext, event: Event) -> Effects:
         if event.type == "agent.health.changed":
             return self._recovery.on_event(ctx, event)
+        limit_effects = tuple(self._limits.on_event(ctx, event))
+        if self._limits.handles(event):
+            return limit_effects
+        return (*limit_effects, *self._on_policy_event(ctx, event))
+
+    def _on_policy_event(self, ctx: PluginContext, event: Event) -> Effects:
         rules = self._rules_by_run.get(ctx.run_id, DEFAULT_ADAPTIVE_RULES)
         fired = self._fired_once.setdefault(ctx.run_id, set())
         return evaluate_rule_table(rules, ctx.state, event, fired_once=fired)
@@ -344,6 +358,7 @@ class RuleTableControlPolicy:
     def on_deactivate(self, ctx: PluginContext) -> Effects:
         fired = sorted(self._fired_once.pop(ctx.run_id, set()))
         self._recovery.deactivate(ctx.run_id)
+        self._limits.deactivate(ctx.run_id)
         self._rules_by_run.pop(ctx.run_id, None)
         return (Done(result={"policy": self.id, "fired_once_rules": fired}),)
 
