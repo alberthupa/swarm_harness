@@ -158,6 +158,8 @@ modules =
     swarm_harness.adapters.harness_codex
     swarm_harness.adapters.storage_memory
     swarm_harness.adapters.storage_sqlite
+    swarm_harness.adapters.evaluator_fake
+    swarm_harness.adapters.evaluator_shell
 
 [importlinter:contract:plugins-are-independent-dimensions]
 name = Dimension plugins are mutually independent
