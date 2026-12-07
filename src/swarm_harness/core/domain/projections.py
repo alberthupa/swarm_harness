@@ -936,9 +936,12 @@ class EvaluationProjection:
     requests: Mapping[str, Mapping[str, Any]] = field(default_factory=lambda: MappingProxyType({}))
     results: Mapping[str, Mapping[str, Any]] = field(default_factory=lambda: MappingProxyType({}))
     latest_eval_id: str | None = None
+    # Process diagnostics raised out-of-band on the trace (M9-T4, arch §12.3), oldest first.
+    diagnostics: tuple[Mapping[str, Any], ...] = ()
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "evaluators", tuple(_freeze_mapping(e) for e in self.evaluators))
+        object.__setattr__(self, "diagnostics", tuple(_freeze_mapping(d) for d in self.diagnostics))
         if not isinstance(self.requests, MappingProxyType):
             object.__setattr__(
                 self,
@@ -964,6 +967,7 @@ class EvaluationProjection:
             "requests": {k: copy.deepcopy(dict(v)) for k, v in sorted(self.requests.items())},
             "results": {k: copy.deepcopy(dict(v)) for k, v in sorted(self.results.items())},
             "latest_eval_id": self.latest_eval_id,
+            "diagnostics": [copy.deepcopy(dict(d)) for d in self.diagnostics],
         }
 
     @classmethod
@@ -977,6 +981,7 @@ class EvaluationProjection:
             latest_eval_id=(
                 str(data["latest_eval_id"]) if data.get("latest_eval_id") is not None else None
             ),
+            diagnostics=tuple(dict(d) for d in data.get("diagnostics", ())),
         )
 
 

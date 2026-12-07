@@ -1,0 +1,48 @@
+{
+  "name": "premature_convergence_unanimous_healthy",
+  "description": "Same sign-off, but after a real objection: not groupthink.",
+  "steps": [
+    [
+      "ada",
+      "candidate.publish",
+      {
+        "candidate_id": "cand-a",
+        "summary": "memoize parse"
+      }
+    ],
+    [
+      "bo",
+      "candidate.object",
+      {
+        "candidate_id": "cand-a",
+        "revision": 1,
+        "reason": "cache is unbounded"
+      }
+    ],
+    [
+      "ada",
+      "candidate.publish",
+      {
+        "candidate_id": "cand-a",
+        "summary": "memoize parse with LRU bound"
+      }
+    ],
+    [
+      "bo",
+      "candidate.approve",
+      {
+        "candidate_id": "cand-a",
+        "revision": 2
+      }
+    ],
+    [
+      "cy",
+      "candidate.approve",
+      {
+        "candidate_id": "cand-a",
+        "revision": 2
+      }
+    ]
+  ],
+  "expect": []
+}

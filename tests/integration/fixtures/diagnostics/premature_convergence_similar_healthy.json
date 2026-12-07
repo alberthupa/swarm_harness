@@ -1,0 +1,23 @@
+{
+  "name": "premature_convergence_similar_healthy",
+  "description": "Distinct proposals.",
+  "steps": [
+    [
+      "ada",
+      "candidate.publish",
+      {
+        "candidate_id": "cand-a",
+        "summary": "cache parse results in a hash map"
+      }
+    ],
+    [
+      "bo",
+      "candidate.publish",
+      {
+        "candidate_id": "cand-b",
+        "summary": "rewrite the lexer as a table driven DFA"
+      }
+    ]
+  ],
+  "expect": []
+}

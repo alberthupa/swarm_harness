@@ -42,7 +42,7 @@ from swarm_harness.core.planes.control import (
     LifecycleManager,
     ObjectiveManager,
 )
-from swarm_harness.core.planes.evaluation import EvaluationGateway
+from swarm_harness.core.planes.evaluation import DiagnosticEngine, EvaluationGateway
 from swarm_harness.core.planes.execution import (
     DEFAULT_HEALTH_CACHE_TTL_SECONDS,
     AgentManager,
@@ -56,6 +56,7 @@ from swarm_harness.core.planes.execution import (
     WorkspaceManager,
 )
 from swarm_harness.plugins.decision import create_all_decision_plugins
+from swarm_harness.plugins.diagnostic import create_builtin_diagnostic_plugins
 from swarm_harness.plugins.interaction import create_builtin_interaction_plugins
 from swarm_harness.plugins.policy import create_builtin_policy_plugins
 from swarm_harness.plugins.topology import create_all_topology_plugins
@@ -249,6 +250,7 @@ class SwarmDaemon:
         budget_reserve: BudgetReserve | None = None,
         recover_runs: bool = True,
         workspace: WorkspacePort | None = None,
+        diagnostic_configs: Mapping[str, Mapping[str, Any]] | None = None,
     ) -> None:
         self._storage = storage
         # Preflight is on when the daemon is given health checkers, unless explicitly set.
@@ -265,6 +267,7 @@ class SwarmDaemon:
                     *create_all_topology_plugins(),
                     *create_builtin_interaction_plugins(),
                     *create_all_decision_plugins(),
+                    *create_builtin_diagnostic_plugins(),
                     *create_builtin_policy_plugins(),
                 )
             )
@@ -367,6 +370,13 @@ class SwarmDaemon:
             default_evaluator_id=default_evaluator_id,
             scheduler=self._scheduler,
             auto_execute=auto_execute_evaluations,
+        )
+        # Out-of-band process diagnostics on the trace (M9-T4, arch §12.3).
+        self._diagnostics = DiagnosticEngine(
+            self._bus,
+            self._plugin_registry,
+            scheduler=self._scheduler,
+            configs=diagnostic_configs,
         )
 
         # 5. Crash recovery of in-memory runtime state (M6-T5, ADR 0013).
@@ -479,6 +489,10 @@ class SwarmDaemon:
     def fork_service(self) -> ForkService:
         return self._fork_service
 
+    @property
+    def diagnostics(self) -> DiagnosticEngine:
+        return self._diagnostics
+
     def _restore_fork_forest(
         self, parent: RunId, child: RunId, at_seq: int, bundle_path: str
     ) -> list[dict[str, Any]]:
@@ -493,6 +507,7 @@ class SwarmDaemon:
         self._interaction_engine.restore(child)
         self._decision_engine.restore(child)
         self._policy_engine.restore(child)
+        self._diagnostics.restore(child)
 
     @property
     def last_startup_report(self) -> StartupReconciliationReport | None:
@@ -545,6 +560,7 @@ class SwarmDaemon:
         if self._storage is not None and self._recovery is not None and self._recover_runs:
             for rid in resolved_active:
                 if self._storage.last_seq(rid) > 0:
+                    self._diagnostics.restore(rid)
                     recovered[rid] = self._recovery.recover(rid)
             # Finish forks a crash interrupted between `run.forked` and the child's seed.
             self._fork_service.reconcile(tuple(self._storage.list_runs()))
@@ -560,6 +576,7 @@ class SwarmDaemon:
     def close(self) -> None:
         """Detach all runtime subscriptions cleanly."""
         self._evaluation_gateway.close()
+        self._diagnostics.close()
         self._fork_service.close()
         self._policy_engine.close()
         self._decision_engine.close()

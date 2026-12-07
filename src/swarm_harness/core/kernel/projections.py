@@ -1310,6 +1310,20 @@ def _fold_evaluation(evaluation: EvaluationProjection, event: Event) -> Evaluati
             }
             latest_eval_id = eid
 
+    diagnostics = evaluation.diagnostics
+    if etype == "diagnostic.raised":
+        diagnostics = (
+            *diagnostics,
+            {
+                "seq": event.seq,
+                "diagnostic": str(payload["diagnostic"]),
+                "kind": str(payload["kind"]),
+                "severity": str(payload["severity"]),
+                "subject": payload.get("subject"),
+                "evidence": copy.deepcopy(dict(payload.get("evidence", {}))),
+                "suggested_primitive": copy.deepcopy(payload.get("suggested_primitive")),
+            },
+        )
     return EvaluationProjection(
         run_id=evaluation.run_id,
         at_seq=event.seq,
@@ -1317,6 +1331,7 @@ def _fold_evaluation(evaluation: EvaluationProjection, event: Event) -> Evaluati
         requests=requests,
         results=results,
         latest_eval_id=latest_eval_id,
+        diagnostics=diagnostics,
     )
 
 

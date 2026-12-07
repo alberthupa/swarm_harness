@@ -162,6 +162,7 @@ def test_all_builtin_plugins_return_only_pure_effects_under_frozen_context() -> 
     """Every built-in topology, interaction, decision, and policy plugin must be strictly pure."""
     from swarm_harness.core.kernel import ReadOnlyPluginContext
     from swarm_harness.plugins.decision import create_all_decision_plugins
+    from swarm_harness.plugins.diagnostic import create_builtin_diagnostic_plugins
     from swarm_harness.plugins.interaction import create_builtin_interaction_plugins
     from swarm_harness.plugins.policy import create_builtin_policy_plugins
     from swarm_harness.plugins.topology import create_all_topology_plugins
@@ -203,8 +204,10 @@ def test_all_builtin_plugins_return_only_pure_effects_under_frozen_context() -> 
         *create_builtin_interaction_plugins(),
         *create_all_decision_plugins(),
         *create_builtin_policy_plugins(),
+        *create_builtin_diagnostic_plugins(),
     )
-    assert len(all_plugins) == 33  # 9 topologies + 10 interactions + 11 decisions + 3 policies
+    # 9 topologies + 10 interactions + 11 decisions + 3 policies + 4 diagnostics
+    assert len(all_plugins) == 37
     for plugin in all_plugins:
         assert isinstance(plugin, PluginInterface)
         assert_plugin_effects_pure(plugin.on_activate(ctx, {}))

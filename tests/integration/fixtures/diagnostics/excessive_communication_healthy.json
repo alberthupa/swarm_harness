@@ -1,0 +1,46 @@
+{
+  "name": "excessive_communication_healthy",
+  "description": "Short coordination messages around steady work.",
+  "diagnostic_configs": {
+    "excessive_communication": {
+      "min_tokens": 300,
+      "tokens_per_work_event": 150
+    }
+  },
+  "topology": "mesh",
+  "steps": [
+    [
+      "ada",
+      "candidate.publish",
+      {
+        "candidate_id": "cand-a",
+        "summary": "v1"
+      }
+    ],
+    [
+      "ada",
+      "message.send",
+      {
+        "to": "bo",
+        "body": "pushed v1"
+      }
+    ],
+    [
+      "bo",
+      "candidate.publish",
+      {
+        "candidate_id": "cand-b",
+        "summary": "alt"
+      }
+    ],
+    [
+      "bo",
+      "message.send",
+      {
+        "to": "ada",
+        "body": "alt is up"
+      }
+    ]
+  ],
+  "expect": []
+}

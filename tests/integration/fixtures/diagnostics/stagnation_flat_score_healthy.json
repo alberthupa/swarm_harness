@@ -1,0 +1,63 @@
+{
+  "name": "stagnation_flat_score_healthy",
+  "description": "Four evaluations with steady improvement.",
+  "steps": [
+    [
+      "ada",
+      "candidate.publish",
+      {
+        "candidate_id": "cand-a",
+        "summary": "v1"
+      }
+    ],
+    {
+      "scores": {
+        "cand-a": 0.5
+      }
+    },
+    [
+      "user",
+      "evaluation.request",
+      {
+        "category": "artifact"
+      }
+    ],
+    {
+      "scores": {
+        "cand-a": 0.6
+      }
+    },
+    [
+      "user",
+      "evaluation.request",
+      {
+        "category": "artifact"
+      }
+    ],
+    {
+      "scores": {
+        "cand-a": 0.7
+      }
+    },
+    [
+      "user",
+      "evaluation.request",
+      {
+        "category": "artifact"
+      }
+    ],
+    {
+      "scores": {
+        "cand-a": 0.8
+      }
+    },
+    [
+      "user",
+      "evaluation.request",
+      {
+        "category": "artifact"
+      }
+    ]
+  ],
+  "expect": []
+}
