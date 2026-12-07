@@ -78,7 +78,7 @@ class Cockpit:
         events = self._sub.drain()
         for event in events:
             self.vm.apply(event)
-        if self.vm.stale:
+        if self.vm.stale and self.vm.scrub_seq is None:
             try:
                 self.refresh()
             except RpcError:
@@ -125,6 +125,48 @@ class Cockpit:
         detail = reply.get("error_code") or reply.get("reason") or ""
         self.vm.message = f"{command.primitive}: {status} {detail}".rstrip()
         return reply
+
+    # -- replay scrubber (M9-T5): read-only, the run keeps going live --------------------------
+
+    def scrub_to(self, at_seq: int) -> None:
+        target = max(0, min(at_seq, self.vm.last_seq))
+        try:
+            frame = self.client.replay(self.run_id, at_seq=target)
+        except RpcError as exc:
+            self.vm.message = f"replay: {exc.message}"
+            return
+        self.vm.load_frame(frame)
+        event = self.vm.scrub_event
+        changed = ",".join(frame.get("changed", ())) or "-"
+        actor = (event or {}).get("actor") or {}
+        what = f"{event['type']} by {actor.get('kind')}:{actor.get('id')}" if event else ""
+        self.vm.message = f"replay @{target}: {what}  changed={changed}  (l: live)"
+
+    def scrub_step(self, delta: int) -> None:
+        start = self.vm.scrub_seq if self.vm.scrub_seq is not None else self.vm.last_seq
+        self.scrub_to(start + delta)
+
+    def scrub_landmark(self, direction: int) -> None:
+        """Jump to the previous (-1) or next (+1) landmark event (structure, verdicts, forks)."""
+        start = self.vm.scrub_seq if self.vm.scrub_seq is not None else self.vm.last_seq
+        try:
+            seqs = [int(m["seq"]) for m in self.client.timeline(self.run_id)]
+        except RpcError as exc:
+            self.vm.message = f"replay: {exc.message}"
+            return
+        targets = [s for s in seqs if (s < start if direction < 0 else s > start)]
+        if not targets:
+            self.vm.message = "no earlier landmark" if direction < 0 else "no later landmark"
+            return
+        self.scrub_to(targets[-1] if direction < 0 else targets[0])
+
+    def go_live(self) -> None:
+        self.vm.leave_scrub()
+        self.vm.message = "live"
+        try:
+            self.refresh()
+        except RpcError:
+            self._recover()
 
     def select_next_agent(self) -> None:
         self.vm.selected_agent += 1
@@ -194,6 +236,16 @@ def _curses_loop(cockpit: Cockpit) -> int:  # pragma: no cover - needs a tty
                 cockpit.select_next_agent()
             elif key == ord("r"):
                 cockpit.refresh()
+            elif key == ord("["):
+                cockpit.scrub_step(-1)
+            elif key == ord("]"):
+                cockpit.scrub_step(1)
+            elif key == ord("{"):
+                cockpit.scrub_landmark(-1)
+            elif key == ord("}"):
+                cockpit.scrub_landmark(1)
+            elif key == ord("l"):
+                cockpit.go_live()
             elif key == ord("j"):
                 curses.def_prog_mode()
                 curses.endwin()

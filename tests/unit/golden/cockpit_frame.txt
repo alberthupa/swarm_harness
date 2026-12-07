@@ -21,4 +21,4 @@
                                                                                                     
                                                                                                     
                                                                                                     
- : palette  a approve  d deny  j jump-in (hc attach)  tab agent  r refresh  q quit                  
+ : palette  a approve  d deny  j jump-in  tab agent  [ ] { } replay  l live  r refresh  q quit      

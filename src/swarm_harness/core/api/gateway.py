@@ -47,7 +47,7 @@ from swarm_harness.core.domain import (
     RunId,
     SwarmDomainError,
 )
-from swarm_harness.core.kernel import CommandBus, parse_and_validate_envelope
+from swarm_harness.core.kernel import CommandBus, ReplayScrubber, parse_and_validate_envelope
 from swarm_harness.sdk.wire import (
     EVENT_NOTIFICATION,
     INTERNAL_ERROR,
@@ -67,6 +67,7 @@ Send = Callable[[dict[str, Any]], None]
 
 _UNAUTHENTICATED_METHODS = frozenset({"session.hello", "registry.describe", "initialize"})
 _DEFAULT_READ_LIMIT = 1000
+_MAX_SCRUBBERS = 8  # runs whose folded replay checkpoints stay cached
 
 
 class _MethodError(Exception):
@@ -203,6 +204,7 @@ class ControlGateway:
         self._connections: set[GatewayConnection] = set()
         self._unsubscribe_bus = bus.subscribe(self._on_event)
         self._mcp = McpMapping(bus.registry)
+        self._scrubbers: dict[RunId, ReplayScrubber] = {}
 
     @property
     def bus(self) -> CommandBus:
@@ -262,6 +264,10 @@ class ControlGateway:
             return self._snapshot(_run_id(params)), None
         if method == "events.read":
             return self._read(params), None
+        if method == "run.replay":
+            return self._replay(params), None
+        if method == "run.timeline":
+            return self._timeline(params), None
         if method == "events.subscribe":
             return self._subscribe(conn, params)
         if method == "events.unsubscribe":
@@ -338,6 +344,51 @@ class ControlGateway:
             "run_id": str(run_id),
             "snapshot_seq": proj.at_seq,
             "projections": to_jsonable(proj.as_projection_map()),
+        }
+
+    def _scrubber(self, run_id: RunId) -> ReplayScrubber:
+        """A cached scrubber over the run's log, rebuilt once the log has grown."""
+        self._bus.ensure_hydrated(run_id)
+        last = self._bus.event_log.last_seq(run_id)
+        if last == 0:
+            raise _MethodError(INVALID_PARAMS, f"run '{run_id}' has no events")
+        cached = self._scrubbers.get(run_id)
+        if cached is None or cached.last_seq != last:
+            cached = ReplayScrubber(run_id, self._bus.event_log.events(run_id))
+            self._scrubbers.pop(run_id, None)
+            self._scrubbers[run_id] = cached
+            while len(self._scrubbers) > _MAX_SCRUBBERS:
+                self._scrubbers.pop(next(iter(self._scrubbers)))
+        return cached
+
+    def _replay(self, params: Mapping[str, Any]) -> dict[str, Any]:
+        """The run as it stood at `at_seq` (arch §13.4 (1)): a pure fold of the log."""
+        run_id = _run_id(params)
+        scrubber = self._scrubber(run_id)
+        at_seq = _int(params, "at_seq", scrubber.last_seq)
+        try:
+            frame = scrubber.frame(at_seq)
+        except ValueError as exc:
+            raise _MethodError(INVALID_PARAMS, str(exc)) from exc
+        return {
+            "run_id": str(run_id),
+            "at_seq": frame.at_seq,
+            "last_seq": frame.last_seq,
+            "event": frame.event.to_dict() if frame.event is not None else None,
+            "changed": list(frame.changed),
+            "projections": to_jsonable(frame.projections.as_projection_map()),
+        }
+
+    def _timeline(self, params: Mapping[str, Any]) -> dict[str, Any]:
+        run_id = _run_id(params)
+        scrubber = self._scrubber(run_id)
+        landmarks = params.get("landmarks_only", True)
+        if not isinstance(landmarks, bool):
+            raise _MethodError(INVALID_PARAMS, "'landmarks_only' must be a boolean")
+        return {
+            "run_id": str(run_id),
+            "last_seq": scrubber.last_seq,
+            "markers": list(scrubber.timeline(landmarks_only=landmarks)),
         }
 
     def _read(self, params: Mapping[str, Any]) -> dict[str, Any]:

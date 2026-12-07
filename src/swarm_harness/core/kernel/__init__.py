@@ -57,9 +57,12 @@ from swarm_harness.core.kernel.registry import (
     load_primitive_registry,
 )
 from swarm_harness.core.kernel.replay import (
+    TIMELINE_LANDMARKS,
     ReconnectPayload,
     ReplayEngine,
     ReplayResult,
+    ReplayScrubber,
+    ScrubFrame,
     replay,
 )
 from swarm_harness.core.kernel.scheduler import (
@@ -81,6 +84,7 @@ __all__ = [
     "APPROVAL_GATE_PRINCIPAL",
     "APPROVAL_TIMEOUT_KIND",
     "PROVIDER_DISPATCH_PRIMITIVES",
+    "TIMELINE_LANDMARKS",
     "ApprovalGate",
     "AuthorityGuard",
     "BudgetReserve",
@@ -103,11 +107,13 @@ __all__ = [
     "ReconnectPayload",
     "ReplayEngine",
     "ReplayResult",
+    "ReplayScrubber",
     "ReportPersistEffectDispatcher",
     "ResourceGovernor",
     "RestartReconciler",
     "ScheduledTimer",
     "SchedulerListener",
+    "ScrubFrame",
     "SessionSpawnEffectDispatcher",
     "SystemClock",
     "apply_event_to_projections",
