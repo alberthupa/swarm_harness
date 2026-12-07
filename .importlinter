@@ -162,6 +162,7 @@ modules =
     swarm_harness.adapters.storage_memory
     swarm_harness.adapters.storage_sqlite
     swarm_harness.adapters.evaluator_fake
+    swarm_harness.adapters.evaluator_document
     swarm_harness.adapters.evaluator_shell
 
 [importlinter:contract:plugins-are-independent-dimensions]

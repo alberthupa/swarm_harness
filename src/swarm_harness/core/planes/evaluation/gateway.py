@@ -474,11 +474,32 @@ class EvaluationGateway:
             str(k): str(v) for k, v in dict(payload.get("candidate_authors", {})).items()
         }
 
+        # Revision history per candidate (summary + artifact_ref per revision), so document
+        # evaluators can compare a revision with its predecessor (M6-T6).
+        cand_proj = self._bus.state_store.projections(run_id).candidates.candidates
+        history: dict[str, list[dict[str, Any]]] = {}
+        for cid in candidate_ids:
+            rec = cand_proj.get(str(cid))
+            if rec is None:
+                continue
+            history[str(cid)] = [
+                {
+                    "revision": int(r.get("revision", 0)),
+                    "summary": r.get("summary"),
+                    "artifact_ref": r.get("artifact_ref"),
+                    "published_by": (
+                        r["actor"].get("id") if isinstance(r.get("actor"), Mapping) else None
+                    ),
+                }
+                for r in rec.revisions
+            ]
+
         request = EvaluationRequest(
             eval_id=eval_id,
             run_id=run_id,
             category=str(payload["category"]),
             candidate_ids=candidate_ids,
+            metadata={"candidate_history": history},
             criteria_revision=int(payload.get("criteria_revision", 1)),
             evaluator_id=evaluator_id,
             evaluator_version=str(getattr(adapter, "version", "1.0.0")),

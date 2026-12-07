@@ -20,9 +20,19 @@ bus. Acceptance test: `tests/integration/test_prototype_parity.py`. Decisions: A
 | `trap cleanup` (`hc kill`, untrust agy) | lifecycle stop of all sessions + trust-lease teardown; CLOCK timer disarmed |
 | agy pre-trust hack | harness driver `setup_trust` / `teardown_trust` / startup `reconcile_trust` |
 
-## Not modeled in the core
+## Modeled later in M6
 
-- **Content checks** done by `bb publish` (a `## Open questions` heading is required; an unchanged
-  draft is rejected) are task-specific. They belong to an evaluator or the agent-side tool.
-- **"An agent exited before approving → abort"** is the runtime health path (M6-T3: staleness
-  detectors and the recovery ladder, ending in escalation).
+| `swarm-debate.sh` | Swarm Harness |
+| --- | --- |
+| `bb publish`: draft must contain the line `## Open questions` | `DocumentRulesEvaluator` (`adapters/evaluator_document`, ADR 0014) flags the revision (`constraints_satisfied=False`). `unanimity{require_constraints_satisfied}` will not accept it |
+| `bb publish`: "Draft N is unchanged" | Same evaluator: a revision byte-identical (modulo trailing newlines) to its predecessor fails |
+| An agent exited before approving → abort | `StalenessMonitor` `session_exited` → `unresponsive` → recovery ladder `abort_if_unapproved` (M6-T3, ADR 0011) |
+
+The preset now runs `evaluate_on_exit` before `decide_on_exit`. Drafts are referenced through
+`candidate.publish{artifact_ref}`, and the evaluator resolves refs through a `DocumentLoader`:
+`InMemoryDocuments` for fakes, `workspace_loader(root)` for files. A daemon running this preset
+must register the `eval:document_rules` evaluator.
+
+One difference from the script: `bb publish` *refused* a bad draft. Here the draft is published,
+then flagged by an independent evaluator, and it can never be the accepted result. Peers see the
+failed evaluation and must publish a fixed revision.

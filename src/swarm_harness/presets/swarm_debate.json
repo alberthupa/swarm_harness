@@ -34,8 +34,19 @@
         "di",
         "ev"
       ],
-      "min_voters": 4
+      "min_voters": 4,
+      "require_constraints_satisfied": true
     },
+    "evaluators": [
+      {
+        "evaluator_id": "eval:document_rules",
+        "kind": "document_rules",
+        "required_headings": [
+          "## Open questions"
+        ],
+        "reject_unchanged": true
+      }
+    ],
     "control_policy": "static",
     "control_policy_config": {
       "phases": [
@@ -43,6 +54,8 @@
           "topology": "blackboard",
           "interaction": "peer_review",
           "decision": "unanimity",
+          "evaluate_on_exit": true,
+          "eval_category": "artifact",
           "decide_on_exit": true,
           "terminate_on_decision": true
         }

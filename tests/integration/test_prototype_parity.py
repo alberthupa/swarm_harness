@@ -18,6 +18,7 @@ from typing import Any
 
 import pytest
 
+from swarm_harness.adapters.evaluator_document import DocumentRulesEvaluator, InMemoryDocuments
 from swarm_harness.adapters.harness_fake import FakeHarnessDriver
 from swarm_harness.adapters.session_fake import FakeSessionAdapter
 from swarm_harness.adapters.storage_sqlite import SqliteStorageAdapter
@@ -38,6 +39,19 @@ from swarm_harness.core.kernel import ManualClock, ReplayEngine
 from swarm_harness.presets import load_preset
 
 DOC = "project-brief"
+DRAFT_1 = "# Project brief\n\nScope: planes.\n\n## Open questions\n- Where does hc end?\n"
+DRAFT_2 = (
+    "# Project brief\n\nScope: planes.\n\n## Open questions\n### Runtime\n- Where does hc end?\n"
+)
+
+
+def _documents() -> tuple[InMemoryDocuments, dict[str, DocumentRulesEvaluator]]:
+    """`bb publish` stores drafts/N.md; here the same refs resolve through a fake store."""
+    docs = InMemoryDocuments({"drafts/1.md": DRAFT_1, "drafts/2.md": DRAFT_2})
+    evaluator = DocumentRulesEvaluator(docs)
+    return docs, {evaluator.evaluator_id: evaluator}
+
+
 PEERS = ("ada", "bo", "di", "ev")
 
 
@@ -104,6 +118,7 @@ def _run_prototype_session(root: Path) -> dict[str, Any]:
         session_port=sessions,
         drivers=drivers,
         clock=clock,
+        evaluators=_documents()[1],
     )
     run_id = RunId("run_swarm_debate")
     send = _Driver(daemon, run_id)
@@ -140,7 +155,11 @@ def _run_prototype_session(root: Path) -> dict[str, Any]:
         # --- Round 1: findings, first draft, a stale-base publish, review ------------------
         send("bo", "blackboard.post", {"topic": "finding", "body": "Notes overlap on planes"})
         send("di", "blackboard.post", {"topic": "question", "body": "Where does hc end?"})
-        r1 = send("ada", "candidate.publish", {"candidate_id": DOC, "summary": "Draft 1"})
+        r1 = send(
+            "ada",
+            "candidate.publish",
+            {"candidate_id": DOC, "summary": "Draft 1", "artifact_ref": "drafts/1.md"},
+        )
         assert r1.status is CommandStatus.ACCEPTED
         assert r1.result["revision"] == 1
 
@@ -173,7 +192,12 @@ def _run_prototype_session(root: Path) -> dict[str, Any]:
         r2 = send(
             "bo",
             "candidate.publish",
-            {"candidate_id": DOC, "summary": "Draft 2 (grouped questions)", "revision": 2},
+            {
+                "candidate_id": DOC,
+                "summary": "Draft 2 (grouped questions)",
+                "revision": 2,
+                "artifact_ref": "drafts/2.md",
+            },
         )
         assert r2.status is CommandStatus.ACCEPTED
         # Approvals of draft 1 no longer count: a revision requires fresh approval from all.
@@ -252,6 +276,7 @@ def test_swarm_debate_preset_blocks_completion_until_every_named_peer_approves(
         session_port=FakeSessionAdapter(),
         drivers=drivers,
         clock=ManualClock(),
+        evaluators=_documents()[1],
     )
     run_id = RunId("run_swarm_debate_partial")
     send = _Driver(daemon, run_id)

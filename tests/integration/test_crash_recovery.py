@@ -18,6 +18,7 @@ from typing import Any
 
 import pytest
 
+from swarm_harness.adapters.evaluator_document import DocumentRulesEvaluator, InMemoryDocuments
 from swarm_harness.adapters.harness_fake import FakeHarnessDriver
 from swarm_harness.adapters.health_fake import FakeHealthChecker
 from swarm_harness.adapters.session_fake import FakeSessionAdapter
@@ -49,6 +50,8 @@ DOC = "project-brief"
 PEERS = ("ada", "bo", "di", "ev")
 HARNESSES = ("claude", "codex", "agy", "opencode")
 CRASH_TEXT = "please re-read the brief"
+DRAFT = {"candidate_id": "project-brief", "summary": "Draft 1", "artifact_ref": "drafts/1.md"}
+DOCS = InMemoryDocuments({"drafts/1.md": "# Brief\n\n## Open questions\n- scope?\n"})
 
 
 class _CrashError(Exception):
@@ -128,6 +131,7 @@ def _daemon(
         drivers={h: FakeHarnessDriver(h) for h in HARNESSES},
         clock=clock,
         staleness=THRESHOLDS,
+        evaluators={"eval:document_rules": DocumentRulesEvaluator(DOCS)},
         **kw,
     )
     return daemon, storage
@@ -182,7 +186,7 @@ def test_kill_and_restart_daemon_recovers_the_debate_run_without_repeating_side_
     interval = float(preset["config"]["interaction_config"]["clock_interval_seconds"])
 
     # --- Daemon A: work in progress ------------------------------------------------------
-    client("ada", "candidate.publish", {"candidate_id": DOC, "summary": "Draft 1"})
+    client("ada", "candidate.publish", DRAFT)
     client("bo", "candidate.approve", {"candidate_id": DOC, "revision": 1})
     client("di", "candidate.approve", {"candidate_id": DOC, "revision": 1})
     clock.advance(interval)
@@ -293,7 +297,7 @@ def test_lost_sessions_after_restart_go_through_the_recovery_ladder(tmp_path: Pa
     daemon_a, storage_a = _daemon(tmp_path, substrate, clock)
     client.daemon = daemon_a
     _start_debate(client, tmp_path)
-    client("ada", "candidate.publish", {"candidate_id": DOC, "summary": "Draft 1"})
+    client("ada", "candidate.publish", DRAFT)
     client("bo", "candidate.approve", {"candidate_id": DOC, "revision": 1})
     # The machine rebooted: di's session is gone with the daemon.
     di_sid = daemon_a.agent_manager.session_id_for(run_id, "di")
@@ -371,7 +375,7 @@ def test_a_decision_requested_before_the_crash_is_resumed(tmp_path: Path) -> Non
     daemon_a, storage_a = _daemon(tmp_path, substrate, clock)
     client.daemon = daemon_a
     _start_debate(client, tmp_path)
-    client("ada", "candidate.publish", {"candidate_id": DOC, "summary": "Draft 1"})
+    client("ada", "candidate.publish", DRAFT)
     for peer in ("bo", "di", "ev"):
         client(peer, "candidate.approve", {"candidate_id": DOC, "revision": 1})
     # Crash between `decision.requested` commit and the decision engine running.

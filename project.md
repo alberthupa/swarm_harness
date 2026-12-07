@@ -620,7 +620,7 @@ Reference: arch_summary §17.3 (prototype mapping), §10.2 (health), §11.1.1
   - DoD (from M6-T1): in-memory kernel timers, including the interaction
     `interaction_clock` (ADR 0009), are re-armed from the event log on restart.
 
-- [ ] **M6-T6 — Prototype content checks as evaluator constraints.** The
+- [x] **M6-T6 — Prototype content checks as evaluator constraints.** The
   `swarm-debate.sh` `bb publish` rules the core does not model (document must
   contain a `## Open questions` heading; an unchanged revision is rejected) become
   a fake-backed artifact evaluator/constraint wired into the `swarm_debate` preset.
