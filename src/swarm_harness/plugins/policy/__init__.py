@@ -1,1 +1,38 @@
-"""Control policy plugins."""
+"""Control-policy dimension plugins (M5-T3, arch_summary.md §9, §11.3)."""
+
+from swarm_harness.plugins.policy.hybrid import (
+    DEFAULT_AGENT_PROPOSAL_ALLOWLIST,
+    HybridControlPolicy,
+)
+from swarm_harness.plugins.policy.rule_table import (
+    DEFAULT_ADAPTIVE_RULES,
+    PolicyRule,
+    RuleTableControlPolicy,
+    evaluate_rule_table,
+)
+from swarm_harness.plugins.policy.static import StaticPhaseScriptPolicy
+
+
+def create_builtin_policy_plugins() -> tuple[
+    StaticPhaseScriptPolicy,
+    RuleTableControlPolicy,
+    HybridControlPolicy,
+]:
+    """Instantiate all built-in M5 control-policy plugins."""
+    return (
+        StaticPhaseScriptPolicy(),
+        RuleTableControlPolicy(),
+        HybridControlPolicy(),
+    )
+
+
+__all__ = [
+    "DEFAULT_ADAPTIVE_RULES",
+    "DEFAULT_AGENT_PROPOSAL_ALLOWLIST",
+    "HybridControlPolicy",
+    "PolicyRule",
+    "RuleTableControlPolicy",
+    "StaticPhaseScriptPolicy",
+    "create_builtin_policy_plugins",
+    "evaluate_rule_table",
+]
