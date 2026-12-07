@@ -79,3 +79,33 @@ Tied to B1, but note the exit-code table in the CLI docstring says 0 = ok / 2 = 
 ## Recommendation to the owner
 
 Fix **B1** (shutdown reply race) and wire **N1** (cockpit reconnect in `run_cockpit`), add regression tests that exercise `run_until_stopped()` + `daemon stop`, then re-run `task check` and re-check. Everything else — the approval semantics, the bus-only write path, token-bound actors, gap-free reconnect streaming, and the parity guard — is genuinely solid and I could not break it. Do **not** tag `m8-done` until B1 is closed.
+---
+
+# Recheck verdict — M8 (2026-12-07)
+
+- Branch: `m08-cockpit-operator-client` @ `9924e61` (fix) + `366f587` (docs). Not merged; no `m8-done` tag (per owner).
+- `task check`: **PASS** (re-run by me: format/lint/mypy green, core `473 passed`, arch `37 passed`, integration `111 passed` — up from 109, event-contract `4 passed`).
+- `task arch`: **PASS**.
+- Overall: **PASS** — the blocking finding B1 and the non-blocking gaps N1/N2 and the palette nit are all closed, and the fix is load-bearing.
+
+## What the fix commit (`9924e61`) changed
+
+- **B1 (shutdown reply race) — FIXED.** `ControlGateway` now returns `on_shutdown` as the post-reply action (`gateway.py:270`), so the `{"stopping": true}` reply is queued before the daemon is told to stop (same mechanism `events.subscribe` uses). Additionally `_ClientWorker.stop()` flushes queued frames to the writer (bounded 2 s) before closing the socket (`adapters/control_socket/server.py:64-70`), so `close()` can no longer drop a reply already in the outbox. Two guards at the two ends of the race — correct.
+- **N2 — FIXED.** `swarm daemon stop` suppresses a mid-reply `ConnectionClosedError`, waits for the socket to stop accepting (10 s cap, then an explicit exit-2 error), and prints `swarmd stopped` (exit 0).
+- **N1 — FIXED.** `run_cockpit(client, run_id, *, reconnect=)` builds the `Cockpit` with the reconnect factory, then calls a separate `_curses_loop(cockpit)`; `swarm tui` passes `reconnect_factory(args)` (state dir + token, never auto-starts). The shipped entrypoint now actually reconnects.
+- **Nit — FIXED.** Palette parser moved to shared `clients/command_line.py`; cockpit and operator both import it there. No stale `tui.palette` references remain.
+
+## Independent verification I ran
+
+- **Reproduced B1 before, clean after.** The original loop that failed 2–3/5 times now returns `exit=0 / "swarmd stopped"` 5/5 against a real detached daemon, and the in-process `run_until_stopped()` + `close()` path is also clean.
+- **The regression test bites.** I reverted the full fix (gateway + server + CLI `main.py`) and ran `test_daemon_start_and_stop_as_real_processes`: it fails with `assert 2 == 0` / "connection closed by swarmd". Restored the fix: passes. So the test genuinely guards the defect (a partial revert that keeps the CLI wait is *not* enough — I checked — but the faithful full revert fails).
+- **New wiring test is real.** `test_swarm_tui_entrypoint_wires_reconnect` drives the shipped `swarm tui` argv through `swarm_main` with only `_curses_loop` monkeypatched; it drops the link and asserts the cockpit reconnects and replays the missed event. `ConnectionError` (raised by `reconnect_factory` on `CliError`) is an `OSError`, so `Cockpit._recover`'s `except (OSError, RpcError)` handles a failed reconnect without crashing and retries on the next poll.
+- **No new defects found.** `_ClientWorker.stop()` is idempotent and does not self-join from the writer thread; `server.close()` releases `self._lock` before stopping workers (no deadlock); the flush join is bounded. All tested paths pass.
+
+## Not re-litigated
+
+The per-task audit above (T1–T5), the architecture/bus-only/actor-from-token/approval findings all still stand unchanged — the fix touched only the shutdown ordering, the CLI stop behavior, the cockpit entrypoint wiring, and a file move. The known gaps (no Windows transport, no agent tokens / `agent_tool` stub, rule-based in-process translator, curses loop only smoke-tested) remain accurately documented in ADR 0017 and the handoff note, and none blocks this milestone.
+
+## Recommendation to the owner
+
+**PASS.** B1 is fixed at both ends and guarded by a regression that fails on the pre-fix code; N1/N2 and the nit are closed. M8 can be tagged `m8-done` and merged when you're ready. Keep the four known gaps tracked for later milestones; do not make a cross-platform claim until the named-pipe transport exists.
