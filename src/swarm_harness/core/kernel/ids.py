@@ -27,4 +27,13 @@ def internal_command_ids(
     return EnvelopeId(f"env_{token}"), CommandId(f"cmd_{token}")
 
 
-__all__ = ["internal_command_ids"]
+def approved_command_ids(envelope_id: str, command_id: str) -> tuple[EnvelopeId, CommandId]:
+    """Ids of the execution of an approved pending command (M8-T5, ADR 0016).
+
+    Derived from the original ids, not from a counter: one pending command is executed at most
+    once, so a resumed execution after a crash maps to the same id and storage refuses a double.
+    """
+    return EnvelopeId(f"{envelope_id}:approved"), CommandId(f"{command_id}:approved")
+
+
+__all__ = ["approved_command_ids", "internal_command_ids"]

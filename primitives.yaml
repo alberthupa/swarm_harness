@@ -1315,6 +1315,37 @@ primitives:
         type: string
         required: true
 
+  - name: approval.configure
+    category: human
+    description: Change the run's approval gates (mode, supervised auto-approve timeout, per-run actor permission overrides, operator delegation).
+    default_permissions:
+      user: allow
+      operator: deny
+      swarm_agent: deny
+      policy: deny
+      service: deny
+    params:
+      - name: approval_mode
+        type: string
+        required: false
+        enum: [autonomous, supervised, manual]
+        description: New approval mode for the run.
+      - name: auto_approve_after_seconds
+        type: number
+        required: false
+        nullable: true
+        description: Supervised mode only; grant a pending primitive after this many seconds unless denied first. Null disables auto-approve.
+      - name: permission_overrides
+        type: array
+        items_type: object
+        required: false
+        description: "Replaces the per-run actor-class overrides: items {actor_kind, primitive, rule} with rule allow|by_mode|deny."
+      - name: operator_denied_primitives
+        type: array
+        items_type: string
+        required: false
+        description: Replaces the set of primitives the operator agent is not delegated.
+
   - name: lock.set
     category: human
     description: Lock a swarm dimension so non-user actors cannot mutate it.
@@ -1656,6 +1687,25 @@ primitives:
         required: false
       - name: recommended_action
         type: string
+        required: false
+
+  - name: approval.expire
+    category: internal
+    description: Auto-approve a pending primitive whose supervised approval timeout elapsed.
+    internal_only: true
+    allowed_service_principals: [approval_gate]
+    default_permissions:
+      user: deny
+      operator: deny
+      swarm_agent: deny
+      policy: deny
+      service: allow
+    params:
+      - name: command_id
+        type: string
+        required: true
+      - name: after_seconds
+        type: number
         required: false
 
   - name: deadline.reached

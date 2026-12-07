@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Protocol, runtime_checkable
@@ -346,8 +346,30 @@ class WorkspacePort(Protocol):
         ...
 
 
+@runtime_checkable
+class ControlConnection(Protocol):
+    """One client connection of the control API (arch §14): feed it decoded messages."""
+
+    def handle(self, message: Mapping[str, Any]) -> None:
+        """Handle one decoded JSON-RPC message; replies and pushes go out via `send`."""
+        ...
+
+    def close(self) -> None: ...
+
+
+@runtime_checkable
+class ControlEndpoint(Protocol):
+    """What a control-socket transport adapter serves (the API gateway, M8-T1)."""
+
+    def connect(self, send: Callable[[dict[str, Any]], None]) -> ControlConnection:
+        """Open a connection whose outbound messages are passed to `send`."""
+        ...
+
+
 __all__ = [
     "Clock",
+    "ControlConnection",
+    "ControlEndpoint",
     "EvaluationRequest",
     "EvaluationResult",
     "EvaluatorPort",

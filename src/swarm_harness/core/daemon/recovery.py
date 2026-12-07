@@ -42,6 +42,7 @@ from swarm_harness.core.domain import (
     session_state_to_agent_state,
 )
 from swarm_harness.core.kernel import (
+    ApprovalGate,
     CommandBus,
     CommandContext,
     EmittedEvent,
@@ -106,6 +107,7 @@ class RunRecovery:
         limit_watcher: LimitWatcher,
         staleness_monitor: StalenessMonitor | None,
         workspace_manager: WorkspaceManager | None = None,
+        approval_gate: ApprovalGate | None = None,
     ) -> None:
         self._bus = bus
         self._scheduler = scheduler
@@ -118,6 +120,7 @@ class RunRecovery:
         self._health = health_monitor
         self._limits = limit_watcher
         self._staleness = staleness_monitor
+        self._approvals = approval_gate
         self._workspace = workspace_manager
         self._plans: dict[RunId, _SessionPlan] = {}
         bus.register_handler("run.recovered", self._handle_run_recovered)
@@ -193,6 +196,9 @@ class RunRecovery:
             for t in self._scheduler.active_timers(run_id)
             if t.kind == "interaction_clock"
         )
+        if self._approvals is not None:
+            # Supervised auto-approve timers, for the time left since each proposal (M8-T5).
+            timers.extend(self._approvals.rearm(run_id))
 
         # Phase 2: record recovery (bumps the id epoch), then resume pending work.
         epoch = self._bus.state_store.projections(run_id).run_state.recoveries + 1
@@ -266,6 +272,12 @@ class RunRecovery:
             # Tree ops committed as requested but never recorded (M7-T3): re-run idempotently.
             for op_id in self._workspace.resume_pending(run_id):
                 resumed.append(f"tree_op:{op_id}")
+        if self._approvals is not None:
+            # Granted before the crash but never executed: run them now, at most once.
+            approved = self._bus.state_store.projections(run_id).run_state.approved_approvals
+            for command_id in sorted(approved):
+                if self._bus.execute_approved(run_id, command_id, cause=cause) is not None:
+                    resumed.append(f"approval:{command_id}")
         self._objectives.resume_preflight_gate(run_id)
         if pending_decision is not None:
             self._decision.resume_pending(pending_decision)

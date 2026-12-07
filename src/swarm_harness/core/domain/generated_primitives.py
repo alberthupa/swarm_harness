@@ -78,6 +78,7 @@ class PrimitiveName(StrEnum):
     ESCALATE = "escalate"
     APPROVAL_GRANT = "approval.grant"
     APPROVAL_DENY = "approval.deny"
+    APPROVAL_CONFIGURE = "approval.configure"
     LOCK_SET = "lock.set"
     LOCK_CLEAR = "lock.clear"
     BUDGET_SET = "budget.set"
@@ -91,6 +92,7 @@ class PrimitiveName(StrEnum):
     LIMIT_DETECTED = "limit.detected"
     TREE_RECORDED = "tree.recorded"
     EVALUATION_COMPLETED = "evaluation.completed"
+    APPROVAL_EXPIRE = "approval.expire"
     DEADLINE_REACHED = "deadline.reached"
 
 
@@ -444,6 +446,13 @@ class ApprovalDenyParams(TypedDict, total=False):
     reason: Required[str]
 
 
+class ApprovalConfigureParams(TypedDict, total=False):
+    approval_mode: NotRequired[str]
+    auto_approve_after_seconds: NotRequired[int | float | None]
+    permission_overrides: NotRequired[list[dict[str, Any]]]
+    operator_denied_primitives: NotRequired[list[str]]
+
+
 class LockSetParams(TypedDict, total=False):
     dimension: Required[str]
     reason: NotRequired[str]
@@ -540,6 +549,11 @@ class EvaluationCompletedParams(TypedDict, total=False):
     recommended_action: NotRequired[str]
 
 
+class ApprovalExpireParams(TypedDict, total=False):
+    command_id: Required[str]
+    after_seconds: NotRequired[int | float]
+
+
 class DeadlineReachedParams(TypedDict, total=False):
     timer_id: Required[str]
     kind: Required[str]
@@ -610,6 +624,7 @@ ALL_PRIMITIVE_NAMES: frozenset[str] = frozenset(
         "escalate",
         "approval.grant",
         "approval.deny",
+        "approval.configure",
         "lock.set",
         "lock.clear",
         "budget.set",
@@ -623,6 +638,7 @@ ALL_PRIMITIVE_NAMES: frozenset[str] = frozenset(
         "limit.detected",
         "tree.recorded",
         "evaluation.completed",
+        "approval.expire",
         "deadline.reached",
     }
 )
@@ -633,6 +649,7 @@ INTERNAL_PRIMITIVE_NAMES: frozenset[str] = frozenset(
         "agent.health.changed",
         "agent.heartbeat",
         "agent.usage",
+        "approval.expire",
         "deadline.reached",
         "evaluation.completed",
         "health.checked",
@@ -708,6 +725,7 @@ PRIMITIVE_PARAM_TYPES: Mapping[str, type[Any]] = MappingProxyType(
         "escalate": EscalateParams,
         "approval.grant": ApprovalGrantParams,
         "approval.deny": ApprovalDenyParams,
+        "approval.configure": ApprovalConfigureParams,
         "lock.set": LockSetParams,
         "lock.clear": LockClearParams,
         "budget.set": BudgetSetParams,
@@ -721,6 +739,7 @@ PRIMITIVE_PARAM_TYPES: Mapping[str, type[Any]] = MappingProxyType(
         "limit.detected": LimitDetectedParams,
         "tree.recorded": TreeRecordedParams,
         "evaluation.completed": EvaluationCompletedParams,
+        "approval.expire": ApprovalExpireParams,
         "deadline.reached": DeadlineReachedParams,
     }
 )
@@ -741,7 +760,9 @@ __all__ = [
     "AgentUsageParams",
     "AgentsExpandParams",
     "AgentsReduceParams",
+    "ApprovalConfigureParams",
     "ApprovalDenyParams",
+    "ApprovalExpireParams",
     "ApprovalGrantParams",
     "BlackboardClaimParams",
     "BlackboardPostParams",

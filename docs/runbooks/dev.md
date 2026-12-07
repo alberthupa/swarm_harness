@@ -43,6 +43,33 @@ uv run task check
 | `task test:bench` | Optional tagged benchmark suite (`-m bench`). |
 | `task test:cross` | Optional tagged cross-platform suite (`-m cross`). |
 
+## Running swarmd and the clients (M8)
+
+```bash
+# swarmd: SQLite store + socket + tokens under the state dir (default .swarm, env SWARM_STATE_DIR)
+uv run python -m swarm_harness.core.daemon --state-dir .swarm --session fake   # or --session hc
+
+# CLI (auto-starts swarmd when it is not running; --no-autostart to refuse)
+uv run python -m swarm_harness.clients.cli --session fake new "speed up the parser"
+uv run python -m swarm_harness.clients.cli help topology.reconfigure
+uv run python -m swarm_harness.clients.cli topology.reconfigure --run RUN --graph mesh
+uv run python -m swarm_harness.clients.cli approvals RUN
+uv run python -m swarm_harness.clients.cli approval.grant --run RUN --command-id CMD
+uv run python -m swarm_harness.clients.cli approval.configure --run RUN --auto-approve-after-seconds 120
+uv run python -m swarm_harness.clients.cli events RUN --follow
+uv run python -m swarm_harness.clients.cli tui RUN            # cockpit (needs a terminal)
+uv run python -m swarm_harness.clients.cli operator RUN "approve all"
+uv run python -m swarm_harness.clients.cli daemon stop
+```
+
+Installed, the same commands are `swarm ...` and `swarmd ...`. For an LLM operator, register
+`python -m swarm_harness.clients.operator --state-dir .swarm` as an MCP stdio server: each
+primitive is a preview-only tool and `confirm_preview` executes.
+
+After editing `primitives.yaml`, run `task primitives:gen`: it regenerates the typed domain
+module, `src/swarm_harness/sdk/registry_surface.json`, and `docs/reference/primitives.md`. The
+registry/surface parity guard fails until you do.
+
 ## Progress logging
 
 Create a new milestone log file from [progress/TEMPLATE.md](../../progress/TEMPLATE.md):

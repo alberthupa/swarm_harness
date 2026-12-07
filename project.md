@@ -100,7 +100,7 @@ blocked. Update the *Status* and *Reviewed by* columns when a milestone closes.
 | M5 — Control + evaluation planes; first end-to-end loop | [x] | [x] | PASS-WITH-NITS (nits resolved) | Reviewed ([M5-check.md](progress/checks/M5-check.md)); nits #1/#3/#4/#5 fixed, #2 resolved by ADR 0008 & tracked in M8-T5; tag `m5-done` |
 | M6 — Prototype parity, health, limits, durability | [x] | [x] | PASS-WITH-NITS (nits resolved) | Reviewed ([M6-check.md](progress/checks/M6-check.md)); finding 1 (departed-peer abort) + nit 2 fixed, nit 3 not reproducible (guarded by test), nit 4 accepted; tag `m6-done` |
 | M7 — Git multi-tree model + workspace manager | [x] | [x] | PASS | Reviewed & re-checked ([M7-check.md](progress/checks/M7-check.md)): B1/N1/N2 fixed, regression in the wired suite, `task check` green; T1–T4 PASS; tag `m7-done` |
-| M8 — Cockpit TUI, operator agent, client protocol | [ ] | [ ] | — | |
+| M8 — Cockpit TUI, operator agent, client protocol | [x] | [x] | PASS | Reviewed & re-checked ([M8-check.md](progress/checks/M8-check.md)): initial FAIL (B1 `daemon stop` reply race, N1 cockpit reconnect, N2, palette nit) all fixed; fix is load-bearing (real-process regression fails pre-fix); `task check` green (core 473, arch 37, integration 111, event-contract 4); tag `m8-done` |
 | M9 — Full dimension matrix, diagnostics, replay/fork | [ ] | [ ] | — | |
 | M10 — RSI, benchmark suite, run history analytics | [ ] | [ ] | — | |
 | M11 — Web sibling, packaging, release | [ ] | [ ] | — | |
@@ -687,39 +687,39 @@ Reference: arch_summary §10.5 + §10.5.1, §13.2 (storage layout `trees/`,
 **Goal:** the human-facing v1: a stateless TUI over the control API + event
 stream, a primitive-translating operator agent, approval gates.
 
-Status: [ ]
+Status: [x]  (checker: PASS after re-check, [M8-check.md](progress/checks/M8-check.md); tag `m8-done`)
 
 Reference: arch_summary §14 (clients/interfaces), §5.1 clients, §7.1 approval.
 
 **Tasks**
 
-- [ ] **M8-T1 — Local-socket JSON-RPC gateway.** Commands + queries +
+- [x] **M8-T1 — Local-socket JSON-RPC gateway.** Commands + queries +
   subscriptions; reconnect via `after_seq`.
   - DoD: client reconnect test streams missed events then resumes live.
 
-- [ ] **M8-T2 — Registry-driven CLI.** All primitives exposed; generated from
+- [x] **M8-T2 — Registry-driven CLI.** All primitives exposed; generated from
   registry; **registry/surface parity guard** now fully enforced.
   - DoD: parity test: every registry primitive appears in CLI/MCP/help; adding
   one without regenerating surfaces fails.
 
-- [ ] **M8-T3 — Cockpit TUI (minimal).** Objective, roster, phase, eval, budget,
+- [x] **M8-T3 — Cockpit TUI (minimal).** Objective, roster, phase, eval, budget,
   event feed, approvals; command palette; `hc attach` jump-in.
   - DoD: TUI snapshot/render tests; no authoritative state in the client.
 
-- [ ] **M8-T4 — Operator agent.** NL→primitives via MCP/socket; preview before
+- [x] **M8-T4 — Operator agent.** NL→primitives via MCP/socket; preview before
   execute; no privileged path.
   - DoD: operator output validated against registry; cannot bypass the bus.
 
-- [ ] **M8-T5 — Approval gates.** supervised/manual flows end to end; expose optional
+- [x] **M8-T5 — Approval gates.** supervised/manual flows end to end; expose optional
   per-run `actor_permission_overrides` (e.g. tightening `evaluation.request` /
   `decision.request` to `by_mode`) and supervised auto-approve timeout per
   [ADR 0008](docs/adr/0008-supervised-mode-gating-and-lock-semantics.md) (M5-check #2).
   - DoD: approval tests for grant/deny/timeout/veto and optional per-run gate overrides.
 
 **Milestone M8 DoD**
-- [ ] TUI + CLI + operator agent all clients of one runtime.
-- [ ] Registry/surface parity enforced across all surfaces.
-- [ ] Tag `m8-done` pushed; progress logged.
+- [x] TUI + CLI + operator agent all clients of one runtime.
+- [x] Registry/surface parity enforced across all surfaces.
+- [x] Tag `m8-done` pushed; progress logged.
 
 ---
 

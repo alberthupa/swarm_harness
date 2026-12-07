@@ -84,6 +84,14 @@ class RunStateProjection:
     pending_approvals: Mapping[str, Mapping[str, Any]] = field(
         default_factory=lambda: MappingProxyType({})
     )
+    # Granted (by user/operator or supervised timeout) but not yet executed (M8-T5, ADR 0016).
+    approved_approvals: Mapping[str, Mapping[str, Any]] = field(
+        default_factory=lambda: MappingProxyType({})
+    )
+    # Per-run approval gates set by `approval.configure` (M8-T5, ADR 0016).
+    auto_approve_after_seconds: float | None = None
+    permission_overrides: Mapping[str, str] = field(default_factory=lambda: MappingProxyType({}))
+    operator_denied_primitives: tuple[str, ...] = ()
     outcome: str | None = None
     termination_reason: str | None = None
     selected_candidate_id: str | None = None
@@ -102,6 +110,23 @@ class RunStateProjection:
                 for k, v in sorted(self.pending_approvals.items())
             }
             object.__setattr__(self, "pending_approvals", MappingProxyType(frozen_pending))
+        if not isinstance(self.approved_approvals, MappingProxyType):
+            frozen_approved = {
+                str(k): MappingProxyType(copy.deepcopy(dict(v)))
+                for k, v in sorted(self.approved_approvals.items())
+            }
+            object.__setattr__(self, "approved_approvals", MappingProxyType(frozen_approved))
+        if not isinstance(self.permission_overrides, MappingProxyType):
+            object.__setattr__(
+                self,
+                "permission_overrides",
+                MappingProxyType(
+                    {str(k): str(v) for k, v in sorted(self.permission_overrides.items())}
+                ),
+            )
+        object.__setattr__(
+            self, "operator_denied_primitives", tuple(sorted(set(self.operator_denied_primitives)))
+        )
         object.__setattr__(self, "locks", tuple(sorted(set(self.locks))))
 
     def to_dict(self) -> dict[str, Any]:
@@ -119,6 +144,12 @@ class RunStateProjection:
             "pending_approvals": {
                 k: copy.deepcopy(dict(v)) for k, v in sorted(self.pending_approvals.items())
             },
+            "approved_approvals": {
+                k: copy.deepcopy(dict(v)) for k, v in sorted(self.approved_approvals.items())
+            },
+            "auto_approve_after_seconds": self.auto_approve_after_seconds,
+            "permission_overrides": dict(self.permission_overrides),
+            "operator_denied_primitives": list(self.operator_denied_primitives),
             "outcome": self.outcome,
             "termination_reason": self.termination_reason,
             "selected_candidate_id": self.selected_candidate_id,
@@ -154,6 +185,20 @@ class RunStateProjection:
             pending_approvals={
                 str(k): dict(v) for k, v in dict(data.get("pending_approvals", {})).items()
             },
+            approved_approvals={
+                str(k): dict(v) for k, v in dict(data.get("approved_approvals", {})).items()
+            },
+            auto_approve_after_seconds=(
+                float(data["auto_approve_after_seconds"])
+                if data.get("auto_approve_after_seconds") is not None
+                else None
+            ),
+            permission_overrides={
+                str(k): str(v) for k, v in dict(data.get("permission_overrides", {})).items()
+            },
+            operator_denied_primitives=tuple(
+                str(x) for x in data.get("operator_denied_primitives", ())
+            ),
             outcome=str(data["outcome"]) if data.get("outcome") is not None else None,
             termination_reason=(
                 str(data["termination_reason"])
