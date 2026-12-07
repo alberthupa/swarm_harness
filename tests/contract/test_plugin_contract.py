@@ -13,11 +13,13 @@ from swarm_harness.core.domain import (
     PluginKind,
     RunId,
 )
+from swarm_harness.plugins.decision import create_builtin_decision_plugins
 from swarm_harness.plugins.interaction import (
     DeliberationPlugin,
     IndependentExplorationPlugin,
     PeerReviewPlugin,
 )
+from swarm_harness.plugins.policy import create_builtin_policy_plugins
 from swarm_harness.plugins.topology import create_all_topology_plugins
 from tests.contract.plugin_conformance import (
     assert_interaction_exit_condition,
@@ -29,6 +31,18 @@ from tests.contract.plugin_conformance import (
 @pytest.mark.parametrize("plugin", create_all_topology_plugins(), ids=lambda p: p.id)
 def test_topology_plugins_pass_conformance_suite(plugin: PluginInterface) -> None:
     assert_plugin_conforms(plugin, expected_kind=PluginKind.TOPOLOGY)
+
+
+@pytest.mark.contract
+@pytest.mark.parametrize("plugin", create_builtin_decision_plugins(), ids=lambda p: p.id)
+def test_decision_plugins_pass_conformance_suite(plugin: PluginInterface) -> None:
+    assert_plugin_conforms(plugin, expected_kind=PluginKind.DECISION)
+
+
+@pytest.mark.contract
+@pytest.mark.parametrize("plugin", create_builtin_policy_plugins(), ids=lambda p: p.id)
+def test_policy_plugins_pass_conformance_suite(plugin: PluginInterface) -> None:
+    assert_plugin_conforms(plugin, expected_kind=PluginKind.CONTROL_POLICY)
 
 
 @pytest.mark.contract
