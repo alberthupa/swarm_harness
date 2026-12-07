@@ -98,7 +98,7 @@ blocked. Update the *Status* and *Reviewed by* columns when a milestone closes.
 | M3 — Session port + `hc` adapter + fake harness | [x] | [x] | PASS | Reviewed & accepted ([M3-check.md](progress/checks/M3-check.md), PASS-WITH-NITS); fake/hc share kit, real-hc e2e 8/8; tag `m3-done` @ `2df409c`. Follow-up nit tracked as M4-T6 |
 | M4 — Execution plane: agents, topology, router, shared state | [x] | [x] | PASS | Reviewed & PASS ([M4-check.md](progress/checks/M4-check.md)); topology/router/shared-state/trust all proven; tag `m4-done` @ `393bb12` |
 | M5 — Control + evaluation planes; first end-to-end loop | [x] | [x] | PASS-WITH-NITS (nits resolved) | Reviewed ([M5-check.md](progress/checks/M5-check.md)); nits #1/#3/#4/#5 fixed, #2 resolved by ADR 0008 & tracked in M8-T5; tag `m5-done` |
-| M6 — Prototype parity, health, limits, durability | [~] | [ ] | — | In progress on `m06-prototype-health-durability` ([M6.md](progress/M6.md)) |
+| M6 — Prototype parity, health, limits, durability | [~] | [x] | — | Code landed, `task check` green, tag `m6-done` (local); merge to `main` + push pending owner go-ahead; awaiting checker review ([M6.md](progress/M6.md)) |
 | M7 — Git multi-tree model + workspace manager | [ ] | [ ] | — | |
 | M8 — Cockpit TUI, operator agent, client protocol | [ ] | [ ] | — | |
 | M9 — Full dimension matrix, diagnostics, replay/fork | [ ] | [ ] | — | |
@@ -640,8 +640,8 @@ Reference: arch_summary §17.3 (prototype mapping), §10.2 (health), §11.1.1
     tests/module tests/contract` passes.
 
 **Milestone M6 DoD**
-- [ ] Prototype reproduced as a config (the architecture acceptance test).
-- [ ] Health, limits, recovery proven on fakes.
+- [x] Prototype reproduced as a config (the architecture acceptance test).
+- [x] Health, limits, recovery proven on fakes.
 - [ ] Tag `m6-done` pushed; progress logged.
 
 ---
