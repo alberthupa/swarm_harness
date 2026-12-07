@@ -8,6 +8,7 @@ from datetime import datetime
 from typing import Any, Protocol, runtime_checkable
 
 from swarm_harness.core.domain.events import Event
+from swarm_harness.core.domain.health import PreflightReport, PreflightRequest
 from swarm_harness.core.domain.ids import CandidateId, CommandId, EvalId, RunId
 from swarm_harness.core.domain.persistence import (
     CommandOutcomeRecord,
@@ -106,6 +107,20 @@ class HarnessDriverPort(Protocol):
         *,
         active_run_ids: Sequence[RunId] | None = None,
     ) -> TrustReconciliationReport: ...
+
+
+@runtime_checkable
+class HealthCheckerPort(Protocol):
+    """Per-harness preflight checker: static checks + bounded probe (arch §10.2.1, ADR 0010)."""
+
+    @property
+    def harness_id(self) -> str: ...
+
+    def cache_identity(self, request: PreflightRequest) -> str:
+        """Cheap identity (harness version + directory fingerprint) for the verdict cache."""
+        ...
+
+    def preflight(self, request: PreflightRequest) -> PreflightReport: ...
 
 
 @dataclass(frozen=True, slots=True)
@@ -274,6 +289,7 @@ __all__ = [
     "EvaluationResult",
     "EvaluatorPort",
     "HarnessDriverPort",
+    "HealthCheckerPort",
     "SessionPort",
     "StoragePort",
     "WorkspacePort",

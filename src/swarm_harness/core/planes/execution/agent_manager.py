@@ -8,6 +8,7 @@ from typing import Any
 
 from swarm_harness.core.domain import (
     ACTIVE_AGENT_STATES,
+    SPAWNABLE_VERDICTS,
     Actor,
     ActorKind,
     AgentLifecycleState,
@@ -20,13 +21,16 @@ from swarm_harness.core.domain import (
     EventId,
     HarnessDriverError,
     HarnessDriverPort,
+    HealthVerdict,
     InvalidAgentTransitionError,
     PrimitiveMode,
     RunId,
+    RunProjectionSet,
     SessionEvent,
     SessionEventKind,
     SessionPort,
     TrustReconciliationReport,
+    pairing_key,
     parse_agent_state,
     session_state_to_agent_state,
     validate_agent_transition,
@@ -85,8 +89,10 @@ class AgentManager:
         drivers: Mapping[str, HarnessDriverPort] | None = None,
         effect_dispatcher: SessionSpawnEffectDispatcher | None = None,
         attach_dispatcher: bool = True,
+        require_preflight: bool = False,
     ) -> None:
         self._bus = bus
+        self._require_preflight = require_preflight
         self._session_port = session_port
         self._drivers: dict[str, HarnessDriverPort] = dict(drivers) if drivers is not None else {}
         self._dispatcher = (
@@ -273,6 +279,8 @@ class AgentManager:
         self,
         run_id: RunId,
         params: Mapping[str, Any],
+        *,
+        health_fields: Mapping[str, Any] | None = None,
     ) -> tuple[EmittedEvent, PendingEffectSpec, dict[str, Any]]:
         agent_id = str(params["agent_id"])
         harness = str(params["harness"])
@@ -300,6 +308,8 @@ class AgentManager:
         }
         if params.get("role") is not None:
             payload["role"] = str(params["role"])
+        if health_fields:
+            payload.update(dict(health_fields))
 
         event = EmittedEvent(event_type="agent.spawned", payload=payload)
         effect = PendingEffectSpec(
@@ -329,13 +339,59 @@ class AgentManager:
         self._bus.register_handler("observe_session", self._handle_observe_session)
         self._bus.register_handler("agent.health.changed", self._handle_agent_health_changed)
 
-    def _roster_for(self, ctx: CommandContext) -> Mapping[str, AgentRecord]:
-        proj = (
+    def _projections_for(self, ctx: CommandContext) -> RunProjectionSet:
+        return (
             ctx.projections
             if ctx.projections is not None
             else self._bus.state_store.projections(ctx.envelope.run_id)
         )
-        return proj.roster.agents
+
+    def _roster_for(self, ctx: CommandContext) -> Mapping[str, AgentRecord]:
+        return self._projections_for(ctx).roster.agents
+
+    def _preflight_gate(
+        self, ctx: CommandContext, params: Mapping[str, Any]
+    ) -> tuple[HandlerOutput | None, dict[str, Any]]:
+        """Defense-in-depth spawn gate on the run's preflight verdicts (ADR 0010 §6)."""
+        options = params.get("options")
+        cwd = (
+            str(options["cwd"])
+            if isinstance(options, Mapping) and options.get("cwd") is not None
+            else None
+        )
+        harness = str(params["harness"])
+        model = str(params["model"])
+        record = self._projections_for(ctx).health.latest_for_pairing(
+            pairing_key(harness, model, cwd)
+        )
+        if record is None:
+            if self._require_preflight:
+                return (
+                    _reject(
+                        ctx,
+                        reason=(
+                            f"No preflight verdict for pairing {harness}/{model} in "
+                            f"'{cwd or ''}'; run health.check first"
+                        ),
+                        error_code="preflight_required",
+                    ),
+                    {},
+                )
+            return None, {}
+        verdict = HealthVerdict(str(record["verdict"]))
+        if verdict not in SPAWNABLE_VERDICTS:
+            return (
+                _reject(
+                    ctx,
+                    reason=(
+                        f"Pairing {harness}/{model} is unhealthy "
+                        f"(check '{record['check_id']}'); refusing to spawn"
+                    ),
+                    error_code="unhealthy_pairing",
+                ),
+                {},
+            )
+        return None, {"health_check_id": str(record["check_id"]), "health_verdict": verdict.value}
 
     def _handle_agent_spawn(self, ctx: CommandContext) -> HandlerOutput:
         agent_id = str(ctx.envelope.params["agent_id"])
@@ -353,9 +409,13 @@ class AgentManager:
             except InvalidAgentTransitionError as exc:
                 return _reject(ctx, reason=str(exc), error_code="invalid_agent_transition")
 
+        gate_reject, health_fields = self._preflight_gate(ctx, ctx.envelope.params)
+        if gate_reject is not None:
+            return gate_reject
         event, effect, result = self._build_spawn_events_and_effect(
             ctx.envelope.run_id,
             ctx.envelope.params,
+            health_fields=health_fields,
         )
         return HandlerOutput(events=(event,), pending_effects=(effect,), result=result)
 
@@ -508,7 +568,12 @@ class AgentManager:
                     error_code="agent_already_active",
                 )
             seen_ids.add(aid)
-            ev, eff, _ = self._build_spawn_events_and_effect(ctx.envelope.run_id, item)
+            gate_reject, health_fields = self._preflight_gate(ctx, item)
+            if gate_reject is not None:
+                return gate_reject
+            ev, eff, _ = self._build_spawn_events_and_effect(
+                ctx.envelope.run_id, item, health_fields=health_fields
+            )
             events.append(ev)
             effects.append(eff)
             spawned_ids.append(aid)

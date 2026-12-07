@@ -352,6 +352,16 @@
         "name": "pairing_fingerprint",
         "type": "string",
         "required": false
+      },
+      {
+        "name": "health_check_id",
+        "type": "string",
+        "required": false
+      },
+      {
+        "name": "health_verdict",
+        "type": "string",
+        "required": false
       }
     ]
   },
@@ -1625,6 +1635,123 @@
       {
         "name": "max_turns",
         "type": "integer",
+        "required": false
+      }
+    ]
+  },
+  "health.check.requested": {
+    "event_type": "health.check.requested",
+    "schema_version": 1,
+    "fields": [
+      {
+        "name": "check_id",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "harness",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "model",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "working_dir",
+        "type": "string",
+        "required": false
+      },
+      {
+        "name": "effort",
+        "type": "string",
+        "required": false
+      },
+      {
+        "name": "options",
+        "type": "object",
+        "required": false
+      },
+      {
+        "name": "agent_id",
+        "type": "string",
+        "required": false
+      },
+      {
+        "name": "probe_timeout_seconds",
+        "type": "integer",
+        "required": false
+      }
+    ]
+  },
+  "health.checked": {
+    "event_type": "health.checked",
+    "schema_version": 1,
+    "fields": [
+      {
+        "name": "check_id",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "harness",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "model",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "working_dir",
+        "type": "string",
+        "required": false
+      },
+      {
+        "name": "agent_id",
+        "type": "string",
+        "required": false
+      },
+      {
+        "name": "verdict",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "items",
+        "type": "array",
+        "required": true
+      },
+      {
+        "name": "probe",
+        "type": "object",
+        "required": false
+      },
+      {
+        "name": "missing_capabilities",
+        "type": "array",
+        "required": false
+      },
+      {
+        "name": "harness_version",
+        "type": "string",
+        "required": false
+      },
+      {
+        "name": "cache_key",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "cached",
+        "type": "boolean",
+        "required": true
+      },
+      {
+        "name": "cost_usd",
+        "type": "number",
         "required": false
       }
     ]

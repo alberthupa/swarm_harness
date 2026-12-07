@@ -23,6 +23,7 @@ from swarm_harness.core.domain import (
     EvaluationProjection,
     Event,
     HarnessCapabilityDescriptor,
+    HealthProjection,
     HypothesisRecord,
     ObjectiveRevision,
     PhaseId,
@@ -36,6 +37,7 @@ from swarm_harness.core.domain import (
     SharedStateProjection,
     StoragePort,
     TopologyProjection,
+    pairing_key,
 )
 
 
@@ -52,6 +54,7 @@ def initial_projections(run_id: RunId) -> RunProjectionSet:
         shared_state=SharedStateProjection(run_id=run_id, at_seq=0),
         control=ControlProjection(run_id=run_id, at_seq=0),
         evaluation=EvaluationProjection(run_id=run_id, at_seq=0),
+        health=HealthProjection(run_id=run_id, at_seq=0),
     )
 
 
@@ -553,6 +556,7 @@ def _fold_budget(budget: BudgetProjection, event: Event) -> BudgetProjection:
     used_total = budget.used_total_tokens
     used_cost = budget.used_cost_usd
     used_turns = budget.used_turns
+    health_probes = budget.health_probes
     by_agent = dict(budget.by_agent)
 
     if etype == "run.created" and isinstance(payload.get("budget"), Mapping):
@@ -584,6 +588,16 @@ def _fold_budget(budget: BudgetProjection, event: Event) -> BudgetProjection:
             raw = payload.get("params")
             if isinstance(raw, Mapping):
                 usage_params = raw
+
+        if etype == "health.checked":
+            used_cost = round(used_cost + float(payload.get("cost_usd", 0.0) or 0.0), 10)
+            probe = payload.get("probe")
+            if (
+                not bool(payload.get("cached", False))
+                and isinstance(probe, Mapping)
+                and bool(probe.get("attempted", False))
+            ):
+                health_probes += 1
 
         if usage_params is not None:
             aid = str(usage_params["agent_id"])
@@ -622,6 +636,7 @@ def _fold_budget(budget: BudgetProjection, event: Event) -> BudgetProjection:
         used_total_tokens=used_total,
         used_cost_usd=used_cost,
         used_turns=used_turns,
+        health_probes=health_probes,
         by_agent=by_agent,
     )
 
@@ -1173,6 +1188,43 @@ def _fold_evaluation(evaluation: EvaluationProjection, event: Event) -> Evaluati
     )
 
 
+def _fold_health(health: HealthProjection, event: Event) -> HealthProjection:
+    etype = event.type
+    payload = event.payload
+    if etype not in {"health.check.requested", "health.checked"}:
+        if health.at_seq == event.seq:
+            return health
+        return replace(health, at_seq=event.seq)
+
+    requests = {k: dict(v) for k, v in health.requests.items()}
+    results = {k: dict(v) for k, v in health.results.items()}
+    latest = dict(health.latest_by_pairing)
+    check_id = str(payload["check_id"])
+    if etype == "health.check.requested":
+        req = copy.deepcopy(dict(payload))
+        req["at_seq"] = event.seq
+        requests[check_id] = req
+    else:
+        rec = copy.deepcopy(dict(payload))
+        rec["at_seq"] = event.seq
+        results[check_id] = rec
+        latest[
+            pairing_key(
+                str(payload["harness"]),
+                str(payload["model"]),
+                str(payload["working_dir"]) if payload.get("working_dir") is not None else None,
+            )
+        ] = check_id
+    return HealthProjection(
+        run_id=health.run_id,
+        at_seq=event.seq,
+        requests=requests,
+        results=results,
+        latest_by_pairing=latest,
+        agents={k: dict(v) for k, v in health.agents.items()},
+    )
+
+
 def apply_event_to_projections(state: RunProjectionSet, event: Event) -> RunProjectionSet:
     """Pure deterministic fold of one committed Event into a RunProjectionSet."""
     if event.run_id != state.run_id:
@@ -1201,6 +1253,7 @@ def apply_event_to_projections(state: RunProjectionSet, event: Event) -> RunProj
             current_decision=new_run_state.decision_protocol,
         ),
         evaluation=_fold_evaluation(state.evaluation, event),
+        health=_fold_health(state.health, event),
     )
 
 

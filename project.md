@@ -596,7 +596,7 @@ Reference: arch_summary §17.3 (prototype mapping), §10.2 (health), §11.1.1
   - DoD: integration test asserts the same approve-all-current-revision outcome;
     linked from `progress/M6.md`.
 
-- [ ] **M6-T2 — Preflight `health.check`.** Static checks + bounded response
+- [x] **M6-T2 — Preflight `health.check`.** Static checks + bounded response
   probe + verdict caching + fallback/escalate.
   - DoD: healthy/degraded/unhealthy fixtures; no real phase starts on unhealthy.
 

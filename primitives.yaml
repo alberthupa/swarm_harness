@@ -491,6 +491,15 @@ primitives:
       - name: probe_timeout_seconds
         type: integer
         required: false
+      - name: effort
+        type: string
+        required: false
+      - name: options
+        type: object
+        required: false
+      - name: agent_id
+        type: string
+        required: false
 
   - name: health.status
     category: health
@@ -1394,6 +1403,49 @@ primitives:
         required: true
       - name: output_tokens
         type: integer
+        required: true
+      - name: cost_usd
+        type: number
+        required: false
+
+  - name: health.checked
+    category: internal
+    description: Record a preflight health verdict produced by the health monitor.
+    internal_only: true
+    allowed_service_principals: [health_monitor]
+    default_permissions:
+      user: deny
+      operator: deny
+      swarm_agent: deny
+      policy: deny
+      service: allow
+    params:
+      - name: check_id
+        type: string
+        required: true
+      - name: verdict
+        type: string
+        required: true
+        enum: [healthy, degraded, unhealthy]
+      - name: items
+        type: array
+        items_type: object
+        required: true
+      - name: probe
+        type: object
+        required: false
+      - name: missing_capabilities
+        type: array
+        items_type: string
+        required: false
+      - name: harness_version
+        type: string
+        required: false
+      - name: cache_key
+        type: string
+        required: true
+      - name: cached
+        type: boolean
         required: true
       - name: cost_usd
         type: number

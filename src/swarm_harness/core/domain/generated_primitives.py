@@ -83,6 +83,7 @@ class PrimitiveName(StrEnum):
     AGENT_HEARTBEAT = "agent.heartbeat"
     AGENT_HEALTH_CHANGED = "agent.health.changed"
     AGENT_USAGE = "agent.usage"
+    HEALTH_CHECKED = "health.checked"
     LIMIT_DETECTED = "limit.detected"
     EVALUATION_COMPLETED = "evaluation.completed"
     DEADLINE_REACHED = "deadline.reached"
@@ -214,6 +215,9 @@ class HealthCheckParams(TypedDict, total=False):
     model: Required[str]
     working_dir: NotRequired[str]
     probe_timeout_seconds: NotRequired[int]
+    effort: NotRequired[str]
+    options: NotRequired[dict[str, Any]]
+    agent_id: NotRequired[str]
 
 
 class HealthStatusParams(TypedDict, total=False):
@@ -461,6 +465,18 @@ class AgentUsageParams(TypedDict, total=False):
     cost_usd: NotRequired[int | float]
 
 
+class HealthCheckedParams(TypedDict, total=False):
+    check_id: Required[str]
+    verdict: Required[str]
+    items: Required[list[dict[str, Any]]]
+    cache_key: Required[str]
+    cached: Required[bool]
+    probe: NotRequired[dict[str, Any]]
+    missing_capabilities: NotRequired[list[str]]
+    harness_version: NotRequired[str]
+    cost_usd: NotRequired[int | float]
+
+
 class LimitDetectedParams(TypedDict, total=False):
     agent_id: Required[str]
     limit_kind: Required[str]
@@ -552,6 +568,7 @@ ALL_PRIMITIVE_NAMES: frozenset[str] = frozenset(
         "agent.heartbeat",
         "agent.health.changed",
         "agent.usage",
+        "health.checked",
         "limit.detected",
         "evaluation.completed",
         "deadline.reached",
@@ -566,6 +583,7 @@ INTERNAL_PRIMITIVE_NAMES: frozenset[str] = frozenset(
         "agent.usage",
         "deadline.reached",
         "evaluation.completed",
+        "health.checked",
         "limit.detected",
         "observe_session",
     }
@@ -641,6 +659,7 @@ PRIMITIVE_PARAM_TYPES: Mapping[str, type[Any]] = MappingProxyType(
         "agent.heartbeat": AgentHeartbeatParams,
         "agent.health.changed": AgentHealthChangedParams,
         "agent.usage": AgentUsageParams,
+        "health.checked": HealthCheckedParams,
         "limit.detected": LimitDetectedParams,
         "evaluation.completed": EvaluationCompletedParams,
         "deadline.reached": DeadlineReachedParams,
@@ -687,6 +706,7 @@ __all__ = [
     "EvaluationRequestParams",
     "EvaluationShowParams",
     "HealthCheckParams",
+    "HealthCheckedParams",
     "HealthProbeParams",
     "HealthStatusParams",
     "HypothesisAddParams",

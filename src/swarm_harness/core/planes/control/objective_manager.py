@@ -5,6 +5,7 @@ from __future__ import annotations
 import copy
 import threading
 from collections.abc import Mapping
+from dataclasses import dataclass, field
 from typing import Any
 
 from swarm_harness.core.domain import (
@@ -97,6 +98,50 @@ def _validate_agents_list(raw_agents: Any) -> str | None:
     return None
 
 
+_SPAWNABLE: frozenset[str] = frozenset({"healthy", "degraded"})
+# Preflight checks are a control-plane action, not the proposing agent's (health.check denies
+# swarm agents by design).
+_PREFLIGHT_ACTOR = Actor(kind=ActorKind.POLICY, id="preflight_gate")
+
+
+def _pairings(spec: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """Primary pairing followed by the spec's declared `fallbacks` (ADR 0010 §5)."""
+    primary: dict[str, Any] = {"harness": str(spec["harness"]), "model": str(spec["model"])}
+    if spec.get("effort") is not None:
+        primary["effort"] = str(spec["effort"])
+    out = [primary]
+    raw = spec.get("fallbacks")
+    if isinstance(raw, (list, tuple)):
+        for fb in raw:
+            if isinstance(fb, Mapping) and fb.get("harness") and fb.get("model"):
+                entry: dict[str, Any] = {"harness": str(fb["harness"]), "model": str(fb["model"])}
+                if fb.get("effort") is not None:
+                    entry["effort"] = str(fb["effort"])
+                out.append(entry)
+    return out
+
+
+@dataclass
+class _AgentGate:
+    spec: dict[str, Any]
+    candidates: list[dict[str, Any]]
+    index: int = 0
+    status: str = "pending"  # pending | resolved | failed
+    verdicts: list[dict[str, Any]] = field(default_factory=list)
+
+
+@dataclass
+class _PreflightGate:
+    cfg: ConfigRevision
+    actor: Actor
+    cause: EventId | None
+    agents: dict[str, _AgentGate]
+    finished: bool = False
+
+    def all_decided(self) -> bool:
+        return all(ag.status != "pending" for ag in self.agents.values())
+
+
 class ObjectiveManager:
     """Manages versioned objectives, swarm configurations, and D6 intake exclusively via bus.
 
@@ -112,8 +157,11 @@ class ObjectiveManager:
         *,
         scheduler: KernelScheduler | None = None,
         auto_apply_approved_config: bool = False,
+        preflight: bool = False,
     ) -> None:
         self._bus = bus
+        self._preflight = preflight
+        self._gates: dict[RunId, _PreflightGate] = {}
         self._scheduler = scheduler
         self._auto_apply_approved_config = auto_apply_approved_config
         self._seq_lock = threading.Lock()
@@ -132,7 +180,7 @@ class ObjectiveManager:
         if self._scheduler is not None:
             self._unsubscribe = self._scheduler.subscribe(
                 self._on_committed_event,
-                event_types=("phase.started",),
+                event_types=("phase.started", "health.checked"),
             )
         else:
             self._unsubscribe = self._bus.subscribe(self._on_committed_event)
@@ -847,59 +895,235 @@ class ObjectiveManager:
         )
 
         # 4. Spawn configured agents before activating interaction so directives reach them.
+        #    With preflight enabled, spawning waits for health verdicts (ADR 0010 §5).
+        if spawn_agents and self._preflight:
+            self._start_preflight_gate(run_id, cfg, actor=actor, cause=cause)
+            return tuple(replies)
         if spawn_agents:
             existing_agents = set(self._bus.state_store.projections(run_id).roster.agents.keys())
             for agent_spec in cfg.agents:
-                aid = str(agent_spec["agent_id"])
-                if aid in existing_agents:
+                if str(agent_spec["agent_id"]) in existing_agents:
                     continue
-                spawn_params: dict[str, Any] = {
-                    "agent_id": aid,
-                    "harness": str(agent_spec["harness"]),
-                    "model": str(agent_spec["model"]),
-                }
-                if agent_spec.get("role") is not None:
-                    spawn_params["role"] = str(agent_spec["role"])
-                if agent_spec.get("effort") is not None:
-                    spawn_params["effort"] = str(agent_spec["effort"])
-                if isinstance(agent_spec.get("options"), Mapping):
-                    spawn_params["options"] = copy.deepcopy(dict(agent_spec["options"]))
-                env_id, cmd_id = self._next_cmd_ids(run_id, "cfg_spawn")
-                replies.append(
-                    self._bus.dispatch(
-                        Envelope(
-                            envelope_id=env_id,
-                            command_id=cmd_id,
-                            run_id=run_id,
-                            actor=actor,
-                            mode=PrimitiveMode.COMMAND,
-                            primitive="agent.spawn",
-                            params=spawn_params,
-                            cause=cause,
-                        )
-                    )
-                )
+                replies.append(self._spawn_agent(run_id, agent_spec, actor=actor, cause=cause))
 
         # 5. Switch interaction protocol.
-        env_id, cmd_id = self._next_cmd_ids(run_id, "cfg_int")
-        replies.append(
-            self._bus.dispatch(
-                Envelope(
-                    envelope_id=env_id,
-                    command_id=cmd_id,
-                    run_id=run_id,
-                    actor=actor,
-                    mode=PrimitiveMode.COMMAND,
-                    primitive="interaction.switch",
-                    params=_switch_params(cfg.interaction, cfg.interaction_config),
-                    cause=cause,
-                )
+        replies.append(self._switch_interaction(run_id, cfg, actor=actor, cause=cause))
+        return tuple(replies)
+
+    def _spawn_agent(
+        self,
+        run_id: RunId,
+        agent_spec: Mapping[str, Any],
+        *,
+        actor: Actor,
+        cause: EventId | None,
+    ) -> CommandReply:
+        spawn_params: dict[str, Any] = {
+            "agent_id": str(agent_spec["agent_id"]),
+            "harness": str(agent_spec["harness"]),
+            "model": str(agent_spec["model"]),
+        }
+        if agent_spec.get("role") is not None:
+            spawn_params["role"] = str(agent_spec["role"])
+        if agent_spec.get("effort") is not None:
+            spawn_params["effort"] = str(agent_spec["effort"])
+        if isinstance(agent_spec.get("options"), Mapping):
+            spawn_params["options"] = copy.deepcopy(dict(agent_spec["options"]))
+        return self._dispatch(run_id, "cfg_spawn", "agent.spawn", spawn_params, actor, cause)
+
+    def _switch_interaction(
+        self,
+        run_id: RunId,
+        cfg: ConfigRevision,
+        *,
+        actor: Actor,
+        cause: EventId | None,
+    ) -> CommandReply:
+        return self._dispatch(
+            run_id,
+            "cfg_int",
+            "interaction.switch",
+            _switch_params(cfg.interaction, cfg.interaction_config),
+            actor,
+            cause,
+        )
+
+    def _dispatch(
+        self,
+        run_id: RunId,
+        prefix: str,
+        primitive: str,
+        params: Mapping[str, Any],
+        actor: Actor,
+        cause: EventId | None,
+    ) -> CommandReply:
+        env_id, cmd_id = self._next_cmd_ids(run_id, prefix)
+        return self._bus.dispatch(
+            Envelope(
+                envelope_id=env_id,
+                command_id=cmd_id,
+                run_id=run_id,
+                actor=actor,
+                mode=PrimitiveMode.COMMAND,
+                primitive=primitive,
+                params=dict(params),
+                cause=cause,
             )
         )
 
-        return tuple(replies)
+    # --- preflight gate (M6-T2, ADR 0010 §5) ------------------------------------------------
+
+    def preflight_gate_state(self, run_id: RunId) -> Mapping[str, Any] | None:
+        """Read-only snapshot of the in-memory preflight gate for `run_id` (diagnostics/tests)."""
+        gate = self._gates.get(run_id)
+        if gate is None:
+            return None
+        return {
+            "config_revision": gate.cfg.revision,
+            "finished": gate.finished,
+            "agents": {
+                aid: {
+                    "status": ag.status,
+                    "candidate_index": ag.index,
+                    "pairing": dict(ag.candidates[ag.index]),
+                    "verdicts": list(ag.verdicts),
+                }
+                for aid, ag in sorted(gate.agents.items())
+            },
+        }
+
+    def _start_preflight_gate(
+        self,
+        run_id: RunId,
+        cfg: ConfigRevision,
+        *,
+        actor: Actor,
+        cause: EventId | None,
+    ) -> None:
+        existing_agents = set(self._bus.state_store.projections(run_id).roster.agents.keys())
+        agents: dict[str, _AgentGate] = {}
+        for spec in cfg.agents:
+            aid = str(spec["agent_id"])
+            if aid in existing_agents:
+                continue
+            agents[aid] = _AgentGate(spec=copy.deepcopy(dict(spec)), candidates=_pairings(spec))
+        gate = _PreflightGate(cfg=cfg, actor=actor, cause=cause, agents=agents)
+        # Register the full gate before dispatching any check: with a synchronous (non-scheduler)
+        # bus a verdict can arrive while this loop is still running.
+        self._gates[run_id] = gate
+        if not agents:
+            self._finish_gate(run_id, gate)
+            return
+        for aid in sorted(agents):
+            self._request_check(run_id, gate, aid)
+
+    def _request_check(self, run_id: RunId, gate: _PreflightGate, agent_id: str) -> None:
+        ag = gate.agents[agent_id]
+        pairing = ag.candidates[ag.index]
+        params: dict[str, Any] = {
+            "harness": str(pairing["harness"]),
+            "model": str(pairing["model"]),
+            "agent_id": agent_id,
+        }
+        options = ag.spec.get("options")
+        if isinstance(options, Mapping):
+            if options.get("cwd") is not None:
+                params["working_dir"] = str(options["cwd"])
+            params["options"] = copy.deepcopy(dict(options))
+        if pairing.get("effort") is not None:
+            params["effort"] = str(pairing["effort"])
+        reply = self._dispatch(
+            run_id, "cfg_health", "health.check", params, _PREFLIGHT_ACTOR, gate.cause
+        )
+        if reply.status is not CommandStatus.ACCEPTED:
+            ag.verdicts.append({"pairing": dict(pairing), "verdict": "check_rejected"})
+            self._advance_agent(run_id, gate, agent_id)
+
+    def _on_health_checked(self, event: Event) -> None:
+        gate = self._gates.get(event.run_id)
+        if gate is None or gate.finished:
+            return
+        agent_id = event.payload.get("agent_id")
+        if agent_id is None or str(agent_id) not in gate.agents:
+            return
+        ag = gate.agents[str(agent_id)]
+        if ag.status != "pending":
+            return
+        pairing = ag.candidates[ag.index]
+        if (str(event.payload["harness"]), str(event.payload["model"])) != (
+            str(pairing["harness"]),
+            str(pairing["model"]),
+        ):
+            return
+        verdict = str(event.payload["verdict"])
+        ag.verdicts.append(
+            {"pairing": dict(pairing), "verdict": verdict, "check_id": event.payload["check_id"]}
+        )
+        if verdict in _SPAWNABLE:
+            ag.status = "resolved"
+            if gate.all_decided():
+                self._finish_gate(event.run_id, gate)
+            return
+        self._advance_agent(event.run_id, gate, str(agent_id))
+
+    def _advance_agent(self, run_id: RunId, gate: _PreflightGate, agent_id: str) -> None:
+        ag = gate.agents[agent_id]
+        if ag.index + 1 < len(ag.candidates):
+            ag.index += 1
+            self._request_check(run_id, gate, agent_id)
+            return
+        ag.status = "failed"
+        if gate.all_decided():
+            self._finish_gate(run_id, gate)
+
+    def _finish_gate(self, run_id: RunId, gate: _PreflightGate) -> None:
+        if gate.finished:
+            return
+        gate.finished = True
+        failed = sorted(aid for aid, ag in gate.agents.items() if ag.status == "failed")
+        if failed:
+            detail = "; ".join(
+                f"{aid}: "
+                + ", ".join(
+                    f"{v['pairing']['harness']}/{v['pairing']['model']}={v['verdict']}"
+                    for v in gate.agents[aid].verdicts
+                )
+                for aid in failed
+            )
+            reason = f"preflight_unhealthy: no healthy pairing for {failed} ({detail})"
+            self._dispatch(
+                run_id,
+                "cfg_escalate",
+                "escalate",
+                {
+                    "reason": reason,
+                    "severity": "critical",
+                    "options": ["provide_healthy_pairing", "amend_config", "abort"],
+                },
+                gate.actor,
+                gate.cause,
+            )
+            self._dispatch(
+                run_id, "cfg_pause", "run.pause", {"reason": reason}, gate.actor, gate.cause
+            )
+            return
+        for aid in sorted(gate.agents):
+            ag = gate.agents[aid]
+            chosen = ag.candidates[ag.index]
+            spec = {k: v for k, v in ag.spec.items() if k != "fallbacks"}
+            spec["harness"] = str(chosen["harness"])
+            spec["model"] = str(chosen["model"])
+            if chosen.get("effort") is not None:
+                spec["effort"] = str(chosen["effort"])
+            elif ag.index > 0:
+                spec.pop("effort", None)
+            self._spawn_agent(run_id, spec, actor=gate.actor, cause=gate.cause)
+        self._switch_interaction(run_id, gate.cfg, actor=gate.actor, cause=gate.cause)
 
     def _on_committed_event(self, event: Event) -> None:
+        if event.type == "health.checked":
+            self._on_health_checked(event)
+            return
         if not self._auto_apply_approved_config:
             return
         if event.type != "phase.started":

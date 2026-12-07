@@ -10,6 +10,7 @@ from swarm_harness.core.domain import (
     Clock,
     EvaluatorPort,
     HarnessDriverPort,
+    HealthCheckerPort,
     ReconciliationProbe,
     ReconciliationReport,
     RunId,
@@ -34,7 +35,9 @@ from swarm_harness.core.planes.control import (
 )
 from swarm_harness.core.planes.evaluation import EvaluationGateway
 from swarm_harness.core.planes.execution import (
+    DEFAULT_HEALTH_CACHE_TTL_SECONDS,
     AgentManager,
+    HealthMonitor,
     InteractionProtocolEngine,
     MessageRouter,
     SharedStateService,
@@ -223,8 +226,15 @@ class SwarmDaemon:
         auto_activate_policy: bool = True,
         auto_execute_evaluations: bool = True,
         policy_cooldown_seqs: int = 0,
+        health_checkers: Mapping[str, HealthCheckerPort] | None = None,
+        require_preflight: bool | None = None,
+        health_cache_ttl_seconds: float = DEFAULT_HEALTH_CACHE_TTL_SECONDS,
     ) -> None:
         self._storage = storage
+        # Preflight is on when the daemon is given health checkers, unless explicitly set.
+        self._preflight = (
+            bool(health_checkers) if require_preflight is None else bool(require_preflight)
+        )
         self._session_port = session_port
         self._drivers: dict[str, HarnessDriverPort] = dict(drivers) if drivers is not None else {}
         self._plugin_registry = (
@@ -250,6 +260,13 @@ class SwarmDaemon:
             session_port,
             drivers=self._drivers,
             attach_dispatcher=False,
+            require_preflight=self._preflight,
+        )
+        self._health_monitor = HealthMonitor(
+            self._bus,
+            checkers=health_checkers,
+            scheduler=self._scheduler,
+            cache_ttl_seconds=health_cache_ttl_seconds,
         )
         self._report_dispatcher = ReportPersistEffectDispatcher(storage)
         self._bus.set_effect_dispatcher(
@@ -275,6 +292,7 @@ class SwarmDaemon:
             self._bus,
             scheduler=self._scheduler,
             auto_apply_approved_config=auto_apply_approved_config,
+            preflight=self._preflight,
         )
         self._decision_engine = DecisionEngine(
             self._bus,
@@ -352,6 +370,14 @@ class SwarmDaemon:
         return self._policy_engine
 
     @property
+    def health_monitor(self) -> HealthMonitor:
+        return self._health_monitor
+
+    @property
+    def preflight_enabled(self) -> bool:
+        return self._preflight
+
+    @property
     def evaluation_gateway(self) -> EvaluationGateway:
         return self._evaluation_gateway
 
@@ -408,6 +434,7 @@ class SwarmDaemon:
         self._decision_engine.close()
         self._objective_manager.close()
         self._interaction_engine.close()
+        self._health_monitor.close()
         self._scheduler.close()
 
 
