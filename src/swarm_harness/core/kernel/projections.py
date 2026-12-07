@@ -17,10 +17,16 @@ from swarm_harness.core.domain import (
     BudgetProjection,
     CandidateRecord,
     CandidatesProjection,
+    ConfigRevision,
+    ControlProjection,
+    DecisionRecord,
+    EvaluationProjection,
     Event,
     HarnessCapabilityDescriptor,
     HypothesisRecord,
+    ObjectiveRevision,
     PhaseId,
+    PhaseRecord,
     ResolvedLaunchSettings,
     RosterProjection,
     RunId,
@@ -44,6 +50,8 @@ def initial_projections(run_id: RunId) -> RunProjectionSet:
         budget=BudgetProjection(run_id=run_id, at_seq=0),
         candidates=CandidatesProjection(run_id=run_id, at_seq=0),
         shared_state=SharedStateProjection(run_id=run_id, at_seq=0),
+        control=ControlProjection(run_id=run_id, at_seq=0),
+        evaluation=EvaluationProjection(run_id=run_id, at_seq=0),
     )
 
 
@@ -67,7 +75,7 @@ def _fold_run_state(state: RunStateProjection, event: Event) -> RunStateProjecti
     payload = event.payload
 
     if etype == "run.created":
-        status = "created"
+        status = "draft"
         aim = str(payload["aim"])
         approval_mode = ApprovalMode(
             str(payload.get("approval_mode", ApprovalMode.SUPERVISED.value))
@@ -76,6 +84,26 @@ def _fold_run_state(state: RunStateProjection, event: Event) -> RunStateProjecti
         if "budget" in payload and isinstance(payload["budget"], Mapping):
             revisions["budget"] = revisions.get("budget", 0) + 1
         applied_count += 1
+    elif etype == "run.intake.started":
+        status = "intake"
+        applied_count += 1
+    elif etype == "run.awaiting_approval":
+        status = "awaiting_approval"
+        applied_count += 1
+    elif etype in {"objective.proposed", "objective.amended"}:
+        revisions["objective"] = int(payload.get("revision", revisions.get("objective", 0) + 1))
+        if etype == "objective.amended" and status == "awaiting_approval":
+            status = "intake"
+        applied_count += 1
+    elif etype == "objective.approved":
+        applied_count += 1
+    elif etype in {"config.proposed", "config.amended"}:
+        revisions["config"] = int(payload.get("revision", revisions.get("config", 0) + 1))
+        if etype == "config.amended" and status == "awaiting_approval":
+            status = "intake"
+        applied_count += 1
+    elif etype == "config.approved":
+        applied_count += 1
     elif etype == "run.paused":
         status = "paused"
         revisions["run"] = revisions.get("run", 0) + 1
@@ -83,6 +111,17 @@ def _fold_run_state(state: RunStateProjection, event: Event) -> RunStateProjecti
     elif etype == "run.resumed":
         status = "running"
         revisions["run"] = revisions.get("run", 0) + 1
+        applied_count += 1
+    elif etype == "run.escalated":
+        if payload.get("severity") == "critical" and status in {
+            "running",
+            "evaluating",
+            "deciding",
+        }:
+            status = "paused"
+        applied_count += 1
+    elif etype == "run.finalizing":
+        status = "finalizing"
         applied_count += 1
     elif etype == "run.terminated":
         status = "terminated"
@@ -99,8 +138,26 @@ def _fold_run_state(state: RunStateProjection, event: Event) -> RunStateProjecti
             current_phase_id = PhaseId(str(payload["phase_id"]))
         revisions["phase"] = revisions.get("phase", 0) + 1
         applied_count += 1
-    elif etype == "phase.completed":
+    elif etype in {"phase.completed", "phase.ended"}:
         revisions["phase"] = revisions.get("phase", 0) + 1
+        applied_count += 1
+    elif etype == "evaluation.requested":
+        if status == "running":
+            status = "evaluating"
+        applied_count += 1
+    elif etype == "evaluation.completed":
+        if status == "evaluating":
+            status = "running"
+        applied_count += 1
+    elif etype == "decision.requested":
+        if status in {"running", "evaluating"}:
+            status = "deciding"
+        applied_count += 1
+    elif etype == "decision.completed":
+        if status == "deciding":
+            status = "running"
+        if bool(payload.get("accepted")) and payload.get("selected_candidate_id") is not None:
+            selected_candidate_id = str(payload["selected_candidate_id"])
         applied_count += 1
     elif etype == "topology.reconfigured":
         revisions["topology"] = revisions.get("topology", 0) + 1
@@ -776,6 +833,331 @@ def _fold_shared_state(shared: SharedStateProjection, event: Event) -> SharedSta
     )
 
 
+def _fold_control(
+    control: ControlProjection,
+    event: Event,
+    *,
+    current_topology: str | None,
+    current_interaction: str | None,
+    current_decision: str | None,
+) -> ControlProjection:
+    objectives = list(control.objectives)
+    approved_obj = control.approved_objective_revision
+    configs = list(control.configs)
+    approved_cfg = control.approved_config_revision
+    control_policy = control.control_policy
+    control_policy_config = dict(control.control_policy_config)
+    phases = list(control.phases)
+    decisions = list(control.decisions)
+    escalations = list(control.escalations)
+    final_report = dict(control.final_report) if control.final_report is not None else None
+
+    etype = event.type
+    payload = event.payload
+
+    if etype in {"objective.proposed", "objective.amended"}:
+        rev = int(payload.get("revision", len(objectives) + 1))
+        objectives.append(
+            ObjectiveRevision(
+                revision=rev,
+                statement=str(payload["statement"]),
+                constraints=tuple(str(c) for c in payload.get("constraints", ())),
+                success_criteria=tuple(str(s) for s in payload.get("success_criteria", ())),
+                termination_conditions=tuple(
+                    str(t) for t in payload.get("termination_conditions", ())
+                ),
+                author_id=event.actor.id,
+                author_kind=event.actor.kind.value,
+                at_seq=event.seq,
+                approved=False,
+            )
+        )
+        if etype == "objective.amended":
+            approved_obj = None
+    elif etype == "objective.approved":
+        target_rev = int(payload["revision"])
+        approved_by = str(payload.get("approved_by", event.actor.id))
+        approved_obj = target_rev
+        objectives = [
+            replace(o, approved=True, approved_by=approved_by, approved_at_seq=event.seq)
+            if o.revision == target_rev
+            else o
+            for o in objectives
+        ]
+    elif etype in {"config.proposed", "config.amended"}:
+        rev = int(payload.get("revision", len(configs) + 1))
+        cfg_policy = (
+            str(payload["control_policy"])
+            if payload.get("control_policy") is not None
+            else control_policy
+        )
+        configs.append(
+            ConfigRevision(
+                revision=rev,
+                topology=str(payload["topology"]),
+                interaction=str(payload["interaction"]),
+                decision=str(payload["decision"]),
+                agents=tuple(dict(a) for a in payload.get("agents", ())),
+                control_policy=cfg_policy,
+                evaluators=tuple(dict(e) for e in payload.get("evaluators", ())),
+                author_id=event.actor.id,
+                author_kind=event.actor.kind.value,
+                at_seq=event.seq,
+                approved=False,
+            )
+        )
+        if cfg_policy is not None:
+            control_policy = cfg_policy
+        if isinstance(payload.get("control_policy_config"), Mapping):
+            control_policy_config = dict(payload["control_policy_config"])
+        if etype == "config.amended":
+            approved_cfg = None
+    elif etype == "config.approved":
+        target_rev = int(payload["revision"])
+        approved_by = str(payload.get("approved_by", event.actor.id))
+        approved_cfg = target_rev
+        configs = [
+            replace(c, approved=True, approved_by=approved_by, approved_at_seq=event.seq)
+            if c.revision == target_rev
+            else c
+            for c in configs
+        ]
+    elif etype == "phase.started":
+        # Close previous open phase if still open.
+        if phases and phases[-1].ended_at_seq is None:
+            phases[-1] = replace(
+                phases[-1],
+                ended_at_seq=event.seq,
+                exit_reason=phases[-1].exit_reason or "transitioned",
+            )
+        pid = str(payload.get("phase_id") or event.phase_id or f"phase_{len(phases) + 1}")
+        idx = int(payload.get("index", len(phases) + 1))
+        phases.append(
+            PhaseRecord(
+                phase_id=pid,
+                index=idx,
+                topology=(
+                    str(payload["topology"])
+                    if payload.get("topology") is not None
+                    else current_topology
+                ),
+                interaction=(
+                    str(payload["interaction"])
+                    if payload.get("interaction") is not None
+                    else current_interaction
+                ),
+                decision=(
+                    str(payload["decision"])
+                    if payload.get("decision") is not None
+                    else current_decision
+                ),
+                started_at_seq=event.seq,
+                trigger=str(payload["trigger"]) if payload.get("trigger") is not None else None,
+            )
+        )
+    elif etype in {"phase.ended", "phase.completed"}:
+        pid = str(payload.get("phase_id") or event.phase_id or "")
+        for idx_p in range(len(phases) - 1, -1, -1):
+            if (not pid or phases[idx_p].phase_id == pid) and phases[idx_p].ended_at_seq is None:
+                phases[idx_p] = replace(
+                    phases[idx_p],
+                    ended_at_seq=event.seq,
+                    exit_reason=(
+                        str(payload["reason"])
+                        if payload.get("reason") is not None
+                        else phases[idx_p].exit_reason
+                    ),
+                )
+                break
+    elif etype == "phase.exit_condition_met":
+        if phases and phases[-1].ended_at_seq is None:
+            phases[-1] = replace(
+                phases[-1],
+                exit_reason=str(payload.get("reason", "exit_condition_met")),
+            )
+    elif etype == "topology.reconfigured" and phases and phases[-1].ended_at_seq is None:
+        phases[-1] = replace(phases[-1], topology=str(payload["graph"]))
+    elif etype == "interaction.switched" and phases and phases[-1].ended_at_seq is None:
+        phases[-1] = replace(phases[-1], interaction=str(payload["protocol"]))
+    elif etype == "decision.switched" and phases and phases[-1].ended_at_seq is None:
+        phases[-1] = replace(phases[-1], decision=str(payload["protocol"]))
+    elif etype == "decision.completed":
+        decisions.append(
+            DecisionRecord(
+                protocol=str(payload["protocol"]),
+                accepted=bool(payload["accepted"]),
+                selected_candidate_id=(
+                    str(payload["selected_candidate_id"])
+                    if payload.get("selected_candidate_id") is not None
+                    else None
+                ),
+                preserved_candidate_ids=tuple(
+                    str(c) for c in payload.get("preserved_candidate_ids", ())
+                ),
+                rationale=str(payload.get("rationale", "")),
+                verified_by_eval_id=(
+                    str(payload["verified_by_eval_id"])
+                    if payload.get("verified_by_eval_id") is not None
+                    else None
+                ),
+                at_seq=event.seq,
+                phase_id=str(event.phase_id) if event.phase_id is not None else None,
+            )
+        )
+    elif etype == "run.escalated":
+        escalations.append(
+            {
+                "at_seq": event.seq,
+                "actor": event.actor.to_dict(),
+                "reason": str(payload["reason"]),
+                "severity": str(payload.get("severity", "warning")),
+                "options": list(payload.get("options", ())),
+            }
+        )
+    elif etype == "run.report.written":
+        raw_rep = payload.get("report")
+        if isinstance(raw_rep, Mapping):
+            final_report = copy.deepcopy(dict(raw_rep))
+    elif etype == "run.terminated" and phases and phases[-1].ended_at_seq is None:
+        phases[-1] = replace(
+            phases[-1],
+            ended_at_seq=event.seq,
+            exit_reason=phases[-1].exit_reason or f"terminated:{payload['outcome']}",
+        )
+
+    return ControlProjection(
+        run_id=control.run_id,
+        at_seq=event.seq,
+        objectives=tuple(objectives),
+        approved_objective_revision=approved_obj,
+        configs=tuple(configs),
+        approved_config_revision=approved_cfg,
+        control_policy=control_policy,
+        control_policy_config=control_policy_config,
+        phases=tuple(phases),
+        decisions=tuple(decisions),
+        escalations=tuple(escalations),
+        final_report=final_report,
+    )
+
+
+def _fold_evaluation(evaluation: EvaluationProjection, event: Event) -> EvaluationProjection:
+    evaluators = list(evaluation.evaluators)
+    requests = {k: copy.deepcopy(dict(v)) for k, v in evaluation.requests.items()}
+    results = {k: copy.deepcopy(dict(v)) for k, v in evaluation.results.items()}
+    latest_eval_id = evaluation.latest_eval_id
+
+    etype = event.type
+    payload = event.payload
+
+    if etype == "evaluation.configured":
+        raw_evals = payload.get("evaluators", ())
+        if isinstance(raw_evals, (list, tuple)):
+            evaluators = [copy.deepcopy(dict(e)) for e in raw_evals if isinstance(e, Mapping)]
+    elif etype == "config.approved":
+        # Preserve configured evaluators if not explicitly overridden.
+        pass
+    elif etype == "evaluation.requested":
+        eid = str(payload["eval_id"])
+        requests[eid] = {
+            "eval_id": eid,
+            "category": str(payload["category"]),
+            "evaluator_id": str(payload["evaluator_id"]),
+            "criteria_revision": int(payload.get("criteria_revision", 1)),
+            "candidate_ids": list(payload.get("candidate_ids", ())),
+            "candidate_revisions": dict(payload.get("candidate_revisions", {})),
+            "candidate_authors": dict(payload.get("candidate_authors", {})),
+            "requested_at_seq": event.seq,
+            "status": "pending",
+        }
+    elif etype == "evaluation.completed":
+        eid = str(payload["eval_id"])
+        req = requests.get(eid)
+        if req is not None:
+            req["status"] = "completed"
+        results[eid] = {
+            "eval_id": eid,
+            "category": str(payload["category"]),
+            "at_seq": int(payload.get("at_seq", event.seq)),
+            "recorded_at_seq": event.seq,
+            "evaluator_id": (
+                str(payload["evaluator_id"])
+                if payload.get("evaluator_id") is not None
+                else (str(req["evaluator_id"]) if req is not None else None)
+            ),
+            "evaluator_version": (
+                str(payload["evaluator_version"])
+                if payload.get("evaluator_version") is not None
+                else None
+            ),
+            "criteria_revision": int(
+                payload.get(
+                    "criteria_revision",
+                    req["criteria_revision"] if req is not None else 1,
+                )
+            ),
+            "candidate_revisions": dict(
+                payload.get(
+                    "candidate_revisions",
+                    req.get("candidate_revisions", {}) if req is not None else {},
+                )
+            ),
+            "artifact": (
+                copy.deepcopy(dict(payload["artifact"]))
+                if isinstance(payload.get("artifact"), Mapping)
+                else {}
+            ),
+            "process": (
+                copy.deepcopy(dict(payload["process"]))
+                if isinstance(payload.get("process"), Mapping)
+                else {}
+            ),
+            "recommended_action": (
+                str(payload["recommended_action"])
+                if payload.get("recommended_action") is not None
+                else None
+            ),
+            "stale": bool(payload.get("stale", False)),
+        }
+        latest_eval_id = eid
+    elif etype == "internal.signal.recorded" and payload.get("primitive") == "evaluation.completed":
+        raw_params = payload.get("params")
+        if isinstance(raw_params, Mapping) and "eval_id" in raw_params:
+            eid = str(raw_params["eval_id"])
+            results[eid] = {
+                "eval_id": eid,
+                "category": str(raw_params.get("category", "artifact")),
+                "at_seq": int(raw_params.get("at_seq", event.seq)),
+                "recorded_at_seq": event.seq,
+                "artifact": (
+                    copy.deepcopy(dict(raw_params["artifact"]))
+                    if isinstance(raw_params.get("artifact"), Mapping)
+                    else {}
+                ),
+                "process": (
+                    copy.deepcopy(dict(raw_params["process"]))
+                    if isinstance(raw_params.get("process"), Mapping)
+                    else {}
+                ),
+                "recommended_action": (
+                    str(raw_params["recommended_action"])
+                    if raw_params.get("recommended_action") is not None
+                    else None
+                ),
+                "stale": False,
+            }
+            latest_eval_id = eid
+
+    return EvaluationProjection(
+        run_id=evaluation.run_id,
+        at_seq=event.seq,
+        evaluators=tuple(evaluators),
+        requests=requests,
+        results=results,
+        latest_eval_id=latest_eval_id,
+    )
+
+
 def apply_event_to_projections(state: RunProjectionSet, event: Event) -> RunProjectionSet:
     """Pure deterministic fold of one committed Event into a RunProjectionSet."""
     if event.run_id != state.run_id:
@@ -785,15 +1167,25 @@ def apply_event_to_projections(state: RunProjectionSet, event: Event) -> RunProj
     if event.seq != expected_seq:
         raise SequenceConflictError(str(state.run_id), expected_seq, event.seq)
 
+    new_run_state = _fold_run_state(state.run_state, event)
+    new_topology = _fold_topology(state.topology, event)
     return RunProjectionSet(
         run_id=state.run_id,
         at_seq=event.seq,
-        run_state=_fold_run_state(state.run_state, event),
+        run_state=new_run_state,
         roster=_fold_roster(state.roster, event),
-        topology=_fold_topology(state.topology, event),
+        topology=new_topology,
         budget=_fold_budget(state.budget, event),
         candidates=_fold_candidates(state.candidates, event),
         shared_state=_fold_shared_state(state.shared_state, event),
+        control=_fold_control(
+            state.control,
+            event,
+            current_topology=new_topology.graph,
+            current_interaction=new_run_state.interaction_protocol,
+            current_decision=new_run_state.decision_protocol,
+        ),
+        evaluation=_fold_evaluation(state.evaluation, event),
     )
 
 

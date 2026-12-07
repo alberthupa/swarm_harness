@@ -164,16 +164,60 @@ class SharedStateError(SwarmDomainError):
     """Raised when a shared-state operation violates domain invariants."""
 
 
+class InvalidRunTransitionError(SwarmDomainError):
+    """Raised when a run lifecycle transition violates the run state machine (arch §7)."""
+
+    def __init__(self, run_id: str, current_state: str, target_state: str) -> None:
+        super().__init__(
+            f"Invalid lifecycle transition for run '{run_id}': "
+            f"'{current_state}' -> '{target_state}'"
+        )
+        self.run_id = run_id
+        self.current_state = current_state
+        self.target_state = target_state
+
+
+class EvaluatorIdentityError(SwarmDomainError):
+    """Raised when a candidate author attempts to act as its own evaluator (arch §1.2 #4)."""
+
+    def __init__(
+        self,
+        evaluator_id: str,
+        candidate_id: str | None = None,
+        author_id: str | None = None,
+        *,
+        reason: str | None = None,
+    ) -> None:
+        msg = (
+            reason
+            if reason is not None
+            else (
+                f"Producer-evaluator firewall violation: evaluator '{evaluator_id}' "
+                f"cannot verify candidate '{candidate_id}' authored by '{author_id}'"
+            )
+        )
+        super().__init__(msg)
+        self.evaluator_id = evaluator_id
+        self.candidate_id = candidate_id
+        self.author_id = author_id
+
+
+class TruthInvariantViolationError(SwarmDomainError):
+    """Raised when a truth-based decision lacks independent constraint verification."""
+
+
 __all__ = [
     "AuthorizationError",
     "BlobNotFoundError",
     "BusOnlyMutationError",
     "EnvelopeValidationError",
+    "EvaluatorIdentityError",
     "EventSchemaCompatibilityError",
     "HarnessDriverError",
     "InternalPrincipalRequiredError",
     "InvalidAgentTransitionError",
     "InvalidParamsError",
+    "InvalidRunTransitionError",
     "PluginError",
     "SequenceConflictError",
     "SessionBlockedError",
@@ -186,5 +230,6 @@ __all__ = [
     "StorageError",
     "SwarmDomainError",
     "TopologyViolationError",
+    "TruthInvariantViolationError",
     "UnknownPrimitiveError",
 ]
