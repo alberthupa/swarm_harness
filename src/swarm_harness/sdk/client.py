@@ -100,6 +100,12 @@ class SwarmClient:
             client.hello(token)
         return client
 
+    @property
+    def closed(self) -> str | None:
+        """Why the connection is gone, or `None` while it is up."""
+        with self._lock:
+            return self._closed
+
     def close(self) -> None:
         self._fail_all("client closed")
         with contextlib.suppress(OSError):

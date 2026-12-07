@@ -17,6 +17,7 @@ Methods (all bodies are plain JSON; see `docs/architecture/control-api.md`):
 | `events.subscribe {run_id, after_seq?}` | attach or reconnect to a run's event stream |
 | `events.unsubscribe {subscription_id}` | detach |
 | `initialize` / `tools/list` / `tools/call` | MCP mapping of the same registry (see `mcp.py`) |
+| `daemon.shutdown` | user only: stop the local swarmd |
 
 Stream contract (arch §14 "Reconnect"): a fresh attach returns `snapshot` + `snapshot_seq` and
 then pushes every event with `seq > snapshot_seq`; a reconnect with `after_seq = N` pushes the
@@ -188,12 +189,14 @@ class ControlGateway:
         *,
         principals: Mapping[str, Actor],
         runtime_lock: threading.RLock | None = None,
+        on_shutdown: Callable[[], None] | None = None,
     ) -> None:
         self._bus = bus
         self._principals = dict(principals)
         # The in-process runtime (bus subscribers, scheduler) is single-writer: every method runs
         # under this lock, which the daemon's timer loop also holds while it ticks.
         self._runtime_lock = runtime_lock if runtime_lock is not None else threading.RLock()
+        self._on_shutdown = on_shutdown
         self._lock = threading.Lock()
         self._sub_ids = itertools.count(1)
         self._subs_by_run: dict[RunId, dict[str, _Subscription]] = {}
@@ -263,6 +266,8 @@ class ControlGateway:
             return self._subscribe(conn, params)
         if method == "events.unsubscribe":
             return self._unsubscribe(conn, params), None
+        if method == "daemon.shutdown":
+            return self._shutdown(conn), None
         if method in {"initialize", "tools/list", "tools/call"}:
             return self._mcp.call(self, conn, method, params), None
         raise _MethodError(METHOD_NOT_FOUND, f"unknown method '{method}'")
@@ -374,6 +379,14 @@ class ControlGateway:
             sub.pump(self._bus)
 
         return result, _activate
+
+    def _shutdown(self, conn: GatewayConnection) -> dict[str, Any]:
+        if conn.actor is None or conn.actor.kind is not ActorKind.USER:
+            raise _MethodError(UNAUTHENTICATED, "only the user may stop swarmd")
+        if self._on_shutdown is None:
+            raise _MethodError(METHOD_NOT_FOUND, "this swarmd cannot be stopped remotely")
+        self._on_shutdown()
+        return {"stopping": True}
 
     def _unsubscribe(self, conn: GatewayConnection, params: Mapping[str, Any]) -> dict[str, Any]:
         sub_id = str(params.get("subscription_id", ""))

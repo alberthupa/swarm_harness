@@ -14,6 +14,7 @@ import os
 import signal
 import sys
 import threading
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from types import FrameType
@@ -28,7 +29,7 @@ from swarm_harness.adapters.session_hc import HcSessionAdapter
 from swarm_harness.adapters.storage_sqlite import SqliteStorageAdapter
 from swarm_harness.core.api import ControlGateway, default_principals
 from swarm_harness.core.daemon.runtime import SwarmDaemon
-from swarm_harness.core.domain import SessionPort
+from swarm_harness.core.domain import Actor, SessionPort
 
 SOCKET_NAME = "swarmd.sock"
 USER_TOKEN = "user.token"
@@ -83,6 +84,7 @@ class LocalSwarmd:
         session: str = "fake",
         hc_binary: str = "hc",
         session_port: SessionPort | None = None,
+        extra_principals: Mapping[str, Actor] | None = None,
     ) -> None:
         self.paths = DaemonPaths(Path(state_dir).resolve())
         user_token, operator_token = ensure_tokens(self.paths)
@@ -95,10 +97,14 @@ class LocalSwarmd:
         )
         self.gateway = ControlGateway(
             self.daemon.bus,
-            principals=default_principals(user_token, operator_token),
+            principals={
+                **default_principals(user_token, operator_token),
+                **dict(extra_principals or {}),
+            },
+            on_shutdown=self.stop,
         )
-        self.server = UnixSocketServer(self.gateway, self.paths.socket)
         self._stop = threading.Event()
+        self.server = UnixSocketServer(self.gateway, self.paths.socket)
 
     def start(self) -> LocalSwarmd:
         self.server.start()

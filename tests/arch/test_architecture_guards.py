@@ -231,13 +231,18 @@ def test_only_storage_sqlite_adapter_imports_sqlite3() -> None:
 
 @pytest.mark.arch
 def test_only_adapters_import_subprocess_pty_or_fcntl() -> None:
-    """Port completeness guard: process spawning & OS file locks live strictly in adapters/."""
+    """Port completeness guard: process spawning & OS file locks live strictly in adapters/.
+
+    One named exception (ADR 0017): `clients/launcher.py`, where a user-facing client starts
+    swarmd as its own process or hands the terminal to `hc attach` (arch §14).
+    """
     src_root = REPO_ROOT / "src" / "swarm_harness"
     forbidden = frozenset({"subprocess", "pty", "fcntl"})
+    allowed = {"clients/launcher.py"}
     violations: list[str] = []
     for py_file in sorted(src_root.rglob("*.py")):
         rel = py_file.relative_to(src_root).as_posix()
-        if rel.startswith("adapters/"):
+        if rel.startswith("adapters/") or rel in allowed:
             continue
         tree = ast.parse(py_file.read_text(encoding="utf-8"), filename=str(py_file))
         for node in ast.walk(tree):

@@ -99,6 +99,7 @@ tasks:
       - uv run --no-sync python scripts/new_progress.py {{.CLI_ARGS}}
 
   primitives:gen:
-    desc: Regenerate typed Python primitive definitions from primitives.yaml
+    desc: Regenerate typed primitive definitions and every client surface from primitives.yaml
     cmds:
       - uv run --no-sync python scripts/generate_primitive_types.py
+      - uv run --no-sync python scripts/generate_surfaces.py
