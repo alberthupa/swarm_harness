@@ -371,3 +371,125 @@ def test_internal_command_ids_go_through_the_epoch_helper() -> None:
             ):
                 offenders.append(f"{rel}:{node.lineno}")
     assert offenders == [], f"hand-rolled internal command ids: {offenders}"
+
+
+@pytest.mark.arch
+def test_every_workspace_and_tree_primitive_has_a_typed_handler(tmp_path: Path) -> None:
+    """M7-T3: no `tree.*` / `workspace.*` primitive may fall through to `handler_not_implemented`
+    or to the generic read-only snapshot handler; each is validated against the forest."""
+    from swarm_harness.adapters.workspace_fake import FakeWorkspaceAdapter
+    from swarm_harness.core.domain import PrimitiveCategory
+    from swarm_harness.core.kernel import CommandBus
+    from swarm_harness.core.planes.execution import WorkspaceManager
+
+    bus = CommandBus()
+    WorkspaceManager(bus, FakeWorkspaceAdapter(tmp_path))
+    names = {
+        spec.name
+        for spec in bus.registry.all_specs()
+        if spec.category in {PrimitiveCategory.WORKSPACE, PrimitiveCategory.GIT_TREES}
+    } | {"tree.recorded"}
+    missing = sorted(n for n in names if not bus.has_handler(n))
+    assert missing == [], f"workspace/tree primitives without a typed handler: {missing}"
+
+
+# Filesystem mutation is adapter work (M7, widened after checker nit N2). Method names that only
+# mutate the filesystem are banned on any receiver; names that collide with str/list/dict methods
+# (`replace`, `remove`, `rename`) are banned only on the `os` / `shutil` modules.
+_FS_MUTATING_METHODS: frozenset[str] = frozenset(
+    {
+        "symlink",
+        "symlink_to",
+        "hardlink_to",
+        "readlink",
+        "rmtree",
+        "copytree",
+        "copyfile",
+        "copy2",
+        "move",
+        "write_text",
+        "write_bytes",
+        "mkdir",
+        "makedirs",
+        "mkdtemp",
+        "unlink",
+        "rmdir",
+        "removedirs",
+        "touch",
+        "chmod",
+        "chown",
+        "truncate",
+    }
+)
+_FS_MODULE_ONLY: frozenset[str] = frozenset({"remove", "replace", "rename", "renames", "link"})
+_WRITE_MODES = ("w", "a", "x", "+")
+
+
+def find_filesystem_mutations(src_root: Path) -> list[str]:
+    """Scan non-adapter source for filesystem-mutating calls; return `rel:line what` entries."""
+    violations: list[str] = []
+    for py_file in sorted(src_root.rglob("*.py")):
+        rel = py_file.relative_to(src_root).as_posix()
+        if rel.startswith("adapters/"):
+            continue
+        tree = ast.parse(py_file.read_text(encoding="utf-8"), filename=str(py_file))
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.Call):
+                continue
+            func = node.func
+            if isinstance(func, ast.Attribute):
+                receiver = func.value.id if isinstance(func.value, ast.Name) else None
+                if func.attr in _FS_MUTATING_METHODS or (
+                    receiver in {"os", "shutil"} and func.attr in _FS_MODULE_ONLY
+                ):
+                    violations.append(f"{rel}:{node.lineno} calls '.{func.attr}()'")
+                    continue
+            name = func.id if isinstance(func, ast.Name) else None
+            is_open = name == "open" or (isinstance(func, ast.Attribute) and func.attr == "open")
+            if is_open:
+                mode_nodes = [kw.value for kw in node.keywords if kw.arg == "mode"]
+                if len(node.args) >= 2:
+                    mode_nodes.append(node.args[1])
+                for mode in mode_nodes:
+                    if isinstance(mode, ast.Constant) and isinstance(mode.value, str):
+                        if any(m in mode.value for m in _WRITE_MODES):
+                            violations.append(f"{rel}:{node.lineno} opens for writing")
+                    else:
+                        violations.append(f"{rel}:{node.lineno} opens with a non-literal mode")
+    return violations
+
+
+@pytest.mark.arch
+def test_only_adapters_mutate_the_filesystem() -> None:
+    """M7 boundary: worktrees, views and any other file writes are adapter work."""
+    violations = find_filesystem_mutations(REPO_ROOT / "src" / "swarm_harness")
+    assert violations == [], f"filesystem mutation outside adapters/: {violations}"
+
+
+@pytest.mark.arch
+def test_filesystem_guard_catches_known_mutations(tmp_path: Path) -> None:
+    """The guard is not blind: each banned shape is reported; look-alikes are not."""
+    core = tmp_path / "core"
+    core.mkdir()
+    (core / "bad.py").write_text(
+        "import os, shutil\n"
+        "from pathlib import Path\n"
+        "os.symlink('a', 'b')\n"
+        "os.replace('a', 'b')\n"
+        "os.remove('a')\n"
+        "shutil.rmtree('a')\n"
+        "Path('a').write_text('x')\n"
+        "Path('a').mkdir()\n"
+        "open('a', 'w')\n"
+        "Path('a').open(mode='a')\n",
+        encoding="utf-8",
+    )
+    (core / "fine.py").write_text(
+        "items = [1]\nitems.remove(1)\n'ab'.replace('a', 'b')\nopen('a')\nopen('a', 'r')\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "adapters").mkdir()
+    (tmp_path / "adapters" / "ok.py").write_text("import os\nos.symlink('a', 'b')\n", "utf-8")
+    found = find_filesystem_mutations(tmp_path)
+    assert all(v.startswith("core/bad.py:") for v in found), found
+    assert len(found) == 8, found

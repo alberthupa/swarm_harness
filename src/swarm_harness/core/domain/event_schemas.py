@@ -427,6 +427,7 @@ CORE_EVENT_SCHEMAS: Mapping[str, EventSchemaSpec] = MappingProxyType(
                 EventFieldSpec("status", "string", required=False),
                 EventFieldSpec("session_id", "string", required=False),
                 EventFieldSpec("continuation", "string", required=False),
+                EventFieldSpec("options", "object", required=False),
             ),
         ),
         "agent.directive.sent": EventSchemaSpec(
@@ -542,6 +543,7 @@ CORE_EVENT_SCHEMAS: Mapping[str, EventSchemaSpec] = MappingProxyType(
                 EventFieldSpec("author_kind", "string", required=True),
                 EventFieldSpec("artifact_ref", "string", required=False),
                 EventFieldSpec("tree_commit", "string", required=False),
+                EventFieldSpec("tree_id", "string", required=False),
             ),
         ),
         "candidate.approved": EventSchemaSpec(
@@ -805,6 +807,137 @@ CORE_EVENT_SCHEMAS: Mapping[str, EventSchemaSpec] = MappingProxyType(
                 EventFieldSpec("reason", "string", required=False),
                 EventFieldSpec("selected_candidate_id", "string", required=False),
                 EventFieldSpec("report_blob_key", "string", required=False),
+            ),
+        ),
+        "tree.operation.requested": EventSchemaSpec(
+            event_type="tree.operation.requested",
+            schema_version=EVENT_SCHEMA_VERSION,
+            fields=(
+                EventFieldSpec("op_id", "string", required=True),
+                EventFieldSpec("op", "string", required=True),
+                EventFieldSpec("params", "object", required=True),
+            ),
+        ),
+        "workspace.initialized": EventSchemaSpec(
+            event_type="workspace.initialized",
+            schema_version=EVENT_SCHEMA_VERSION,
+            fields=(
+                EventFieldSpec("op_id", "string", required=True),
+                EventFieldSpec("base_sha", "string", required=True),
+                EventFieldSpec("backend", "string", required=True),
+                EventFieldSpec("source", "string", required=True),
+                EventFieldSpec("base_ref", "string", required=True),
+                EventFieldSpec("run_dir", "string", required=True),
+                EventFieldSpec("root", "object", required=True),
+            ),
+        ),
+        "tree.created": EventSchemaSpec(
+            event_type="tree.created",
+            schema_version=EVENT_SCHEMA_VERSION,
+            fields=(
+                EventFieldSpec("op_id", "string", required=True),
+                EventFieldSpec("tree", "object", required=True),
+            ),
+        ),
+        "tree.branched": EventSchemaSpec(
+            event_type="tree.branched",
+            schema_version=EVENT_SCHEMA_VERSION,
+            fields=(
+                EventFieldSpec("op_id", "string", required=True),
+                EventFieldSpec("tree", "object", required=True),
+                EventFieldSpec("source_tree", "string", required=True),
+            ),
+        ),
+        "tree.checked_out": EventSchemaSpec(
+            event_type="tree.checked_out",
+            schema_version=EVENT_SCHEMA_VERSION,
+            fields=(
+                EventFieldSpec("op_id", "string", required=True),
+                EventFieldSpec("tree_id", "string", required=True),
+                EventFieldSpec("ref", "string", required=True),
+                EventFieldSpec("previous_commit", "string", required=True),
+                EventFieldSpec("commit", "string", required=True),
+            ),
+        ),
+        "tree.committed": EventSchemaSpec(
+            event_type="tree.committed",
+            schema_version=EVENT_SCHEMA_VERSION,
+            fields=(
+                EventFieldSpec("op_id", "string", required=True),
+                EventFieldSpec("tree_id", "string", required=True),
+                EventFieldSpec("previous_commit", "string", required=True),
+                EventFieldSpec("commit", "string", required=True),
+                EventFieldSpec("changed", "boolean", required=True),
+                EventFieldSpec("message", "string", required=False),
+            ),
+        ),
+        "tree.merged": EventSchemaSpec(
+            event_type="tree.merged",
+            schema_version=EVENT_SCHEMA_VERSION,
+            fields=(
+                EventFieldSpec("op_id", "string", required=True),
+                EventFieldSpec("tree_id", "string", required=True),
+                EventFieldSpec("status", "string", required=True),
+                EventFieldSpec("source_ref", "string", required=True),
+                EventFieldSpec("source_commit", "string", required=True),
+                EventFieldSpec("previous_commit", "string", required=True),
+                EventFieldSpec("commit", "string", required=True),
+            ),
+        ),
+        "tree.merge_conflicted": EventSchemaSpec(
+            event_type="tree.merge_conflicted",
+            schema_version=EVENT_SCHEMA_VERSION,
+            fields=(
+                EventFieldSpec("op_id", "string", required=True),
+                EventFieldSpec("tree_id", "string", required=True),
+                EventFieldSpec("source_ref", "string", required=True),
+                EventFieldSpec("source_commit", "string", required=True),
+                EventFieldSpec("previous_commit", "string", required=True),
+                EventFieldSpec("commit", "string", required=True),
+                EventFieldSpec("conflicts", "array", required=True),
+            ),
+        ),
+        "tree.promoted": EventSchemaSpec(
+            event_type="tree.promoted",
+            schema_version=EVENT_SCHEMA_VERSION,
+            fields=(
+                EventFieldSpec("op_id", "string", required=True),
+                EventFieldSpec("tree_id", "string", required=True),
+                EventFieldSpec("target_ref", "string", required=True),
+                EventFieldSpec("ref", "string", required=True),
+                EventFieldSpec("commit", "string", required=True),
+            ),
+        ),
+        "workspace.bundled": EventSchemaSpec(
+            event_type="workspace.bundled",
+            schema_version=EVENT_SCHEMA_VERSION,
+            fields=(
+                EventFieldSpec("op_id", "string", required=True),
+                EventFieldSpec("path", "string", required=True),
+                EventFieldSpec("heads", "object", required=True),
+                EventFieldSpec("refs", "object", required=False),
+            ),
+        ),
+        "tree.operation.failed": EventSchemaSpec(
+            event_type="tree.operation.failed",
+            schema_version=EVENT_SCHEMA_VERSION,
+            fields=(
+                EventFieldSpec("op_id", "string", required=True),
+                EventFieldSpec("op", "string", required=True),
+                EventFieldSpec("error", "string", required=True),
+                EventFieldSpec("code", "string", required=False),
+            ),
+        ),
+        "workspace.assigned": EventSchemaSpec(
+            event_type="workspace.assigned",
+            schema_version=EVENT_SCHEMA_VERSION,
+            fields=(
+                EventFieldSpec("agent_id", "string", required=True),
+                EventFieldSpec("tree_id", "string", required=True),
+                EventFieldSpec("view_path", "string", required=True),
+                EventFieldSpec("commit", "string", required=True),
+                EventFieldSpec("rebind", "string", required=True),
+                EventFieldSpec("previous_tree_id", "string", required=False),
             ),
         ),
         "budget.updated": EventSchemaSpec(

@@ -6,6 +6,7 @@ from collections.abc import Iterator, Mapping, Sequence
 from datetime import UTC, datetime
 from typing import Any
 
+from swarm_harness.adapters.workspace_fake import FakeWorkspaceAdapter
 from swarm_harness.core.domain import (
     Actor,
     ActorKind,
@@ -314,28 +315,6 @@ def test_port_and_plugin_protocols_are_structurally_implementable() -> None:
         ) -> CommandOutcomeRecord | None:
             return None
 
-    class FakeWorkspace:
-        def create(self, run_id: RunId, name: str, *, base_ref: str) -> str:
-            return "tree_root"
-
-        def checkout(self, run_id: RunId, tree_id: str, ref: str) -> str:
-            return ref
-
-        def branch(self, run_id: RunId, source_tree: str, new_name: str) -> str:
-            return new_name
-
-        def merge(self, run_id: RunId, target_tree: str, source_ref: str) -> Mapping[str, Any]:
-            return {"merged": True}
-
-        def diff(self, run_id: RunId, base_ref: str, head_ref: str) -> str:
-            return ""
-
-        def promote(self, run_id: RunId, tree_id: str, target_ref: str) -> str:
-            return target_ref
-
-        def list_trees(self, run_id: RunId) -> Sequence[Mapping[str, Any]]:
-            return ()
-
     class FakePluginContext:
         def __init__(self) -> None:
             self._clock = FakeClock()
@@ -386,7 +365,8 @@ def test_port_and_plugin_protocols_are_structurally_implementable() -> None:
     assert isinstance(FakeSession(), SessionPort)
     assert isinstance(FakeEvaluator(), EvaluatorPort)
     assert isinstance(FakeStorage(), StoragePort)
-    assert isinstance(FakeWorkspace(), WorkspacePort)
+    # M7: the real in-memory double is the structural witness (no I/O on construction).
+    assert isinstance(FakeWorkspaceAdapter("/nonexistent-root"), WorkspacePort)
     assert isinstance(FakePluginContext(), PluginContext)
     assert isinstance(FakePlugin(), PluginInterface)
 

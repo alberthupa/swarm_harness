@@ -61,6 +61,8 @@ class PrimitiveName(StrEnum):
     HYPOTHESIS_ADD = "hypothesis.add"
     HYPOTHESIS_DISMISS = "hypothesis.dismiss"
     HYPOTHESIS_REOPEN = "hypothesis.reopen"
+    WORKSPACE_INIT = "workspace.init"
+    WORKSPACE_BUNDLE = "workspace.bundle"
     WORKSPACE_ISOLATE = "workspace.isolate"
     WORKSPACE_SHARE = "workspace.share"
     WORKSPACE_MERGE = "workspace.merge"
@@ -68,6 +70,7 @@ class PrimitiveName(StrEnum):
     TREE_CREATE = "tree.create"
     TREE_CHECKOUT = "tree.checkout"
     TREE_BRANCH = "tree.branch"
+    TREE_COMMIT = "tree.commit"
     TREE_MERGE = "tree.merge"
     TREE_DIFF = "tree.diff"
     TREE_PROMOTE = "tree.promote"
@@ -86,6 +89,7 @@ class PrimitiveName(StrEnum):
     HEALTH_CHECKED = "health.checked"
     RUN_RECOVERED = "run.recovered"
     LIMIT_DETECTED = "limit.detected"
+    TREE_RECORDED = "tree.recorded"
     EVALUATION_COMPLETED = "evaluation.completed"
     DEADLINE_REACHED = "deadline.reached"
 
@@ -319,6 +323,7 @@ class CandidatePublishParams(TypedDict, total=False):
     summary: Required[str]
     artifact_ref: NotRequired[str]
     tree_commit: NotRequired[str]
+    tree_id: NotRequired[str]
     revision: NotRequired[int]
 
 
@@ -350,6 +355,15 @@ class HypothesisReopenParams(TypedDict, total=False):
     reason: Required[str]
 
 
+class WorkspaceInitParams(TypedDict, total=False):
+    source: Required[str]
+    base_ref: NotRequired[str]
+
+
+class WorkspaceBundleParams(TypedDict, total=False):
+    reason: NotRequired[str]
+
+
 class WorkspaceIsolateParams(TypedDict, total=False):
     agent_id: Required[str]
     base_ref: NotRequired[str]
@@ -375,6 +389,7 @@ class TreeCreateParams(TypedDict, total=False):
     name: Required[str]
     base_ref: Required[str]
     owner_agent_id: NotRequired[str]
+    kind: NotRequired[str]
 
 
 class TreeCheckoutParams(TypedDict, total=False):
@@ -385,6 +400,13 @@ class TreeCheckoutParams(TypedDict, total=False):
 class TreeBranchParams(TypedDict, total=False):
     source_tree: Required[str]
     new_name: Required[str]
+    owner_agent_id: NotRequired[str]
+    kind: NotRequired[str]
+
+
+class TreeCommitParams(TypedDict, total=False):
+    tree_id: Required[str]
+    message: NotRequired[str]
 
 
 class TreeMergeParams(TypedDict, total=False):
@@ -502,6 +524,13 @@ class LimitDetectedParams(TypedDict, total=False):
     session_id: NotRequired[str]
 
 
+class TreeRecordedParams(TypedDict, total=False):
+    op_id: Required[str]
+    op: Required[str]
+    outcome: NotRequired[dict[str, Any]]
+    error: NotRequired[str]
+
+
 class EvaluationCompletedParams(TypedDict, total=False):
     eval_id: Required[str]
     category: Required[str]
@@ -564,6 +593,8 @@ ALL_PRIMITIVE_NAMES: frozenset[str] = frozenset(
         "hypothesis.add",
         "hypothesis.dismiss",
         "hypothesis.reopen",
+        "workspace.init",
+        "workspace.bundle",
         "workspace.isolate",
         "workspace.share",
         "workspace.merge",
@@ -571,6 +602,7 @@ ALL_PRIMITIVE_NAMES: frozenset[str] = frozenset(
         "tree.create",
         "tree.checkout",
         "tree.branch",
+        "tree.commit",
         "tree.merge",
         "tree.diff",
         "tree.promote",
@@ -589,6 +621,7 @@ ALL_PRIMITIVE_NAMES: frozenset[str] = frozenset(
         "health.checked",
         "run.recovered",
         "limit.detected",
+        "tree.recorded",
         "evaluation.completed",
         "deadline.reached",
     }
@@ -606,6 +639,7 @@ INTERNAL_PRIMITIVE_NAMES: frozenset[str] = frozenset(
         "limit.detected",
         "observe_session",
         "run.recovered",
+        "tree.recorded",
     }
 )
 
@@ -657,6 +691,8 @@ PRIMITIVE_PARAM_TYPES: Mapping[str, type[Any]] = MappingProxyType(
         "hypothesis.add": HypothesisAddParams,
         "hypothesis.dismiss": HypothesisDismissParams,
         "hypothesis.reopen": HypothesisReopenParams,
+        "workspace.init": WorkspaceInitParams,
+        "workspace.bundle": WorkspaceBundleParams,
         "workspace.isolate": WorkspaceIsolateParams,
         "workspace.share": WorkspaceShareParams,
         "workspace.merge": WorkspaceMergeParams,
@@ -664,6 +700,7 @@ PRIMITIVE_PARAM_TYPES: Mapping[str, type[Any]] = MappingProxyType(
         "tree.create": TreeCreateParams,
         "tree.checkout": TreeCheckoutParams,
         "tree.branch": TreeBranchParams,
+        "tree.commit": TreeCommitParams,
         "tree.merge": TreeMergeParams,
         "tree.diff": TreeDiffParams,
         "tree.promote": TreePromoteParams,
@@ -682,6 +719,7 @@ PRIMITIVE_PARAM_TYPES: Mapping[str, type[Any]] = MappingProxyType(
         "health.checked": HealthCheckedParams,
         "run.recovered": RunRecoveredParams,
         "limit.detected": LimitDetectedParams,
+        "tree.recorded": TreeRecordedParams,
         "evaluation.completed": EvaluationCompletedParams,
         "deadline.reached": DeadlineReachedParams,
     }
@@ -757,11 +795,15 @@ __all__ = [
     "TopologyShowParams",
     "TreeBranchParams",
     "TreeCheckoutParams",
+    "TreeCommitParams",
     "TreeCreateParams",
     "TreeDiffParams",
     "TreeListParams",
     "TreeMergeParams",
     "TreePromoteParams",
+    "TreeRecordedParams",
+    "WorkspaceBundleParams",
+    "WorkspaceInitParams",
     "WorkspaceIsolateParams",
     "WorkspaceMergeParams",
     "WorkspacePromoteParams",

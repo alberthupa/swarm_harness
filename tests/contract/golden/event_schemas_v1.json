@@ -569,6 +569,11 @@
         "name": "continuation",
         "type": "string",
         "required": false
+      },
+      {
+        "name": "options",
+        "type": "object",
+        "required": false
       }
     ]
   },
@@ -902,6 +907,11 @@
       },
       {
         "name": "tree_commit",
+        "type": "string",
+        "required": false
+      },
+      {
+        "name": "tree_id",
         "type": "string",
         "required": false
       }
@@ -1937,6 +1947,373 @@
       {
         "name": "pending_effects",
         "type": "object",
+        "required": false
+      }
+    ]
+  },
+  "tree.operation.requested": {
+    "event_type": "tree.operation.requested",
+    "schema_version": 1,
+    "fields": [
+      {
+        "name": "op_id",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "op",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "params",
+        "type": "object",
+        "required": true
+      }
+    ]
+  },
+  "workspace.initialized": {
+    "event_type": "workspace.initialized",
+    "schema_version": 1,
+    "fields": [
+      {
+        "name": "op_id",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "base_sha",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "backend",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "source",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "base_ref",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "run_dir",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "root",
+        "type": "object",
+        "required": true
+      }
+    ]
+  },
+  "tree.created": {
+    "event_type": "tree.created",
+    "schema_version": 1,
+    "fields": [
+      {
+        "name": "op_id",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "tree",
+        "type": "object",
+        "required": true
+      }
+    ]
+  },
+  "tree.branched": {
+    "event_type": "tree.branched",
+    "schema_version": 1,
+    "fields": [
+      {
+        "name": "op_id",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "tree",
+        "type": "object",
+        "required": true
+      },
+      {
+        "name": "source_tree",
+        "type": "string",
+        "required": true
+      }
+    ]
+  },
+  "tree.checked_out": {
+    "event_type": "tree.checked_out",
+    "schema_version": 1,
+    "fields": [
+      {
+        "name": "op_id",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "tree_id",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "ref",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "previous_commit",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "commit",
+        "type": "string",
+        "required": true
+      }
+    ]
+  },
+  "tree.committed": {
+    "event_type": "tree.committed",
+    "schema_version": 1,
+    "fields": [
+      {
+        "name": "op_id",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "tree_id",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "previous_commit",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "commit",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "changed",
+        "type": "boolean",
+        "required": true
+      },
+      {
+        "name": "message",
+        "type": "string",
+        "required": false
+      }
+    ]
+  },
+  "tree.merged": {
+    "event_type": "tree.merged",
+    "schema_version": 1,
+    "fields": [
+      {
+        "name": "op_id",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "tree_id",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "status",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "source_ref",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "source_commit",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "previous_commit",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "commit",
+        "type": "string",
+        "required": true
+      }
+    ]
+  },
+  "tree.merge_conflicted": {
+    "event_type": "tree.merge_conflicted",
+    "schema_version": 1,
+    "fields": [
+      {
+        "name": "op_id",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "tree_id",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "source_ref",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "source_commit",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "previous_commit",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "commit",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "conflicts",
+        "type": "array",
+        "required": true
+      }
+    ]
+  },
+  "tree.promoted": {
+    "event_type": "tree.promoted",
+    "schema_version": 1,
+    "fields": [
+      {
+        "name": "op_id",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "tree_id",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "target_ref",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "ref",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "commit",
+        "type": "string",
+        "required": true
+      }
+    ]
+  },
+  "workspace.bundled": {
+    "event_type": "workspace.bundled",
+    "schema_version": 1,
+    "fields": [
+      {
+        "name": "op_id",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "path",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "heads",
+        "type": "object",
+        "required": true
+      },
+      {
+        "name": "refs",
+        "type": "object",
+        "required": false
+      }
+    ]
+  },
+  "tree.operation.failed": {
+    "event_type": "tree.operation.failed",
+    "schema_version": 1,
+    "fields": [
+      {
+        "name": "op_id",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "op",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "error",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "code",
+        "type": "string",
+        "required": false
+      }
+    ]
+  },
+  "workspace.assigned": {
+    "event_type": "workspace.assigned",
+    "schema_version": 1,
+    "fields": [
+      {
+        "name": "agent_id",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "tree_id",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "view_path",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "commit",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "rebind",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "previous_tree_id",
+        "type": "string",
         "required": false
       }
     ]

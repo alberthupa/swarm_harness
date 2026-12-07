@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import queue
 import threading
 import time
@@ -127,6 +128,15 @@ class _FakeSessionRecord:
     output_lines: list[str] = field(default_factory=list)
     received_messages: list[str] = field(default_factory=list)
     queued_messages: deque[str] = field(default_factory=deque)
+    # cwd behaviour (M7-T4): a `respawn_with_handoff` harness resolves its cwd once at startup;
+    # a `symlink_live` harness re-resolves the (symlinked) cwd on every turn.
+    cached_cwd: str | None = None
+    cwd_at_delivery: list[str | None] = field(default_factory=list)
+
+    def effective_cwd(self) -> str | None:
+        if self.cached_cwd is not None:
+            return self.cached_cwd
+        return os.path.realpath(self.cwd) if self.cwd is not None else None
 
     def to_status(self) -> SessionStatus:
         return SessionStatus(
@@ -297,6 +307,17 @@ class FakeSessionAdapter:
                 message=script.initial_message,
                 output_lines=list(script.initial_output),
             )
+            strategy = (
+                spec.resolved_settings.cwd_rebind_strategy
+                if spec.resolved_settings is not None
+                else (
+                    spec.capability_descriptor.cwd_rebind_strategy
+                    if spec.capability_descriptor is not None
+                    else CwdRebindStrategy.SYMLINK_LIVE
+                )
+            )
+            if strategy is CwdRebindStrategy.RESPAWN_WITH_HANDOFF and spec.cwd is not None:
+                rec.cached_cwd = os.path.realpath(spec.cwd)
             self._sessions[session_id] = rec
             self._emit_locked(
                 run_id=rec.run_id,
@@ -314,6 +335,7 @@ class FakeSessionAdapter:
         status_at_send = rec.state
         turn_at_send = rec.turn
         rec.received_messages.append(message)
+        rec.cwd_at_delivery.append(rec.effective_cwd())
         if rec.script.echo_input:
             rec.output_lines.append(message)
 
@@ -739,6 +761,17 @@ class FakeSessionAdapter:
                 session_id="",
                 kind=SessionEventKind.HEARTBEAT,
             )
+
+    def effective_cwd(self, session_id: str) -> str | None:
+        """Directory the fake harness actually works in now (cached or live realpath, M7-T4)."""
+        with self._cond:
+            return self._require_session_locked(session_id, allow_removed=True).effective_cwd()
+
+    def cwd_at_delivery(self, session_id: str) -> tuple[str | None, ...]:
+        """Effective cwd at each delivered message, in delivery order."""
+        with self._cond:
+            rec = self._require_session_locked(session_id, allow_removed=True)
+            return tuple(rec.cwd_at_delivery)
 
     def received_messages(self, session_id: str) -> tuple[str, ...]:
         with self._cond:

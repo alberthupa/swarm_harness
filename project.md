@@ -99,7 +99,7 @@ blocked. Update the *Status* and *Reviewed by* columns when a milestone closes.
 | M4 — Execution plane: agents, topology, router, shared state | [x] | [x] | PASS | Reviewed & PASS ([M4-check.md](progress/checks/M4-check.md)); topology/router/shared-state/trust all proven; tag `m4-done` @ `393bb12` |
 | M5 — Control + evaluation planes; first end-to-end loop | [x] | [x] | PASS-WITH-NITS (nits resolved) | Reviewed ([M5-check.md](progress/checks/M5-check.md)); nits #1/#3/#4/#5 fixed, #2 resolved by ADR 0008 & tracked in M8-T5; tag `m5-done` |
 | M6 — Prototype parity, health, limits, durability | [x] | [x] | PASS-WITH-NITS (nits resolved) | Reviewed ([M6-check.md](progress/checks/M6-check.md)); finding 1 (departed-peer abort) + nit 2 fixed, nit 3 not reproducible (guarded by test), nit 4 accepted; tag `m6-done` |
-| M7 — Git multi-tree model + workspace manager | [ ] | [ ] | — | |
+| M7 — Git multi-tree model + workspace manager | [x] | [x] | PASS | Reviewed & re-checked ([M7-check.md](progress/checks/M7-check.md)): B1/N1/N2 fixed, regression in the wired suite, `task check` green; T1–T4 PASS; tag `m7-done` |
 | M8 — Cockpit TUI, operator agent, client protocol | [ ] | [ ] | — | |
 | M9 — Full dimension matrix, diagnostics, replay/fork | [ ] | [ ] | — | |
 | M10 — RSI, benchmark suite, run history analytics | [ ] | [ ] | — | |
@@ -651,33 +651,33 @@ Reference: arch_summary §17.3 (prototype mapping), §10.2 (health), §11.1.1
 **Goal:** a run owns a forest of git trees; cross-agent coordination is expressed
 by refs; merges are explicit recorded primitives.
 
-Status: [ ]
+Status: [x] (checker: PASS after re-check, [M7-check.md](progress/checks/M7-check.md))
 
 Reference: arch_summary §10.5 + §10.5.1, §13.2 (storage layout `trees/`,
 `repo.bundle`), §13.4 (replay/fork).
 
 **Tasks**
 
-- [ ] **M7-T1 — Workspace port + fake.** Create/checkout/branch/merge/diff/
+- [x] **M7-T1 — Workspace port + fake.** Create/checkout/branch/merge/diff/
   promote/list; stable per-agent view path (symlink/junction).
   - DoD: conformance kit for the port (fake passes first).
 
-- [ ] **M7-T2 — Git tree adapter.** Run root at `base_sha`, per-candidate/
+- [x] **M7-T2 — Git tree adapter.** Run root at `base_sha`, per-candidate/
   per-agent trees, integration tree, sub-run trees; `repo.bundle` capture;
   non-git shadow-repo fallback.
   - DoD: fixture repo drives branch/merge/promote; `repo.bundle` replays.
 
-- [ ] **M7-T3 — `tree.*` primitives via the bus.** All tree operations recorded
+- [x] **M7-T3 — `tree.*` primitives via the bus.** All tree operations recorded
   with resulting commit ids; conflicts recorded.
   - DoD: primitives emit tree events; replay reconstructs the forest.
 
-- [ ] **M7-T4 — cwd rebind strategies.** `symlink_live` / `respawn_with_handoff`;
+- [x] **M7-T4 — cwd rebind strategies.** `symlink_live` / `respawn_with_handoff`;
   continuation handoff.
   - DoD: fake harness with cached realpath survives a workspace switch.
 
 **Milestone M7 DoD**
-- [ ] Multi-tree coordination proven; every hand-off has a commit id in the log.
-- [ ] Tag `m7-done` pushed; progress logged. **This closes the original v1
+- [x] Multi-tree coordination proven; every hand-off has a commit id in the log.
+- [x] Tag `m7-done` pushed; progress logged. **This closes the original v1
   "core spine" milestone.**
 
 ---

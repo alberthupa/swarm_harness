@@ -870,6 +870,10 @@ primitives:
       - name: tree_commit
         type: string
         required: false
+      - name: tree_id
+        type: string
+        required: false
+        description: Managed tree whose recorded head becomes the revision's tree_commit.
       - name: revision
         type: integer
         required: false
@@ -973,6 +977,41 @@ primitives:
   # ---------------------------------------------------------------------------
   # Workspace
   # ---------------------------------------------------------------------------
+  - name: workspace.init
+    category: workspace
+    description: Create the run root tree pinned at the base commit of a project directory.
+    structural: true
+    lock_dimension: workspace
+    default_permissions:
+      user: allow
+      operator: allow
+      swarm_agent: deny
+      policy: deny
+      service: deny
+    params:
+      - name: source
+        type: string
+        required: true
+        description: Project directory (git repo, or plain directory for a shadow repo).
+      - name: base_ref
+        type: string
+        required: false
+        description: Ref in the source repo to pin as base_sha (defaults to HEAD).
+
+  - name: workspace.bundle
+    category: workspace
+    description: Capture every tree and commit of the run forest into repo.bundle.
+    default_permissions:
+      user: allow
+      operator: allow
+      swarm_agent: deny
+      policy: allow
+      service: deny
+    params:
+      - name: reason
+        type: string
+        required: false
+
   - name: workspace.isolate
     category: workspace
     description: Assign an isolated workspace or worktree to an agent.
@@ -1077,6 +1116,11 @@ primitives:
       - name: owner_agent_id
         type: string
         required: false
+      - name: kind
+        type: string
+        required: false
+        enum: [candidate, agent, integration, subrun]
+        description: Role of the tree in the run forest (defaults to candidate).
 
   - name: tree.checkout
     category: git_trees
@@ -1115,6 +1159,30 @@ primitives:
       - name: new_name
         type: string
         required: true
+      - name: owner_agent_id
+        type: string
+        required: false
+      - name: kind
+        type: string
+        required: false
+        enum: [candidate, agent, integration, subrun]
+
+  - name: tree.commit
+    category: git_trees
+    description: Snapshot a managed tree's working changes as a commit (hand-off by ref).
+    default_permissions:
+      user: allow
+      operator: allow
+      swarm_agent: allow
+      policy: deny
+      service: deny
+    params:
+      - name: tree_id
+        type: string
+        required: true
+      - name: message
+        type: string
+        required: false
 
   - name: tree.merge
     category: git_trees
@@ -1531,6 +1599,31 @@ primitives:
         type: number
         required: false
       - name: session_id
+        type: string
+        required: false
+
+  - name: tree.recorded
+    category: internal
+    description: Record the outcome (commit ids, conflicts, or failure) of a requested tree operation.
+    internal_only: true
+    allowed_service_principals: [workspace_manager]
+    default_permissions:
+      user: deny
+      operator: deny
+      swarm_agent: deny
+      policy: deny
+      service: allow
+    params:
+      - name: op_id
+        type: string
+        required: true
+      - name: op
+        type: string
+        required: true
+      - name: outcome
+        type: object
+        required: false
+      - name: error
         type: string
         required: false
 

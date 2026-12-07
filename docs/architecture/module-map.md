@@ -9,14 +9,14 @@ architecture defined in [arch_summary.md](../../arch_summary.md) (§5 and §15).
 | --- | --- | --- | --- |
 | Domain vocabulary & ports | `swarm_harness.core.domain` | *(none)* | Primitives, `Envelope`, `Event`, `Effect`, `Actor`, typed IDs, driven `Port` protocols, `PluginInterface`. Pure Python 3.11+ stdlib only. |
 | Run kernel | `swarm_harness.core.kernel` | `core.domain` | Command bus, authority guard, resource governor (`governor.py`, the `BudgetHook` the guard consults; kernel-resident because the bus calls it, ADR 0012), append-only event log, projections, scheduler, plugin registry. |
-| Execution plane | `swarm_harness.core.planes.execution` | `core.kernel`, `core.domain` | Agent manager, health monitor (preflight), staleness monitor (runtime), limit watcher, topology service, message router, interaction engine, shared state, workspace manager. |
+| Execution plane | `swarm_harness.core.planes.execution` | `core.kernel`, `core.domain` | Agent manager, health monitor (preflight), staleness monitor (runtime), limit watcher, topology service, message router, interaction engine, shared state, workspace manager (`workspace_manager.py`, M7: run git forest, `tree.*`/`workspace.*` handlers, cwd rebind — see [workspace-and-git-forest.md](workspace-and-git-forest.md)). |
 | Control plane | `swarm_harness.core.planes.control` | `core.kernel`, `core.domain` | Objective manager, control policy engine, decision engine, lifecycle/termination. Recovery and limit fallback ladders are pure policy-plugin components (`plugins/policy/recovery.py`, `limits.py`). |
 | Evaluation plane | `swarm_harness.core.planes.evaluation` | `core.kernel`, `core.domain` | Evaluation gateway, artifact evaluators, process diagnostics. |
 | Learning & history | `swarm_harness.core.learning` | `core.domain` | Run registry, artifact store, analytics, lesson extractor, prior store. |
 | Control API gateway | `swarm_harness.core.api` | `core.kernel`, `core.domain` | Primitive registry export, framed JSON-RPC 2.0, MCP mapping, WebSocket/SSE. |
 | Composition root | `swarm_harness.core.daemon` | any internal package | Wires concrete adapters and discovered plugins into domain ports; `recovery.py` (`RunRecovery`, M6-T5) restores in-memory runtime of active runs on boot. Never imported by any other package. |
 | Dimension plugins | `swarm_harness.plugins.*` | `core.domain` | `topology`, `interaction`, `decision`, `evaluator`, `diagnostic`, `health`, `policy`. Reactive, side-effect-free (`Effects` only). |
-| Driven adapters | `swarm_harness.adapters.*` | `core.domain` | Independent leaves implementing domain ports: `session_hc`, `session_fake`, `harness_{claude,codex,opencode,pi,agy}`, `harness_fake` (deterministic driver for any harness id), `health_fake`, `health_local` (preflight checkers, see [health-limits-recovery.md](health-limits-recovery.md)), `storage_memory`, `storage_sqlite`, `workspace_git`, `evaluator_{fake,shell,llm}`, `evaluator_document` (document-rules constraint evaluator, M6-T6). |
+| Driven adapters | `swarm_harness.adapters.*` | `core.domain` | Independent leaves implementing domain ports: `session_hc`, `session_fake`, `harness_{claude,codex,opencode,pi,agy}`, `harness_fake` (deterministic driver for any harness id), `health_fake`, `health_local` (preflight checkers, see [health-limits-recovery.md](health-limits-recovery.md)), `storage_memory`, `storage_sqlite`, `workspace_git` (git worktrees + shadow repo), `workspace_fake` (in-memory forest double, M7), `evaluator_{fake,shell,llm}`, `evaluator_document` (document-rules constraint evaluator, M6-T6). |
 | Run presets | `swarm_harness.presets` | *(none; stdlib only)* | Committed run configs as pure data (`swarm_debate.json` = prototype parity, see [prototype-parity.md](prototype-parity.md)). |
 | Stateless clients | `swarm_harness.clients.*` | *(wire protocol only)* | `cli`, `tui`, `agent_tool`, `operator`. Must not import `core`, `plugins`, or `adapters`. |
 
@@ -24,7 +24,7 @@ architecture defined in [arch_summary.md](../../arch_summary.md) (§5 and §15).
 
 All dependency rules above are executable and enforced on every commit and CI run via:
 
-1. **Import-graph contracts** in [.importlinter](../../.importlinter) (13 contracts checked by `lint-imports`):
+1. **Import-graph contracts** in [.importlinter](../../.importlinter) (14 contracts checked by `lint-imports`):
    - `domain` imports nothing internal and no DB/HTTP/UI/process/socket/lock tech libraries.
    - `kernel` imports only `domain`.
    - `planes` import only `kernel` and `domain`, and the three planes (`execution`, `control`, `evaluation`) are mutually independent.
@@ -47,5 +47,5 @@ All dependency rules above are executable and enforced on every commit and CI ru
 | `EvaluatorPort` | Independent artifact/process evaluation (`evaluate(EvaluationRequest) -> EvaluationResult`). |
 | `StoragePort` | Append-only event persistence, atomic `CommitBatch` transactions, rebuildable projections, pending-effect outbox, durable command outcomes, and artifact blobs. |
 | `ReconciliationProbe` / `EffectDispatcher` | Startup external-target inspection and strictly post-commit side-effect execution. |
-| `WorkspacePort` | Multi-tree git/directory workspace operations (`create`, `checkout`, `branch`, `merge`, `diff`, `promote`, `list_trees`). |
+| `WorkspacePort` | Run git forest (M7, ADR 0015): `init_run` at `base_sha`, `create`, `branch`, `checkout`, `snapshot`, `merge` (conflicts reported, head unchanged), `diff`, `promote`, `list_trees`, `resolve`, `read_file`, `bind_view` (stable per-agent cwd), `bundle`/`restore` (`repo.bundle`). |
 | `PluginInterface` | Side-effect-free dimension plugin contract (`on_activate`, `on_event`, `on_deactivate -> Effects`). |

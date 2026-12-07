@@ -164,6 +164,8 @@ modules =
     swarm_harness.adapters.evaluator_fake
     swarm_harness.adapters.evaluator_document
     swarm_harness.adapters.evaluator_shell
+    swarm_harness.adapters.workspace_fake
+    swarm_harness.adapters.workspace_git
 
 [importlinter:contract:plugins-are-independent-dimensions]
 name = Dimension plugins are mutually independent

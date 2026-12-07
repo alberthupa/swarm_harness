@@ -75,7 +75,9 @@ ARCH_8_3_CATALOGUE: frozenset[str] = frozenset(
         "hypothesis.add",
         "hypothesis.dismiss",
         "hypothesis.reopen",
-        # Workspace
+        # Workspace (workspace.init / workspace.bundle added in M7, ADR 0015)
+        "workspace.init",
+        "workspace.bundle",
         "workspace.isolate",
         "workspace.share",
         "workspace.merge",
@@ -84,6 +86,7 @@ ARCH_8_3_CATALOGUE: frozenset[str] = frozenset(
         "tree.create",
         "tree.checkout",
         "tree.branch",
+        "tree.commit",
         "tree.merge",
         "tree.diff",
         "tree.promote",
@@ -106,6 +109,7 @@ ARCH_8_3_CATALOGUE: frozenset[str] = frozenset(
         "evaluation.completed",
         "health.checked",
         "run.recovered",
+        "tree.recorded",
         "deadline.reached",
     }
 )

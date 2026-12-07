@@ -9,6 +9,7 @@ from types import MappingProxyType
 from swarm_harness.core.daemon.recovery import RunRecovery, RunRecoveryReport
 from swarm_harness.core.domain import (
     Clock,
+    EffectDispatcher,
     EvaluatorPort,
     HarnessDriverPort,
     HealthCheckerPort,
@@ -19,6 +20,7 @@ from swarm_harness.core.domain import (
     StalenessThresholds,
     StoragePort,
     TrustReconciliationReport,
+    WorkspacePort,
 )
 from swarm_harness.core.kernel import (
     BudgetReserve,
@@ -48,6 +50,7 @@ from swarm_harness.core.planes.execution import (
     SharedStateService,
     StalenessMonitor,
     TopologyService,
+    WorkspaceManager,
 )
 from swarm_harness.plugins.decision import create_builtin_decision_plugins
 from swarm_harness.plugins.interaction import create_builtin_interaction_plugins
@@ -242,6 +245,7 @@ class SwarmDaemon:
         monitor_staleness: bool = True,
         budget_reserve: BudgetReserve | None = None,
         recover_runs: bool = True,
+        workspace: WorkspacePort | None = None,
     ) -> None:
         self._storage = storage
         # Preflight is on when the daemon is given health checkers, unless explicitly set.
@@ -293,11 +297,22 @@ class SwarmDaemon:
             else None
         )
         self._report_dispatcher = ReportPersistEffectDispatcher(storage)
-        self._bus.set_effect_dispatcher(
-            CompositeEffectDispatcher(
-                (self._agent_manager.effect_dispatcher, self._report_dispatcher)
+        # Run git forest (M7): tree.* / workspace.* primitives, view rebinds, cwd respawn.
+        self._workspace_manager = (
+            WorkspaceManager(
+                self._bus,
+                workspace,
+                scheduler=self._scheduler,
+                respawn_planner=self._agent_manager.plan_respawn,
             )
+            if workspace is not None
+            else None
         )
+        dispatchers: list[EffectDispatcher] = []
+        if self._workspace_manager is not None:
+            dispatchers.append(self._workspace_manager.effect_dispatcher)
+        dispatchers += [self._agent_manager.effect_dispatcher, self._report_dispatcher]
+        self._bus.set_effect_dispatcher(CompositeEffectDispatcher(dispatchers))
         self._topology_service = TopologyService(
             self._bus,
             plugin_registry=self._plugin_registry,
@@ -356,6 +371,7 @@ class SwarmDaemon:
                 health_monitor=self._health_monitor,
                 limit_watcher=self._limit_watcher,
                 staleness_monitor=self._staleness_monitor,
+                workspace_manager=self._workspace_manager,
             )
             if storage is not None
             else None
@@ -434,6 +450,10 @@ class SwarmDaemon:
         return self._preflight
 
     @property
+    def workspace_manager(self) -> WorkspaceManager | None:
+        return self._workspace_manager
+
+    @property
     def evaluation_gateway(self) -> EvaluationGateway:
         return self._evaluation_gateway
 
@@ -509,6 +529,8 @@ class SwarmDaemon:
         if self._staleness_monitor is not None:
             self._staleness_monitor.close()
         self._limit_watcher.close()
+        if self._workspace_manager is not None:
+            self._workspace_manager.close()
         self._scheduler.close()
 
 

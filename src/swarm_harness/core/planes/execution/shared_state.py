@@ -423,6 +423,33 @@ class SharedStateService:
                     error_code="invalid_candidate_revision",
                 )
 
+        # Hand-off by ref (M7-T3, arch §10.5.1): a published tree is recorded by its head commit.
+        tree_id = str(params["tree_id"]) if params.get("tree_id") is not None else None
+        if tree_id is not None:
+            tree = proj.workspace.trees.get(tree_id)
+            if tree is None:
+                return _reject(ctx, reason=f"Unknown tree '{tree_id}'", error_code="unknown_tree")
+            actor = ctx.envelope.actor
+            if actor.kind is ActorKind.SWARM_AGENT:
+                assigned = proj.workspace.views.get(actor.id, {}).get("tree_id")
+                if tree.get("owner_agent_id") != actor.id and assigned != tree_id:
+                    return _reject(
+                        ctx,
+                        reason=f"Agent '{actor.id}' does not own tree '{tree_id}'",
+                        error_code="tree_not_owned",
+                    )
+            head = str(tree["head"])
+            if tree_commit is not None and tree_commit != head:
+                return _reject(
+                    ctx,
+                    reason=(
+                        f"tree_commit {tree_commit} is not the recorded head {head} of "
+                        f"tree '{tree_id}'"
+                    ),
+                    error_code="tree_commit_mismatch",
+                )
+            tree_commit = head
+
         payload: dict[str, Any] = {
             "candidate_id": cid,
             "revision": next_rev,
@@ -434,6 +461,8 @@ class SharedStateService:
             payload["artifact_ref"] = artifact_ref
         if tree_commit is not None:
             payload["tree_commit"] = tree_commit
+        if tree_id is not None:
+            payload["tree_id"] = tree_id
 
         return HandlerOutput(
             events=(EmittedEvent(event_type="candidate.published", payload=payload),),
