@@ -346,12 +346,28 @@ def test_only_run_recovery_records_recovery_epochs() -> None:
 
 
 def test_internal_command_ids_go_through_the_epoch_helper() -> None:
-    """M6-T5: services must not hand-roll `{run}_{prefix}_{seq}` ids (collide after restart)."""
+    """M6-T5 (broadened after the M6 checker's finding 2): services must not build command ids.
+
+    Any `CommandId(...)` / `EnvelopeId(...)` built from an f-string or concatenation in core
+    is a hand-rolled id that can collide with a pre-crash id after a restart. Only the epoch
+    helper (`kernel/ids.py`) and RunRecovery (which keys its own command on the new epoch) may
+    build them; everything else must call `internal_command_ids`.
+    """
     src_root = REPO_ROOT / "src" / "swarm_harness" / "core"
-    offenders = [
-        py.relative_to(src_root).as_posix()
-        for py in sorted(src_root.rglob("*.py"))
-        if 'f"{run_id}_{prefix}_{seq:06d}"' in py.read_text(encoding="utf-8")
-        and py.name != "ids.py"
-    ]
+    allowed = {"kernel/ids.py", "daemon/recovery.py"}
+    offenders: list[str] = []
+    for py in sorted(src_root.rglob("*.py")):
+        rel = py.relative_to(src_root).as_posix()
+        if rel in allowed or rel.startswith("domain/"):
+            continue
+        tree = ast.parse(py.read_text(encoding="utf-8"), filename=str(py))
+        for node in ast.walk(tree):
+            if (
+                isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Name)
+                and node.func.id in {"CommandId", "EnvelopeId"}
+                and node.args
+                and isinstance(node.args[0], (ast.JoinedStr, ast.BinOp))
+            ):
+                offenders.append(f"{rel}:{node.lineno}")
     assert offenders == [], f"hand-rolled internal command ids: {offenders}"

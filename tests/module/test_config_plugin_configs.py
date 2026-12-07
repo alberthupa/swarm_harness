@@ -125,7 +125,7 @@ def test_plugin_configs_flow_from_config_propose_into_switches_and_policy(
         assert h.daemon.policy_engine.active_plugin(RUN) is not None
         assert proj.control.control_policy_config == {"phases": phases}
 
-        timers = h.daemon.scheduler.active_timers(RUN)
+        timers = _clock_timers(h)
         assert [(t.kind, t.interval_seconds) for t in timers] == [
             (INTERACTION_CLOCK_TIMER_KIND, 30.0)
         ]
@@ -140,6 +140,13 @@ def test_plugin_configs_flow_from_config_propose_into_switches_and_policy(
         assert dict(latest.control_policy_config) == {"phases": phases}
     finally:
         h.daemon.close()
+
+
+def _clock_timers(h: _Harness) -> tuple[Any, ...]:
+    # The staleness monitor's health_watch timer runs alongside; only the CLOCK is under test.
+    return tuple(
+        t for t in h.daemon.scheduler.active_timers(RUN) if t.kind == INTERACTION_CLOCK_TIMER_KIND
+    )
 
 
 @pytest.mark.module
@@ -158,7 +165,7 @@ def test_interaction_clock_rearms_and_disarms_with_protocol_switches(tmp_path: P
     h = _Harness(tmp_path)
     try:
         assert h.boot().status is CommandStatus.ACCEPTED
-        assert h.daemon.scheduler.active_timers(RUN) == ()
+        assert _clock_timers(h) == ()
 
         bad = h.send(
             "interaction.switch",
@@ -172,10 +179,10 @@ def test_interaction_clock_rearms_and_disarms_with_protocol_switches(tmp_path: P
             {"protocol": "peer_review", "config": {"clock_interval_seconds": 5}},
         )
         assert ok.status is CommandStatus.ACCEPTED
-        assert len(h.daemon.scheduler.active_timers(RUN)) == 1
+        assert len(_clock_timers(h)) == 1
 
         # Switching to a protocol without a clock disarms the previous protocol's timer.
         h.send("interaction.switch", {"protocol": "deliberation"})
-        assert h.daemon.scheduler.active_timers(RUN) == ()
+        assert _clock_timers(h) == ()
     finally:
         h.daemon.close()

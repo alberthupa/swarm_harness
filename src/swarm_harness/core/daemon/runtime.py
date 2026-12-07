@@ -239,6 +239,7 @@ class SwarmDaemon:
         require_preflight: bool | None = None,
         health_cache_ttl_seconds: float = DEFAULT_HEALTH_CACHE_TTL_SECONDS,
         staleness: StalenessThresholds | None = None,
+        monitor_staleness: bool = True,
         budget_reserve: BudgetReserve | None = None,
         recover_runs: bool = True,
     ) -> None:
@@ -284,9 +285,11 @@ class SwarmDaemon:
             scheduler=self._scheduler,
             cache_ttl_seconds=health_cache_ttl_seconds,
         )
+        # On by default (M6 checker finding 1): exit/lost detection must not depend on the
+        # caller remembering to pass thresholds. `monitor_staleness=False` opts out.
         self._staleness_monitor = (
             StalenessMonitor(self._bus, self._scheduler, thresholds=staleness)
-            if staleness is not None
+            if monitor_staleness
             else None
         )
         self._report_dispatcher = ReportPersistEffectDispatcher(storage)

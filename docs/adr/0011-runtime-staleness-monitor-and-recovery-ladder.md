@@ -46,6 +46,11 @@ like `swarm-debate.sh` (abort).
 5. **`agent.nudge`** is implemented by `AgentManager`: optional `interrupt` first queues a
    `session.interrupt` effect, then a `session.send` with the nudge prompt; records `agent.nudged`.
 6. The `swarm_debate` preset sets `recovery.ladders.unresponsive = [abort_if_unapproved]`.
+7. **Amendment (M6 checker finding 1).** The monitor is on by default in `SwarmDaemon`
+   (`monitor_staleness=False` opts out). `abort_if_unapproved` also covers an agent that left
+   *after* approving, while its approval was still current. The ladder records it as departed,
+   and the first later `candidate.published` revision it has not approved aborts the run, as
+   `swarm-debate.sh:270-278` does on every tick.
 
 ## Consequences
 

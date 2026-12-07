@@ -39,7 +39,7 @@ The watchdog reports. The control policy decides what to do (ADR 0011).
 | Nudge | `AgentManager` `agent.nudge` | Optionally queues `session.interrupt`, then `session.send` with the nudge prompt; records `agent.nudged` |
 | Projection | `health.agents[agent_id]` | Latest state, detector, evidence and `alerts` (consecutive non-healthy alerts; reset by `healthy`) |
 | Ladder | `plugins/policy/recovery.py` | `RecoveryLadder`, used by `static` and `rule_table`/`hybrid` under `control_policy_config.recovery` |
-| Daemon | `SwarmDaemon(staleness=...)` | Turns the monitor on. When omitted, runs behave as before |
+| Daemon | `SwarmDaemon(staleness=..., monitor_staleness=True)` | The monitor is on by default with `StalenessThresholds()` defaults; `staleness` overrides the thresholds, and `monitor_staleness=False` turns it off. It used to be off unless thresholds were passed, so exit and lost-session handling silently depended on the caller (M6 checker finding 1) |
 
 **Signals.** Progress means an event authored by the agent itself: `blackboard.*`,
 `candidate.*`, `hypothesis.*`, `message.sent`, or a new heartbeat `progress_marker`. Liveness
@@ -75,6 +75,9 @@ once per window (reason `still_<state>`), and each alert moves the ladder up one
 - Two extra rungs end the run: `abort` and `abort_if_unapproved`. Both use
   `run.terminate{aborted}`. `abort_if_unapproved` aborts only if the agent has not approved every
   candidate's current revision.
+  An agent that left while its approvals were still current is remembered as *departed*. The
+  first later `candidate.published` it has not approved aborts the run. This mirrors the
+  script's per-tick `approval != current` check (M6 checker finding 1).
 
 The `swarm_debate` preset uses
 `unresponsive: [abort_if_unapproved]`, `stalled: [nudge, escalate]`, `blocked: [escalate]`.

@@ -49,6 +49,9 @@ class _RunRecovery:
     nudge_prompt: str | None
     rung_by_agent: dict[str, int] = field(default_factory=dict)
     exhausted: set[str] = field(default_factory=set)
+    # Agents that left (abort_if_unapproved held because they had approved everything current):
+    # re-checked on every new revision, like the prototype's per-tick `approval != current`.
+    departed: dict[str, tuple[str, str]] = field(default_factory=dict)
 
 
 def _parse_config(config: Mapping[str, Any]) -> _RunRecovery:
@@ -103,6 +106,8 @@ class RecoveryLadder:
         return dict(run.rung_by_agent) if run is not None else {}
 
     def on_event(self, ctx: PluginContext, event: Event) -> Effects:
+        if event.type == "candidate.published":
+            return self._recheck_departed(ctx, event)
         if event.type != "agent.health.changed":
             return ()
         run = self._runs.get(ctx.run_id)
@@ -114,6 +119,7 @@ class RecoveryLadder:
         if new_state in {"healthy", "degraded"}:
             run.rung_by_agent.pop(agent_id, None)
             run.exhausted.discard(agent_id)
+            run.departed.pop(agent_id, None)
             return ()
         ladder = run.ladders.get(new_state, ())
         idx = run.rung_by_agent.get(agent_id, 0)
@@ -140,6 +146,30 @@ class RecoveryLadder:
                 "ladder exhausted",
             ),
         )
+
+    def _recheck_departed(self, ctx: PluginContext, event: Event) -> Effects:
+        run = self._runs.get(ctx.run_id)
+        if run is None or not run.departed:
+            return ()
+        for agent_id in sorted(run.departed):
+            if _approved_all_current(ctx.state, agent_id):
+                continue
+            health, reason = run.departed.pop(agent_id)
+            return (
+                self._propose(
+                    "run.terminate",
+                    {
+                        "outcome": "aborted",
+                        "reason": (
+                            f"agent '{agent_id}' {health} ({reason}) before approving the "
+                            f"current revision (revision published after it left)"
+                        ),
+                    },
+                    event,
+                    f"{agent_id} departed; new revision -> abort_if_unapproved",
+                ),
+            )
+        return ()
 
     @staticmethod
     def _propose(name: str, params: Mapping[str, Any], event: Event, why: str) -> ProposedPrimitive:
@@ -217,6 +247,7 @@ class RecoveryLadder:
             )
         if rung in {"abort", "abort_if_unapproved"}:
             if rung == "abort_if_unapproved" and _approved_all_current(state, agent_id):
+                run.departed[agent_id] = (health, reason)
                 return ()
             return (
                 self._propose(

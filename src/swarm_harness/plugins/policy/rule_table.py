@@ -345,10 +345,15 @@ class RuleTableControlPolicy:
     def on_event(self, ctx: PluginContext, event: Event) -> Effects:
         if event.type == "agent.health.changed":
             return self._recovery.on_event(ctx, event)
+        recovery_effects = (
+            tuple(self._recovery.on_event(ctx, event))
+            if event.type == "candidate.published"
+            else ()
+        )
         limit_effects = tuple(self._limits.on_event(ctx, event))
         if self._limits.handles(event):
             return limit_effects
-        return (*limit_effects, *self._on_policy_event(ctx, event))
+        return (*recovery_effects, *limit_effects, *self._on_policy_event(ctx, event))
 
     def _on_policy_event(self, ctx: PluginContext, event: Event) -> Effects:
         rules = self._rules_by_run.get(ctx.run_id, DEFAULT_ADAPTIVE_RULES)
