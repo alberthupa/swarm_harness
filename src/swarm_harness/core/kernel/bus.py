@@ -423,6 +423,11 @@ class CommandBus:
                 self._dispatch_queues[run_id] = queue
             return queue
 
+    def ensure_hydrated(self, run_id: RunId) -> None:
+        """Load `run_id`'s durable events/projections into memory now (crash recovery, M6-T5)."""
+        with self._get_commit_lock(run_id):
+            self._hydrate_run_locked(run_id)
+
     def _hydrate_run_locked(self, run_id: RunId) -> None:
         """Hydrate in-memory event log and projection cache for `run_id` from durable storage."""
         if self._storage is None or run_id in self._hydrated_runs:

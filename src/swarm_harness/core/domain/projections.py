@@ -87,6 +87,7 @@ class RunStateProjection:
     selected_candidate_id: str | None = None
     applied_count: int = 0
     rejected_count: int = 0
+    recoveries: int = 0
 
     def __post_init__(self) -> None:
         if not isinstance(self.revisions, MappingProxyType):
@@ -121,6 +122,7 @@ class RunStateProjection:
             "selected_candidate_id": self.selected_candidate_id,
             "applied_count": self.applied_count,
             "rejected_count": self.rejected_count,
+            "recoveries": self.recoveries,
         }
 
     @classmethod
@@ -163,6 +165,7 @@ class RunStateProjection:
             ),
             applied_count=int(data.get("applied_count", 0)),
             rejected_count=int(data.get("rejected_count", 0)),
+            recoveries=int(data.get("recoveries", 0)),
         )
 
 

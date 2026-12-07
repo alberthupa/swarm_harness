@@ -280,6 +280,10 @@ class SessionSpawnEffectDispatcher:
     def sessions_by_agent(self) -> Mapping[tuple[RunId, str], str]:
         return dict(self._sessions_by_agent)
 
+    def rebind(self, run_id: RunId, agent_id: str, session_id: str) -> None:
+        """Bind a surviving session to its agent after a daemon restart (M6-T5)."""
+        self._sessions_by_agent[(run_id, agent_id)] = session_id
+
     def session_id_for(self, run_id: RunId, agent_id: str) -> str | None:
         session_id = self._sessions_by_agent.get((run_id, agent_id))
         if session_id is not None:

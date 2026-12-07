@@ -42,6 +42,7 @@ from swarm_harness.core.kernel import (
     EmittedEvent,
     HandlerOutput,
     KernelScheduler,
+    internal_command_ids,
 )
 
 HEALTH_MONITOR_PRINCIPAL = "health_monitor"
@@ -129,8 +130,7 @@ class HealthMonitor:
         with self._lock:
             seq = self._cmd_seq_by_run.get(run_id, 0) + 1
             self._cmd_seq_by_run[run_id] = seq
-        token = f"{run_id}_{prefix}_{seq:06d}"
-        return EnvelopeId(f"env_{token}"), CommandId(f"cmd_{token}")
+        return internal_command_ids(self._bus, run_id, prefix, seq)
 
     def _projections(self, ctx: CommandContext) -> RunProjectionSet:
         return (
@@ -262,6 +262,19 @@ class HealthMonitor:
                     ),
                 ),
             )
+
+    def pending_requests(self, run_id: RunId) -> list[Event]:
+        """`health.check.requested` events with no recorded verdict (lost in a crash)."""
+        done = {
+            str(e.payload["check_id"])
+            for e in self._bus.event_log.events(run_id)
+            if e.type == "health.checked"
+        }
+        return [
+            e
+            for e in self._bus.event_log.events(run_id)
+            if e.type == "health.check.requested" and str(e.payload["check_id"]) not in done
+        ]
 
     def execute_request_event(self, event: Event) -> None:
         """Run (or serve from cache) the preflight for a committed `health.check.requested`."""

@@ -216,6 +216,7 @@ def _fold_run_state(state: RunStateProjection, event: Event) -> RunStateProjecti
         selected_candidate_id=selected_candidate_id,
         applied_count=applied_count,
         rejected_count=rejected_count,
+        recoveries=state.recoveries + (1 if etype == "run.recovered" else 0),
     )
 
 

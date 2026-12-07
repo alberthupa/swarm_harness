@@ -1474,6 +1474,37 @@ primitives:
         type: number
         required: false
 
+  - name: run.recovered
+    category: internal
+    description: Record that a restarted daemon recovered this run (sessions rebound, timers re-armed, pending jobs reconciled).
+    internal_only: true
+    allowed_service_principals: [recovery_service]
+    default_permissions:
+      user: deny
+      operator: deny
+      swarm_agent: deny
+      policy: deny
+      service: allow
+    params:
+      - name: rebound_sessions
+        type: object
+        required: true
+      - name: lost_agents
+        type: array
+        required: true
+      - name: orphan_sessions
+        type: array
+        required: false
+      - name: rearmed_timers
+        type: array
+        required: true
+      - name: restored_plugins
+        type: object
+        required: true
+      - name: pending_effects
+        type: object
+        required: false
+
   - name: limit.detected
     category: internal
     description: Record a provider or harness limit classified by the session monitor.

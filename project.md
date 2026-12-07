@@ -614,7 +614,7 @@ Reference: arch_summary §17.3 (prototype mapping), §10.2 (health), §11.1.1
   - DoD: limit fixtures through the fallback ladder; continuity preserved; no
   budget leak.
 
-- [ ] **M6-T5 — Crash recovery.** Replay log tail; rebind sessions by label;
+- [x] **M6-T5 — Crash recovery.** Replay log tail; rebind sessions by label;
   reconcile pending jobs.
   - DoD: kill-and-restart-daemon test recovers a run.
   - DoD (from M6-T1): in-memory kernel timers, including the interaction

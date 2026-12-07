@@ -35,6 +35,7 @@ from swarm_harness.core.kernel import (
     KernelScheduler,
     PluginRegistry,
     ReadOnlyPluginContext,
+    internal_command_ids,
     validate_plugin_effects,
 )
 
@@ -132,8 +133,7 @@ class DecisionEngine:
         with self._seq_lock:
             seq = self._cmd_seq_by_run.get(run_id, 0) + 1
             self._cmd_seq_by_run[run_id] = seq
-        token = f"{run_id}_{prefix}_{seq:06d}"
-        return EnvelopeId(f"env_{token}"), CommandId(f"cmd_{token}")
+        return internal_command_ids(self._bus, run_id, prefix, seq)
 
     def _make_context(self, run_id: RunId) -> ReadOnlyPluginContext:
         proj = self._bus.state_store.projections(run_id)
@@ -261,6 +261,39 @@ class DecisionEngine:
             events=(EmittedEvent(event_type="decision.completed", payload=payload),),
             result=dict(payload),
         )
+
+    def restore(self, run_id: RunId) -> tuple[str | None, Event | None]:
+        """Re-activate the decision plugin after a restart (M6-T5, ADR 0013).
+
+        Returns the plugin id and any `decision.requested` that never completed (a pending job
+        the caller resumes with `resume_pending`).
+        """
+        events = self._bus.event_log.events(run_id)
+        if any(e.type == "run.terminated" for e in events):
+            return None, None
+        switches = [e for e in events if e.type == "decision.switched"]
+        plugin_id: str | None = None
+        if switches:
+            last = switches[-1]
+            plugin = self._registry.get(PluginKind.DECISION, str(last.payload["protocol"]))
+            if plugin is not None:
+                raw_cfg = last.payload.get("config")
+                cfg = dict(raw_cfg) if isinstance(raw_cfg, Mapping) else {}
+                self._active_plugins[run_id] = plugin
+                self._active_configs[run_id] = cfg
+                validate_plugin_effects(plugin.on_activate(self._make_context(run_id), cfg))
+                plugin_id = plugin.id
+        pending: Event | None = None
+        for ev in events:
+            if ev.type == "decision.requested":
+                pending = ev
+            elif ev.type == "decision.completed":
+                pending = None
+        return plugin_id, pending
+
+    def resume_pending(self, event: Event) -> None:
+        """Run a `decision.requested` whose result was lost in a crash."""
+        self._on_event(event)
 
     def _on_event(self, event: Event) -> None:
         run_id = event.run_id

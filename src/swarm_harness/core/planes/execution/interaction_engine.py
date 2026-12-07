@@ -36,6 +36,7 @@ from swarm_harness.core.kernel import (
     KernelScheduler,
     PluginRegistry,
     ReadOnlyPluginContext,
+    internal_command_ids,
     validate_plugin_effects,
 )
 
@@ -172,8 +173,7 @@ class InteractionProtocolEngine:
         with self._seq_lock:
             seq = self._cmd_seq_by_run.get(run_id, 0) + 1
             self._cmd_seq_by_run[run_id] = seq
-        token = f"{run_id}_{prefix}_{seq:06d}"
-        return EnvelopeId(f"env_{token}"), CommandId(f"cmd_{token}")
+        return internal_command_ids(self._bus, run_id, prefix, seq)
 
     def _arm_interaction_clock(self, run_id: RunId, config: Mapping[str, Any]) -> None:
         """(Re)arm the periodic protocol clock when the config asks for one (arch §17.3)."""
@@ -319,6 +319,39 @@ class InteractionProtocolEngine:
                     )
             elif isinstance(effect, Done):
                 self._deactivation_results.setdefault(run_id, []).append(effect.result)
+
+    def restore(self, run_id: RunId) -> str | None:
+        """Re-activate the run's interaction plugin after a daemon restart (M6-T5, ADR 0013).
+
+        Activation and the events since the last `interaction.switched` are replayed into the
+        plugin to rebuild its bookkeeping; their effects are discarded because they were applied
+        before the crash. The interaction clock is re-armed.
+        """
+        events = self._bus.event_log.events(run_id)
+        if any(e.type == "run.terminated" for e in events):
+            return None
+        switches = [e for e in events if e.type == "interaction.switched"]
+        if not switches:
+            return None
+        last = switches[-1]
+        plugin = self._registry.get(PluginKind.INTERACTION, str(last.payload["protocol"]))
+        if plugin is None:
+            return None
+        raw_cfg = last.payload.get("config")
+        cfg = dict(raw_cfg) if isinstance(raw_cfg, Mapping) else {}
+        self._active_plugins[run_id] = plugin
+        self._active_configs[run_id] = cfg
+        ctx = self._make_context(run_id)
+        validate_plugin_effects(plugin.on_activate(ctx, cfg))
+        for ev in events:
+            if ev.seq <= last.seq or ev.type in {
+                "phase.exit_condition_met",
+                "agent.directive.sent",
+            }:
+                continue
+            validate_plugin_effects(plugin.on_event(ctx, ev))
+        self._arm_interaction_clock(run_id, cfg)
+        return plugin.id
 
     def _on_committed_event(self, event: Event) -> None:
         # Ignore self-generated directive/exit events to avoid feedback loops.

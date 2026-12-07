@@ -1899,5 +1899,46 @@
         "required": true
       }
     ]
+  },
+  "run.recovered": {
+    "event_type": "run.recovered",
+    "schema_version": 1,
+    "fields": [
+      {
+        "name": "epoch",
+        "type": "integer",
+        "required": true
+      },
+      {
+        "name": "rebound_sessions",
+        "type": "object",
+        "required": true
+      },
+      {
+        "name": "lost_agents",
+        "type": "array",
+        "required": true
+      },
+      {
+        "name": "orphan_sessions",
+        "type": "array",
+        "required": false
+      },
+      {
+        "name": "rearmed_timers",
+        "type": "array",
+        "required": true
+      },
+      {
+        "name": "restored_plugins",
+        "type": "object",
+        "required": true
+      },
+      {
+        "name": "pending_effects",
+        "type": "object",
+        "required": false
+      }
+    ]
   }
 }

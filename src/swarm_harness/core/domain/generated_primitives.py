@@ -84,6 +84,7 @@ class PrimitiveName(StrEnum):
     AGENT_HEALTH_CHANGED = "agent.health.changed"
     AGENT_USAGE = "agent.usage"
     HEALTH_CHECKED = "health.checked"
+    RUN_RECOVERED = "run.recovered"
     LIMIT_DETECTED = "limit.detected"
     EVALUATION_COMPLETED = "evaluation.completed"
     DEADLINE_REACHED = "deadline.reached"
@@ -484,6 +485,15 @@ class HealthCheckedParams(TypedDict, total=False):
     cost_usd: NotRequired[int | float]
 
 
+class RunRecoveredParams(TypedDict, total=False):
+    rebound_sessions: Required[dict[str, Any]]
+    lost_agents: Required[list[Any]]
+    rearmed_timers: Required[list[Any]]
+    restored_plugins: Required[dict[str, Any]]
+    orphan_sessions: NotRequired[list[Any]]
+    pending_effects: NotRequired[dict[str, Any]]
+
+
 class LimitDetectedParams(TypedDict, total=False):
     agent_id: Required[str]
     limit_kind: Required[str]
@@ -577,6 +587,7 @@ ALL_PRIMITIVE_NAMES: frozenset[str] = frozenset(
         "agent.health.changed",
         "agent.usage",
         "health.checked",
+        "run.recovered",
         "limit.detected",
         "evaluation.completed",
         "deadline.reached",
@@ -594,6 +605,7 @@ INTERNAL_PRIMITIVE_NAMES: frozenset[str] = frozenset(
         "health.checked",
         "limit.detected",
         "observe_session",
+        "run.recovered",
     }
 )
 
@@ -668,6 +680,7 @@ PRIMITIVE_PARAM_TYPES: Mapping[str, type[Any]] = MappingProxyType(
         "agent.health.changed": AgentHealthChangedParams,
         "agent.usage": AgentUsageParams,
         "health.checked": HealthCheckedParams,
+        "run.recovered": RunRecoveredParams,
         "limit.detected": LimitDetectedParams,
         "evaluation.completed": EvaluationCompletedParams,
         "deadline.reached": DeadlineReachedParams,
@@ -736,6 +749,7 @@ __all__ = [
     "RunCreateParams",
     "RunForkParams",
     "RunPauseParams",
+    "RunRecoveredParams",
     "RunResumeParams",
     "RunStatusParams",
     "RunTerminateParams",

@@ -10,9 +10,10 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from datetime import UTC, datetime
 from typing import Any
 
-from swarm_harness.core.domain import CommandStatus, Event, LimitKind, pairing_key
+from swarm_harness.core.domain import CommandStatus, Event, LimitKind, RunId, pairing_key
 from swarm_harness.core.kernel import (
     CommandBus,
     CommandContext,
@@ -49,6 +50,39 @@ class LimitWatcher:
 
     def close(self) -> None:
         self._unsubscribe()
+
+    def restore(self, run_id: RunId) -> list[str]:
+        """Re-arm backoff timers whose retry never happened (M6-T5, ADR 0013).
+
+        Remaining delay is measured on wall time from the scheduling event's timestamp.
+        """
+        pending: dict[str, Event] = {}
+        for ev in self._bus.event_log.events(run_id):
+            if ev.type == "run.terminated":
+                return []
+            aid = str(ev.payload.get("agent_id", ""))
+            if ev.type == "agent.restart.scheduled":
+                pending[aid] = ev
+            elif ev.type in {"agent.restarted", "pairing.replaced", "agent.killed"}:
+                pending.pop(aid, None)
+        now = self._bus.clock.now()
+        rearmed: list[str] = []
+        for aid, ev in sorted(pending.items()):
+            scheduled_at = datetime.fromisoformat(ev.timestamp)
+            if scheduled_at.tzinfo is None:
+                scheduled_at = scheduled_at.replace(tzinfo=UTC)
+            elapsed = (now - scheduled_at).total_seconds()
+            remaining = max(0.0, float(ev.payload["delay_seconds"]) - elapsed)
+            timer_id = limit_retry_timer_id(aid)
+            self._scheduler.schedule_timer(
+                run_id,
+                timer_id=timer_id,
+                kind=LIMIT_RETRY_TIMER_KIND,
+                delay_seconds=remaining,
+                target_id=aid,
+            )
+            rearmed.append(timer_id)
+        return rearmed
 
     def _handle_limit_detected(self, ctx: CommandContext) -> HandlerOutput:
         params = ctx.envelope.params

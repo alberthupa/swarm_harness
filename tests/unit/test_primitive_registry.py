@@ -105,6 +105,7 @@ ARCH_8_3_CATALOGUE: frozenset[str] = frozenset(
         "limit.detected",
         "evaluation.completed",
         "health.checked",
+        "run.recovered",
         "deadline.reached",
     }
 )

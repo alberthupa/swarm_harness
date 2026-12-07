@@ -35,6 +35,7 @@ from swarm_harness.core.kernel import (
     EmittedEvent,
     HandlerOutput,
     KernelScheduler,
+    internal_command_ids,
 )
 
 _PRE_RUNNING_STATES: frozenset[RunLifecycleState] = frozenset(
@@ -193,8 +194,7 @@ class ObjectiveManager:
         with self._seq_lock:
             seq = self._cmd_seq_by_run.get(run_id, 0) + 1
             self._cmd_seq_by_run[run_id] = seq
-        token = f"{run_id}_{prefix}_{seq:06d}"
-        return EnvelopeId(f"env_{token}"), CommandId(f"cmd_{token}")
+        return internal_command_ids(self._bus, run_id, prefix, seq)
 
     def _projections(self, ctx: CommandContext) -> Any:
         return (
@@ -991,6 +991,104 @@ class ObjectiveManager:
                 for aid, ag in sorted(gate.agents.items())
             },
         }
+
+    def restore(self, run_id: RunId) -> dict[str, Any]:
+        """Rebuild in-memory config/gate state after a daemon restart (M6-T5, ADR 0013).
+
+        No commands are dispatched here: an unfinished preflight gate is rebuilt by folding the
+        `health.checked` verdicts already recorded. `resume_preflight_gate` continues it live.
+        """
+        result: dict[str, Any] = {"preflight_gate": None}
+        events = self._bus.event_log.events(run_id)
+        if any(e.type == "run.terminated" for e in events):
+            return result
+        proj = self._bus.state_store.projections(run_id)
+        approved_rev = proj.control.approved_config_revision
+        cfg = next((c for c in proj.control.configs if c.revision == approved_rev), None)
+        triggers = [
+            e
+            for e in events
+            if e.type == "phase.started"
+            and str(e.payload.get("trigger", ""))
+            in {"intake_approved", "intake_autonomous_approved"}
+        ]
+        if cfg is None or not triggers or not self._preflight:
+            return result
+        start = triggers[-1]
+        if any(
+            e.seq > start.seq and e.type in {"interaction.switched", "run.paused"} for e in events
+        ):
+            return result
+        spawned_before = {
+            str(e.payload["agent_id"])
+            for e in events
+            if e.type == "agent.spawned" and e.seq < start.seq
+        }
+        agents = {
+            str(spec["agent_id"]): _AgentGate(
+                spec=copy.deepcopy(dict(spec)), candidates=_pairings(spec)
+            )
+            for spec in cfg.agents
+            if str(spec["agent_id"]) not in spawned_before
+        }
+        gate = _PreflightGate(cfg=cfg, actor=start.actor, cause=start.event_id, agents=agents)
+        for ev in events:
+            if ev.seq <= start.seq or ev.type != "health.checked":
+                continue
+            aid = str(ev.payload.get("agent_id", ""))
+            ag = gate.agents.get(aid)
+            if ag is None or ag.status != "pending":
+                continue
+            pairing = ag.candidates[ag.index]
+            if (str(ev.payload["harness"]), str(ev.payload["model"])) != (
+                str(pairing["harness"]),
+                str(pairing["model"]),
+            ):
+                continue
+            verdict = str(ev.payload["verdict"])
+            ag.verdicts.append(
+                {"pairing": dict(pairing), "verdict": verdict, "check_id": ev.payload["check_id"]}
+            )
+            if verdict in _SPAWNABLE:
+                ag.status = "resolved"
+            elif ag.index + 1 < len(ag.candidates):
+                ag.index += 1
+            else:
+                ag.status = "failed"
+        self._gates[run_id] = gate
+        result["preflight_gate"] = "restored"
+        return result
+
+    def resume_preflight_gate(self, run_id: RunId) -> None:
+        """Continue a restored gate: finish it, or request checks that were never requested."""
+        gate = self._gates.get(run_id)
+        if gate is None or gate.finished:
+            return
+        if gate.all_decided():
+            self._finish_gate(run_id, gate)
+            return
+        outstanding: set[tuple[str, str, str]] = set()
+        done: set[str] = set()
+        events = self._bus.event_log.events(run_id)
+        for ev in events:
+            if ev.type == "health.checked":
+                done.add(str(ev.payload["check_id"]))
+        for ev in events:
+            if ev.type == "health.check.requested" and str(ev.payload["check_id"]) not in done:
+                outstanding.add(
+                    (
+                        str(ev.payload.get("agent_id", "")),
+                        str(ev.payload["harness"]),
+                        str(ev.payload["model"]),
+                    )
+                )
+        for aid in sorted(gate.agents):
+            ag = gate.agents[aid]
+            if ag.status != "pending":
+                continue
+            pairing = ag.candidates[ag.index]
+            if (aid, str(pairing["harness"]), str(pairing["model"])) not in outstanding:
+                self._request_check(run_id, gate, aid)
 
     def _start_preflight_gate(
         self,

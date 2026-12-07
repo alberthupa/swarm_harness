@@ -33,6 +33,7 @@ from swarm_harness.core.kernel import (
     EmittedEvent,
     HandlerOutput,
     KernelScheduler,
+    internal_command_ids,
 )
 
 
@@ -174,8 +175,7 @@ class EvaluationGateway:
         with self._seq_lock:
             seq = self._cmd_seq_by_run.get(run_id, 0) + 1
             self._cmd_seq_by_run[run_id] = seq
-        token = f"{run_id}_{prefix}_{seq:06d}"
-        return EnvelopeId(f"env_{token}"), CommandId(f"cmd_{token}")
+        return internal_command_ids(self._bus, run_id, prefix, seq)
 
     def _handle_configure(self, ctx: CommandContext) -> HandlerOutput:
         proj = (

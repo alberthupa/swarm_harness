@@ -284,6 +284,19 @@ CORE_EVENT_SCHEMAS: Mapping[str, EventSchemaSpec] = MappingProxyType(
                 EventFieldSpec("interrupt", "boolean", required=True),
             ),
         ),
+        "run.recovered": EventSchemaSpec(
+            event_type="run.recovered",
+            schema_version=EVENT_SCHEMA_VERSION,
+            fields=(
+                EventFieldSpec("epoch", "integer", required=True),
+                EventFieldSpec("rebound_sessions", "object", required=True),
+                EventFieldSpec("lost_agents", "array", required=True),
+                EventFieldSpec("orphan_sessions", "array", required=False),
+                EventFieldSpec("rearmed_timers", "array", required=True),
+                EventFieldSpec("restored_plugins", "object", required=True),
+                EventFieldSpec("pending_effects", "object", required=False),
+            ),
+        ),
         "limit.detected": EventSchemaSpec(
             event_type="limit.detected",
             schema_version=EVENT_SCHEMA_VERSION,

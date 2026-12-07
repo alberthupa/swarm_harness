@@ -43,6 +43,7 @@ from swarm_harness.core.kernel import (
     PendingEffectSpec,
     SessionSpawnEffectDispatcher,
     build_launch_request,
+    internal_command_ids,
     serialize_spawn_spec,
 )
 
@@ -136,6 +137,14 @@ class AgentManager:
         """Register an additional HarnessDriverPort."""
         self._drivers[driver.harness_id] = driver
 
+    def rebind_session(self, run_id: RunId, agent_id: str, session_id: str) -> None:
+        """Re-attach a surviving labelled session to its agent (crash recovery, ADR 0013)."""
+        self._dispatcher.rebind(run_id, agent_id, session_id)
+
+    @property
+    def session_port(self) -> SessionPort:
+        return self._session_port
+
     def session_id_for(self, run_id: RunId, agent_id: str) -> str | None:
         """Return the current bound session_id for `(run_id, agent_id)` if known."""
         live_sid = self._dispatcher.session_id_for(run_id, agent_id)
@@ -166,8 +175,7 @@ class AgentManager:
         with self._seq_lock:
             seq = self._seq_counter_by_run.get(run_id, 0) + 1
             self._seq_counter_by_run[run_id] = seq
-        token = f"{run_id}_{prefix}_{seq:06d}"
-        return EnvelopeId(f"env_{token}"), CommandId(f"cmd_{token}")
+        return internal_command_ids(self._bus, run_id, prefix, seq)
 
     def _resolve_session_owner(
         self,

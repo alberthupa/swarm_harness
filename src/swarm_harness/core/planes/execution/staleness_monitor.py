@@ -15,6 +15,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from swarm_harness.core.domain import (
+    ACTIVE_AGENT_STATES,
     Actor,
     ActorKind,
     CommandId,
@@ -26,8 +27,9 @@ from swarm_harness.core.domain import (
     PrimitiveMode,
     RunId,
     StalenessThresholds,
+    parse_agent_state,
 )
-from swarm_harness.core.kernel import CommandBus, KernelScheduler
+from swarm_harness.core.kernel import CommandBus, KernelScheduler, internal_command_ids
 
 HEALTH_WATCH_TIMER_KIND = "health_watch"
 _HEALTH_WATCH_TIMER_ID = "health_watch"
@@ -109,14 +111,47 @@ class StalenessMonitor:
             for aid, t in sorted(run.agents.items())
         }
 
+    def restore(self, run_id: RunId) -> bool:
+        """Rebuild tracking for a recovered run (M6-T5, ADR 0013).
+
+        Every active agent restarts its liveness/progress windows at "now" (a restart is a fresh
+        grace period); last known health is kept so recovery ladders continue, and agents whose
+        latest limit has not been handled yet stay owned by the limit ladder.
+        """
+        proj = self._bus.state_store.projections(run_id)
+        if proj.run_state.status in {"terminated", "completed"}:
+            return False
+        now = self._bus.clock.monotonic()
+        run = _RunTrack(phase_started_at=now)
+        limited: set[str] = set()
+        for ev in self._bus.event_log.events(run_id):
+            aid = str(ev.payload.get("agent_id", ""))
+            if ev.type == "limit.detected":
+                limited.add(aid)
+            elif ev.type in {"agent.restarted", "pairing.replaced", "agent.killed"}:
+                limited.discard(aid)
+        for aid, rec in sorted(proj.roster.agents.items()):
+            if parse_agent_state(rec.status) not in ACTIVE_AGENT_STATES:
+                continue
+            last = proj.health.agents.get(aid, {})
+            track = _Track(state=rec.status, liveness_at=now, progress_at=now)
+            track.health = str(last.get("state", "healthy"))
+            if track.health != "healthy":
+                track.last_alert_at = now
+            track.gone = aid in limited
+            run.agents[aid] = track
+        self._runs[run_id] = run
+        if run.agents:
+            self._arm(run_id)
+        return bool(run.agents)
+
     # --- dispatch helpers ------------------------------------------------------------------
 
     def _next_cmd_ids(self, run_id: RunId, prefix: str) -> tuple[EnvelopeId, CommandId]:
         with self._lock:
             seq = self._cmd_seq_by_run.get(run_id, 0) + 1
             self._cmd_seq_by_run[run_id] = seq
-        token = f"{run_id}_{prefix}_{seq:06d}"
-        return EnvelopeId(f"env_{token}"), CommandId(f"cmd_{token}")
+        return internal_command_ids(self._bus, run_id, prefix, seq)
 
     def _dispatch(
         self,

@@ -319,3 +319,39 @@ def test_only_health_monitor_submits_preflight_verdicts() -> None:
             ):
                 violations.append(f"{rel}:{node.value.lineno}")
     assert violations == [], f"health.checked dispatched outside HealthMonitor: {violations}"
+
+
+def test_only_run_recovery_records_recovery_epochs() -> None:
+    """M6-T5 boundary: only RunRecovery dispatches `run.recovered` (it bumps the id epoch)."""
+    src_root = REPO_ROOT / "src" / "swarm_harness"
+    allowed = {"core/daemon/recovery.py"}
+    violations: list[str] = []
+    for py_file in sorted(src_root.rglob("*.py")):
+        rel = py_file.relative_to(src_root).as_posix()
+        if rel in allowed or rel.startswith("core/domain/"):
+            continue
+        text = py_file.read_text(encoding="utf-8")
+        if '"run.recovered"' in text and "register_handler" in text:
+            violations.append(rel)
+        tree = ast.parse(text, filename=str(py_file))
+        for node in ast.walk(tree):
+            if (
+                isinstance(node, ast.keyword)
+                and node.arg == "primitive"
+                and isinstance(node.value, ast.Constant)
+                and node.value.value == "run.recovered"
+            ):
+                violations.append(f"{rel}:{node.value.lineno}")
+    assert violations == [], f"run.recovered dispatched outside RunRecovery: {violations}"
+
+
+def test_internal_command_ids_go_through_the_epoch_helper() -> None:
+    """M6-T5: services must not hand-roll `{run}_{prefix}_{seq}` ids (collide after restart)."""
+    src_root = REPO_ROOT / "src" / "swarm_harness" / "core"
+    offenders = [
+        py.relative_to(src_root).as_posix()
+        for py in sorted(src_root.rglob("*.py"))
+        if 'f"{run_id}_{prefix}_{seq:06d}"' in py.read_text(encoding="utf-8")
+        and py.name != "ids.py"
+    ]
+    assert offenders == [], f"hand-rolled internal command ids: {offenders}"

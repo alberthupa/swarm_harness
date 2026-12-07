@@ -1,7 +1,7 @@
 # Health, limits and recovery (M6)
 
 How the code implements arch_summary.md §10.2 (health), §11.1.1 (limits) and §8.5/§11.4
-(durability). Decisions: ADR 0010 (preflight), ADR 0011 (runtime staleness and recovery ladder), ADR 0012 (provider limits, fallback ladder, budget governor), and later M6 ADRs.
+(durability). Decisions: ADR 0010 (preflight), ADR 0011 (runtime staleness and recovery ladder), ADR 0012 (provider limits, fallback ladder, budget governor) and ADR 0013 (crash recovery).
 
 ## Preflight `health.check` (M6-T2)
 
@@ -125,3 +125,38 @@ charged to the same run, and the governor applies the same rule to every actor.
 
 **Staleness.** A `limit.detected` hands the agent to the limit ladder. The `StalenessMonitor` stops
 alerting for that agent until it is restarted or replaced, so the two ladders never both act.
+
+## Crash recovery (M6-T5)
+
+`SwarmDaemon.startup_reconcile` recovers every active run that has events. `RunRecovery`
+(`core/daemon/recovery.py`) does it in three phases (ADR 0013).
+
+**Phase 0: rebind.** `RunRecovery.rebind_sessions` hydrates the run and rebinds surviving
+sessions by their `swarm_run`/`swarm_agent` labels. This runs *before*
+`RestartReconciler.reconcile()`, so a reconciled `session.send` or `session.stop` reaches the
+right session.
+
+**Phase 1: silent restore.** No commands are dispatched, and any effects are discarded.
+
+| Component | `restore(run_id)` brings back |
+| --- | --- |
+| `InteractionProtocolEngine` | The plugin from the last `interaction.switched`, warm-replayed, and the `interaction_clock` |
+| `DecisionEngine` | The plugin from the last `decision.switched`, plus any `decision.requested` without a `decision.completed` |
+| `ControlPolicyEngine` | The policy from the projection config, warm-replayed from the first `phase.started`, including ladder rungs |
+| `StalenessMonitor` | Tracks for active agents with a fresh grace window, their last health, and the `health_watch` timer |
+| `LimitWatcher` | `limit_retry` timers with their remaining wall-clock delay |
+| `ObjectiveManager` | An unfinished preflight gate, rebuilt from the recorded `health.checked` verdicts |
+
+**Phase 2: commit and resume.** `RunRecovery` dispatches `run.recovered` as `recovery_service`.
+That bumps `run_state.recoveries`, and internal command ids become `{run}_r{epoch}_…`
+(`kernel/ids.py`), so they cannot collide with stored pre-crash outcomes. Then it:
+
+1. syncs sessions whose state changed while the daemon was down;
+2. reports active agents with no session as `lost`, which the staleness ladder then handles;
+3. executes unanswered `health.check.requested` events;
+4. resumes the gate;
+5. re-runs a lost decision.
+
+`StartupReconciliationReport.recovered_runs[run_id]` gives `epoch`, `rebound_sessions`,
+`lost_agents`, `orphan_sessions` (reported, not stopped), `rearmed_timers`, `restored_plugins`
+and `resumed`. Pass `recover_runs=False` to turn recovery off.
