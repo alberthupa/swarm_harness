@@ -277,3 +277,97 @@ def test_only_session_hc_adapter_references_hc_transport() -> None:
                     if "session_hc" in alias.name:
                         violations.append(f"{rel}:{node.lineno} imports '{alias.name}'")
     assert violations == [], f"session_hc imported outside composition root: {violations}"
+
+
+@pytest.mark.arch
+def test_only_adapters_probe_the_host_for_health() -> None:
+    """M6-T2 boundary: host inspection (`shutil`) for preflight lives in adapters (ADR 0010)."""
+    src_root = REPO_ROOT / "src" / "swarm_harness"
+    violations: list[str] = []
+    for py_file in sorted(src_root.rglob("*.py")):
+        rel = py_file.relative_to(src_root).as_posix()
+        if rel.startswith("adapters/"):
+            continue
+        tree = ast.parse(py_file.read_text(encoding="utf-8"), filename=str(py_file))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                violations += [
+                    f"{rel}:{node.lineno}" for a in node.names if a.name.split(".")[0] == "shutil"
+                ]
+            elif isinstance(node, ast.ImportFrom) and (node.module or "").split(".")[0] == "shutil":
+                violations.append(f"{rel}:{node.lineno}")
+    assert violations == [], f"shutil imported outside adapters/: {violations}"
+
+
+@pytest.mark.arch
+def test_only_health_monitor_submits_preflight_verdicts() -> None:
+    """M6-T2 boundary: `health.checked` is dispatched only by the execution-plane HealthMonitor."""
+    src_root = REPO_ROOT / "src" / "swarm_harness"
+    allowed = {"core/planes/execution/health_monitor.py"}
+    violations: list[str] = []
+    for py_file in sorted(src_root.rglob("*.py")):
+        rel = py_file.relative_to(src_root).as_posix()
+        if rel in allowed or rel.startswith("core/domain/"):
+            continue
+        tree = ast.parse(py_file.read_text(encoding="utf-8"), filename=str(py_file))
+        for node in ast.walk(tree):
+            if (
+                isinstance(node, ast.keyword)
+                and node.arg == "primitive"
+                and isinstance(node.value, ast.Constant)
+                and node.value.value == "health.checked"
+            ):
+                violations.append(f"{rel}:{node.value.lineno}")
+    assert violations == [], f"health.checked dispatched outside HealthMonitor: {violations}"
+
+
+def test_only_run_recovery_records_recovery_epochs() -> None:
+    """M6-T5 boundary: only RunRecovery dispatches `run.recovered` (it bumps the id epoch)."""
+    src_root = REPO_ROOT / "src" / "swarm_harness"
+    allowed = {"core/daemon/recovery.py"}
+    violations: list[str] = []
+    for py_file in sorted(src_root.rglob("*.py")):
+        rel = py_file.relative_to(src_root).as_posix()
+        if rel in allowed or rel.startswith("core/domain/"):
+            continue
+        text = py_file.read_text(encoding="utf-8")
+        if '"run.recovered"' in text and "register_handler" in text:
+            violations.append(rel)
+        tree = ast.parse(text, filename=str(py_file))
+        for node in ast.walk(tree):
+            if (
+                isinstance(node, ast.keyword)
+                and node.arg == "primitive"
+                and isinstance(node.value, ast.Constant)
+                and node.value.value == "run.recovered"
+            ):
+                violations.append(f"{rel}:{node.value.lineno}")
+    assert violations == [], f"run.recovered dispatched outside RunRecovery: {violations}"
+
+
+def test_internal_command_ids_go_through_the_epoch_helper() -> None:
+    """M6-T5 (broadened after the M6 checker's finding 2): services must not build command ids.
+
+    Any `CommandId(...)` / `EnvelopeId(...)` built from an f-string or concatenation in core
+    is a hand-rolled id that can collide with a pre-crash id after a restart. Only the epoch
+    helper (`kernel/ids.py`) and RunRecovery (which keys its own command on the new epoch) may
+    build them; everything else must call `internal_command_ids`.
+    """
+    src_root = REPO_ROOT / "src" / "swarm_harness" / "core"
+    allowed = {"kernel/ids.py", "daemon/recovery.py"}
+    offenders: list[str] = []
+    for py in sorted(src_root.rglob("*.py")):
+        rel = py.relative_to(src_root).as_posix()
+        if rel in allowed or rel.startswith("domain/"):
+            continue
+        tree = ast.parse(py.read_text(encoding="utf-8"), filename=str(py))
+        for node in ast.walk(tree):
+            if (
+                isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Name)
+                and node.func.id in {"CommandId", "EnvelopeId"}
+                and node.args
+                and isinstance(node.args[0], (ast.JoinedStr, ast.BinOp))
+            ):
+                offenders.append(f"{rel}:{node.lineno}")
+    assert offenders == [], f"hand-rolled internal command ids: {offenders}"

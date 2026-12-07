@@ -4,6 +4,13 @@ from swarm_harness.plugins.policy.hybrid import (
     DEFAULT_AGENT_PROPOSAL_ALLOWLIST,
     HybridControlPolicy,
 )
+from swarm_harness.plugins.policy.limits import (
+    DEFAULT_LIMIT_LADDERS,
+    KNOWN_LIMIT_RUNGS,
+    LimitLadder,
+    continuation_prompt,
+)
+from swarm_harness.plugins.policy.recovery import DEFAULT_LADDERS, KNOWN_RUNGS, RecoveryLadder
 from swarm_harness.plugins.policy.rule_table import (
     DEFAULT_ADAPTIVE_RULES,
     PolicyRule,
@@ -29,10 +36,17 @@ def create_builtin_policy_plugins() -> tuple[
 __all__ = [
     "DEFAULT_ADAPTIVE_RULES",
     "DEFAULT_AGENT_PROPOSAL_ALLOWLIST",
+    "DEFAULT_LADDERS",
+    "DEFAULT_LIMIT_LADDERS",
+    "KNOWN_LIMIT_RUNGS",
+    "KNOWN_RUNGS",
     "HybridControlPolicy",
+    "LimitLadder",
     "PolicyRule",
+    "RecoveryLadder",
     "RuleTableControlPolicy",
     "StaticPhaseScriptPolicy",
+    "continuation_prompt",
     "create_builtin_policy_plugins",
     "evaluate_rule_table",
 ]

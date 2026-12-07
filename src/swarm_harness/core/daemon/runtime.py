@@ -6,23 +6,28 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from types import MappingProxyType
 
+from swarm_harness.core.daemon.recovery import RunRecovery, RunRecoveryReport
 from swarm_harness.core.domain import (
     Clock,
     EvaluatorPort,
     HarnessDriverPort,
+    HealthCheckerPort,
     ReconciliationProbe,
     ReconciliationReport,
     RunId,
     SessionPort,
+    StalenessThresholds,
     StoragePort,
     TrustReconciliationReport,
 )
 from swarm_harness.core.kernel import (
+    BudgetReserve,
     CommandBus,
     CompositeEffectDispatcher,
     KernelScheduler,
     PluginRegistry,
     ReportPersistEffectDispatcher,
+    ResourceGovernor,
     RestartReconciler,
     load_projection_set,
 )
@@ -34,10 +39,14 @@ from swarm_harness.core.planes.control import (
 )
 from swarm_harness.core.planes.evaluation import EvaluationGateway
 from swarm_harness.core.planes.execution import (
+    DEFAULT_HEALTH_CACHE_TTL_SECONDS,
     AgentManager,
+    HealthMonitor,
     InteractionProtocolEngine,
+    LimitWatcher,
     MessageRouter,
     SharedStateService,
+    StalenessMonitor,
     TopologyService,
 )
 from swarm_harness.plugins.decision import create_builtin_decision_plugins
@@ -55,6 +64,9 @@ class StartupReconciliationReport:
     storage_report: ReconciliationReport | None
     active_run_ids: tuple[RunId, ...] = ()
     trust_reports: Mapping[str, TrustReconciliationReport] = field(
+        default_factory=lambda: MappingProxyType({})
+    )
+    recovered_runs: Mapping[RunId, RunRecoveryReport] = field(
         default_factory=lambda: MappingProxyType({})
     )
 
@@ -223,8 +235,19 @@ class SwarmDaemon:
         auto_activate_policy: bool = True,
         auto_execute_evaluations: bool = True,
         policy_cooldown_seqs: int = 0,
+        health_checkers: Mapping[str, HealthCheckerPort] | None = None,
+        require_preflight: bool | None = None,
+        health_cache_ttl_seconds: float = DEFAULT_HEALTH_CACHE_TTL_SECONDS,
+        staleness: StalenessThresholds | None = None,
+        monitor_staleness: bool = True,
+        budget_reserve: BudgetReserve | None = None,
+        recover_runs: bool = True,
     ) -> None:
         self._storage = storage
+        # Preflight is on when the daemon is given health checkers, unless explicitly set.
+        self._preflight = (
+            bool(health_checkers) if require_preflight is None else bool(require_preflight)
+        )
         self._session_port = session_port
         self._drivers: dict[str, HarnessDriverPort] = dict(drivers) if drivers is not None else {}
         self._plugin_registry = (
@@ -240,9 +263,13 @@ class SwarmDaemon:
             )
         )
 
-        # 1. Run kernel: CommandBus + KernelScheduler + composed post-commit EffectDispatcher.
-        self._bus = CommandBus(storage=storage, clock=clock)
+        # 1. Run kernel: CommandBus (+ resource governor) + KernelScheduler + composed
+        #    post-commit EffectDispatcher.
+        self._governor = ResourceGovernor(budget_reserve)
+        self._bus = CommandBus(storage=storage, clock=clock, budget_hook=self._governor)
+        self._governor.bind(self._bus.state_store.projections)
         self._scheduler = KernelScheduler(self._bus, auto_phase_transitions=True)
+        self._limit_watcher = LimitWatcher(self._bus, self._scheduler)
 
         # 2. Execution plane.
         self._agent_manager = AgentManager(
@@ -250,6 +277,20 @@ class SwarmDaemon:
             session_port,
             drivers=self._drivers,
             attach_dispatcher=False,
+            require_preflight=self._preflight,
+        )
+        self._health_monitor = HealthMonitor(
+            self._bus,
+            checkers=health_checkers,
+            scheduler=self._scheduler,
+            cache_ttl_seconds=health_cache_ttl_seconds,
+        )
+        # On by default (M6 checker finding 1): exit/lost detection must not depend on the
+        # caller remembering to pass thresholds. `monitor_staleness=False` opts out.
+        self._staleness_monitor = (
+            StalenessMonitor(self._bus, self._scheduler, thresholds=staleness)
+            if monitor_staleness
+            else None
         )
         self._report_dispatcher = ReportPersistEffectDispatcher(storage)
         self._bus.set_effect_dispatcher(
@@ -275,6 +316,7 @@ class SwarmDaemon:
             self._bus,
             scheduler=self._scheduler,
             auto_apply_approved_config=auto_apply_approved_config,
+            preflight=self._preflight,
         )
         self._decision_engine = DecisionEngine(
             self._bus,
@@ -297,6 +339,26 @@ class SwarmDaemon:
             default_evaluator_id=default_evaluator_id,
             scheduler=self._scheduler,
             auto_execute=auto_execute_evaluations,
+        )
+
+        # 5. Crash recovery of in-memory runtime state (M6-T5, ADR 0013).
+        self._recover_runs = recover_runs
+        self._recovery: RunRecovery | None = (
+            RunRecovery(
+                bus=self._bus,
+                scheduler=self._scheduler,
+                storage=storage,
+                agent_manager=self._agent_manager,
+                interaction_engine=self._interaction_engine,
+                decision_engine=self._decision_engine,
+                policy_engine=self._policy_engine,
+                objective_manager=self._objective_manager,
+                health_monitor=self._health_monitor,
+                limit_watcher=self._limit_watcher,
+                staleness_monitor=self._staleness_monitor,
+            )
+            if storage is not None
+            else None
         )
 
         self._last_startup_report: StartupReconciliationReport | None = None
@@ -352,6 +414,26 @@ class SwarmDaemon:
         return self._policy_engine
 
     @property
+    def health_monitor(self) -> HealthMonitor:
+        return self._health_monitor
+
+    @property
+    def governor(self) -> ResourceGovernor:
+        return self._governor
+
+    @property
+    def limit_watcher(self) -> LimitWatcher:
+        return self._limit_watcher
+
+    @property
+    def staleness_monitor(self) -> StalenessMonitor | None:
+        return self._staleness_monitor
+
+    @property
+    def preflight_enabled(self) -> bool:
+        return self._preflight
+
+    @property
     def evaluation_gateway(self) -> EvaluationGateway:
         return self._evaluation_gateway
 
@@ -378,7 +460,17 @@ class SwarmDaemon:
     ) -> StartupReconciliationReport:
         """Reconcile storage logs, pending effects, and all drivers' trust journals on boot."""
         storage_report: ReconciliationReport | None = None
+        recovered: dict[RunId, RunRecoveryReport] = {}
         if self._storage is not None:
+            # Rebind surviving sessions by label before pending effects are re-dispatched, so a
+            # reconciled send/stop reaches the right session (M6-T5, ADR 0013).
+            candidates = (
+                tuple(active_run_ids)
+                if active_run_ids is not None
+                else self._discover_active_run_ids()
+            )
+            if self._recovery is not None and self._recover_runs:
+                self._recovery.rebind_sessions(candidates)
             probe = (
                 self._session_port if isinstance(self._session_port, ReconciliationProbe) else None
             )
@@ -393,10 +485,15 @@ class SwarmDaemon:
             tuple(active_run_ids) if active_run_ids is not None else self._discover_active_run_ids()
         )
         trust_reports = self._agent_manager.reconcile_trust(active_run_ids=resolved_active)
+        if self._storage is not None and self._recovery is not None and self._recover_runs:
+            for rid in resolved_active:
+                if self._storage.last_seq(rid) > 0:
+                    recovered[rid] = self._recovery.recover(rid)
         report = StartupReconciliationReport(
             storage_report=storage_report,
             active_run_ids=resolved_active,
             trust_reports=trust_reports,
+            recovered_runs=recovered,
         )
         self._last_startup_report = report
         return report
@@ -408,6 +505,10 @@ class SwarmDaemon:
         self._decision_engine.close()
         self._objective_manager.close()
         self._interaction_engine.close()
+        self._health_monitor.close()
+        if self._staleness_monitor is not None:
+            self._staleness_monitor.close()
+        self._limit_watcher.close()
         self._scheduler.close()
 
 

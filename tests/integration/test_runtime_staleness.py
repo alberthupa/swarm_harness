@@ -1,0 +1,404 @@
+"""M6-T3 integration: runtime staleness detectors + policy recovery ladder (arch §10.2.2, ADR 0011).
+
+DoD: a fake clock drives idle/stall fixtures; recovery actions are asserted. Plus the M6-T1
+follow-up: an agent exiting before approving the current revision aborts the `swarm_debate` run.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from swarm_harness.adapters.harness_fake import FakeHarnessDriver
+from swarm_harness.adapters.session_fake import FakeSessionAdapter
+from swarm_harness.core.daemon import SwarmDaemon
+from swarm_harness.core.domain import (
+    Actor,
+    ActorKind,
+    CommandId,
+    CommandReply,
+    CommandStatus,
+    Envelope,
+    EnvelopeId,
+    Event,
+    PrimitiveMode,
+    RunId,
+    SessionEvent,
+    SessionEventKind,
+    SessionState,
+    StalenessThresholds,
+)
+from swarm_harness.core.kernel import ManualClock
+from swarm_harness.presets import load_preset
+
+USER = Actor(kind=ActorKind.USER, id="albert")
+INTAKE = Actor(kind=ActorKind.SWARM_AGENT, id="intake-1")
+
+THRESHOLDS = StalenessThresholds(
+    watch_interval_s=10.0,
+    idle_no_progress_s=60.0,
+    working_no_progress_s=120.0,
+    no_liveness_s=1000.0,
+    token_burn_without_progress=10_000,
+    repeated_output_count=3,
+    phase_grace_s=20.0,
+)
+
+
+class _Run:
+    def __init__(
+        self,
+        tmp_path: Path,
+        *,
+        thresholds: StalenessThresholds = THRESHOLDS,
+        policy_config: dict[str, Any] | None = None,
+        agents: tuple[str, ...] = ("ada", "bo"),
+        preset: dict[str, Any] | None = None,
+        run_id: str = "run_stale",
+    ) -> None:
+        self.ws = tmp_path / "ws"
+        self.ws.mkdir(exist_ok=True)
+        self.clock = ManualClock()
+        self.sessions = FakeSessionAdapter()
+        harnesses = ("fake", "claude", "codex", "agy", "opencode")
+        self.daemon = SwarmDaemon(
+            storage=None,
+            session_port=self.sessions,
+            drivers={h: FakeHarnessDriver(h) for h in harnesses},
+            clock=self.clock,
+            staleness=thresholds,
+        )
+        self.run = RunId(run_id)
+        self._seq = 0
+        self.send(
+            "albert",
+            "run.create",
+            {"aim": "aim", "approval_mode": "autonomous"},
+            kind=ActorKind.USER,
+        )
+        self.daemon.objective_manager.start_intake(self.run, actor=USER, spawn_agents=False)
+        if preset is not None:
+            objective = preset["objective"]
+            config = preset["config"]
+        else:
+            objective = {"statement": "s"}
+            config = {
+                "topology": "blackboard",
+                "interaction": "peer_review",
+                "decision": "unanimity",
+                "control_policy": "static",
+                "control_policy_config": {
+                    "phases": [{"decide_on_exit": True}],
+                    **(policy_config or {}),
+                },
+                "agents": [
+                    {
+                        "agent_id": a,
+                        "harness": "fake",
+                        "model": "default",
+                        "options": {"cwd": str(self.ws)},
+                    }
+                    for a in agents
+                ],
+            }
+        self.send("intake-1", "objective.propose", objective, mode=PrimitiveMode.PROPOSAL)
+        reply = self.send("intake-1", "config.propose", config, mode=PrimitiveMode.PROPOSAL)
+        assert reply.status is CommandStatus.ACCEPTED, reply.reason
+        assert self.proj().run_state.status == "running"
+
+    def send(
+        self,
+        actor_id: str,
+        primitive: str,
+        params: dict[str, Any],
+        *,
+        kind: ActorKind = ActorKind.SWARM_AGENT,
+        mode: PrimitiveMode = PrimitiveMode.COMMAND,
+    ) -> CommandReply:
+        self._seq += 1
+        return self.daemon.bus.dispatch(
+            Envelope(
+                envelope_id=EnvelopeId(f"env_t_{self._seq:04d}"),
+                command_id=CommandId(f"cmd_t_{self._seq:04d}"),
+                run_id=self.run,
+                actor=Actor(kind=kind, id=actor_id),
+                mode=mode,
+                primitive=primitive,
+                params=params,
+            )
+        )
+
+    def proj(self) -> Any:
+        return self.daemon.bus.state_store.projections(self.run)
+
+    def session_state(self, agent_id: str, state: SessionState, *, reason: str = "") -> None:
+        sid = self.daemon.agent_manager.session_id_for(self.run, agent_id)
+        assert sid is not None
+        self._seq += 1
+        self.daemon.agent_manager.ingest_session_event(
+            SessionEvent(
+                seq=self._seq,
+                session_id=sid,
+                kind=SessionEventKind.STATUS,
+                run_id=self.run,
+                state=state,
+                reason=reason or None,
+            ),
+            agent_id=agent_id,
+        )
+
+    def usage(self, agent_id: str, tokens: int) -> None:
+        self.send(
+            "usage_meter",
+            "agent.usage",
+            {"agent_id": agent_id, "input_tokens": tokens, "output_tokens": 0},
+            kind=ActorKind.SERVICE,
+        )
+
+    def advance(self, seconds: float) -> None:
+        """Advance in watch-interval steps so the periodic timer fires like real time."""
+        remaining = seconds
+        while remaining > 0:
+            step = min(remaining, THRESHOLDS.watch_interval_s)
+            self.clock.advance(step)
+            self.daemon.scheduler.tick()
+            remaining -= step
+
+    def events(self, event_type: str) -> list[Event]:
+        return [e for e in self.daemon.bus.event_log.events(self.run) if e.type == event_type]
+
+    def nudges(self, agent_id: str) -> list[Event]:
+        return [e for e in self.events("agent.nudged") if e.payload["agent_id"] == agent_id]
+
+    def health(self, agent_id: str) -> list[tuple[str, str]]:
+        return [
+            (str(e.payload["new_state"]), str(e.payload.get("detector")))
+            for e in self.events("agent.health.changed")
+            if e.payload["agent_id"] == agent_id
+        ]
+
+    def close(self) -> None:
+        self.daemon.close()
+
+
+@pytest.fixture
+def run(tmp_path: Path) -> Any:
+    r = _Run(tmp_path)
+    yield r
+    r.close()
+
+
+@pytest.mark.integration
+def test_idle_stall_climbs_nudge_interrupt_restart_and_progress_resets(run: _Run) -> None:
+    run.session_state("ada", SessionState.IDLE)
+    run.session_state("bo", SessionState.IDLE)
+
+    # Grace (20s) + idle threshold (60s) not reached yet: no alerts.
+    run.advance(50.0)
+    assert run.health("ada") == []
+
+    # bo keeps making progress; ada does not.
+    run.send("bo", "blackboard.post", {"topic": "finding", "body": "x"})
+    run.advance(20.0)  # t=70: ada idle 70s without progress
+    assert run.health("ada") == [("stalled", "idle_no_progress")]
+    assert run.health("bo") == []
+    (nudge,) = run.nudges("ada")
+    assert nudge.payload == {
+        "agent_id": "ada",
+        "prompt": nudge.payload["prompt"],
+        "interrupt": False,
+    }
+
+    run.advance(60.0)  # still stalled for another window -> next rung: interrupt
+    nudges = run.nudges("ada")
+    assert [n.payload["interrupt"] for n in nudges] == [False, True]
+
+    run.advance(60.0)  # next rung: restart
+    assert [e.payload["agent_id"] for e in run.events("agent.restarted")] == ["ada"]
+    snap = run.proj().health.agents["ada"]
+    assert snap["state"] == "stalled"
+    assert snap["alerts"] == 3
+
+    # Progress resumes -> healthy -> ladder resets: the next stall starts with a nudge again.
+    run.send("ada", "candidate.publish", {"candidate_id": "doc", "summary": "d1"})
+    assert run.health("ada")[-1] == ("healthy", "progress")
+    assert run.proj().health.agents["ada"]["alerts"] == 0
+    run.advance(70.0)
+    assert run.nudges("ada")[-1].payload["interrupt"] is False
+    assert len(run.nudges("ada")) == 3
+
+
+@pytest.mark.integration
+def test_blocked_escalates_immediately_and_recovers_on_unblock(run: _Run) -> None:
+    run.session_state("bo", SessionState.BLOCKED, reason="permission prompt")
+    assert run.health("bo") == [("blocked", "blocked")]
+    (esc,) = run.events("run.escalated")
+    assert "bo" in esc.payload["reason"]
+    assert esc.payload["severity"] == "critical"
+    # Blocked is never nudged or re-alerted, however long it lasts.
+    run.advance(300.0)
+    assert run.health("bo") == [("blocked", "blocked")]
+    assert run.nudges("bo") == []
+    assert run.nudges("ada"), "the non-blocked idle peer is still treated as stalled"
+    run.session_state("bo", SessionState.WORKING)
+    assert run.health("bo")[-1] == ("healthy", "blocked")
+
+
+@pytest.mark.integration
+def test_working_without_progress_and_token_burn_are_stalls(run: _Run) -> None:
+    run.session_state("ada", SessionState.WORKING)
+    run.session_state("bo", SessionState.WORKING)
+    run.usage("bo", 12_000)
+    run.advance(30.0)  # past grace; bo burned tokens with no progress
+    assert run.health("bo") == [("stalled", "token_burn_no_progress")]
+    assert run.health("ada") == []
+    run.advance(100.0)  # ada working 130s without progress (threshold 120)
+    assert run.health("ada")[0] == ("stalled", "working_no_progress")
+
+
+@pytest.mark.integration
+def test_repeated_heartbeat_marker_is_a_stall_and_new_marker_is_progress(run: _Run) -> None:
+    monitor = run.daemon.staleness_monitor
+    assert monitor is not None
+    sid = run.daemon.agent_manager.session_id_for(run.run, "ada")
+    assert sid is not None
+    run.session_state("ada", SessionState.WORKING)
+    run.advance(20.0)
+    for _ in range(3):
+        monitor.record_heartbeat(
+            run.run, "ada", session_id=sid, status="working", progress_marker="m1"
+        )
+    run.advance(10.0)
+    assert run.health("ada") == [("stalled", "repeated_output")]
+    monitor.record_heartbeat(run.run, "ada", session_id=sid, status="working", progress_marker="m2")
+    assert run.health("ada")[-1] == ("healthy", "progress")
+
+
+@pytest.mark.integration
+def test_unresponsive_ladder_skips_inapplicable_rungs_and_escalates_once(tmp_path: Path) -> None:
+    r = _Run(
+        tmp_path,
+        agents=("ada",),
+        policy_config={
+            "recovery": {"ladders": {"unresponsive": ["replace", "reduce", "escalate"]}}
+        },
+    )
+    try:
+        r.session_state("ada", SessionState.LOST, reason="holder_lost")
+        assert r.health("ada") == [("unresponsive", "session_lost")]
+        # No replacement configured and roster at min_agents: straight to escalate.
+        assert r.events("pairing.replaced") == []
+        assert [e.payload["severity"] for e in r.events("run.escalated")] == ["warning"]
+    finally:
+        r.close()
+
+
+@pytest.mark.integration
+def test_replace_rung_uses_configured_replacement_pairing(tmp_path: Path) -> None:
+    r = _Run(
+        tmp_path,
+        policy_config={
+            "recovery": {
+                "ladders": {"stalled": ["replace"]},
+                "replacements": {"ada": {"harness": "codex", "model": "sol"}},
+            }
+        },
+    )
+    try:
+        r.session_state("ada", SessionState.IDLE)
+        r.session_state("bo", SessionState.IDLE)
+        r.send("bo", "blackboard.post", {"topic": "t", "body": "b"})
+        r.advance(70.0)
+        (replaced,) = r.events("pairing.replaced")
+        assert replaced.payload["agent_id"] == "ada"
+        assert (replaced.payload["harness"], replaced.payload["model"]) == ("codex", "sol")
+        assert r.proj().roster.agents["ada"].harness == "codex"
+    finally:
+        r.close()
+
+
+@pytest.mark.integration
+def test_protocol_specific_thresholds_give_phase_aware_grace(tmp_path: Path) -> None:
+    lenient = StalenessThresholds(
+        watch_interval_s=10.0,
+        idle_no_progress_s=60.0,
+        phase_grace_s=20.0,
+        by_protocol={"peer_review": {"idle_no_progress_s": 600.0}},
+    )
+    r = _Run(tmp_path, thresholds=lenient)
+    try:
+        r.session_state("ada", SessionState.IDLE)
+        r.advance(300.0)
+        assert r.health("ada") == []
+        r.send("albert", "interaction.switch", {"protocol": "deliberation"}, kind=ActorKind.USER)
+        r.advance(10.0)
+        assert r.health("ada")[0] == ("stalled", "idle_no_progress")
+    finally:
+        r.close()
+
+
+@pytest.mark.integration
+def test_commanded_kill_is_not_reported_as_unresponsive(run: _Run) -> None:
+    reply = run.send("albert", "agent.kill", {"agent_id": "bo"}, kind=ActorKind.USER)
+    assert reply.status is CommandStatus.ACCEPTED, reply.reason
+    run.advance(200.0)
+    assert run.health("bo") == []
+
+
+# --- M6-T1 follow-up: prototype exit-before-approval ---------------------------------------
+
+
+def _debate(tmp_path: Path) -> _Run:
+    ws = tmp_path / "ws"
+    ws.mkdir(exist_ok=True)
+    preset = load_preset("swarm_debate", workspace=str(ws))
+    return _Run(tmp_path, preset=preset, run_id="run_debate_exit")
+
+
+@pytest.mark.integration
+def test_swarm_debate_aborts_when_a_peer_exits_before_approving(tmp_path: Path) -> None:
+    r = _debate(tmp_path)
+    try:
+        r.send("ada", "candidate.publish", {"candidate_id": "brief", "summary": "Draft 1"})
+        r.send("di", "candidate.approve", {"candidate_id": "brief", "revision": 1})
+        r.session_state("bo", SessionState.EXITED, reason="exit_code=1")
+
+        proj = r.proj()
+        assert proj.run_state.status == "terminated"
+        assert proj.run_state.outcome == "aborted"
+        (term,) = r.events("run.terminated")
+        assert "bo" in term.payload["reason"]
+        assert "before approving" in term.payload["reason"]
+    finally:
+        r.close()
+
+
+@pytest.mark.integration
+def test_swarm_debate_continues_when_exiting_peer_already_approved(tmp_path: Path) -> None:
+    r = _debate(tmp_path)
+    try:
+        r.send("ada", "candidate.publish", {"candidate_id": "brief", "summary": "Draft 1"})
+        r.send("bo", "candidate.approve", {"candidate_id": "brief", "revision": 1})
+        r.session_state("bo", SessionState.EXITED, reason="exit_code=0")
+        assert r.proj().run_state.status == "running"
+        assert r.events("run.terminated") == []
+    finally:
+        r.close()
+
+
+@pytest.mark.integration
+def test_phase_grace_suppresses_alerts_right_after_phase_start(tmp_path: Path) -> None:
+    short = StalenessThresholds(
+        watch_interval_s=10.0, idle_no_progress_s=5.0, phase_grace_s=35.0, no_liveness_s=1000.0
+    )
+    r = _Run(tmp_path, thresholds=short)
+    try:
+        r.session_state("ada", SessionState.IDLE)
+        r.advance(30.0)
+        assert r.health("ada") == []
+        r.advance(10.0)
+        assert r.health("ada")[0] == ("stalled", "idle_no_progress")
+    finally:
+        r.close()

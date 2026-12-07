@@ -8,6 +8,7 @@ from typing import Any
 
 from swarm_harness.core.domain import (
     ACTIVE_AGENT_STATES,
+    INTERACTION_CLOCK_TIMER_KIND,
     Actor,
     ActorKind,
     AgentDirective,
@@ -35,6 +36,7 @@ from swarm_harness.core.kernel import (
     KernelScheduler,
     PluginRegistry,
     ReadOnlyPluginContext,
+    internal_command_ids,
     validate_plugin_effects,
 )
 
@@ -59,6 +61,9 @@ def _reject(ctx: CommandContext, *, reason: str, error_code: str) -> HandlerOutp
     )
 
 
+_INTERACTION_CLOCK_TIMER_ID = "interaction_clock"
+
+
 def _validate_config_against_schema(
     config: Mapping[str, Any],
     schema: Mapping[str, Any],
@@ -79,6 +84,12 @@ def _validate_config_against_schema(
             minimum = spec.get("minimum")
             if isinstance(minimum, int) and val < minimum:
                 return f"Config field '{key}' must be >= {minimum}, got {val}"
+        elif expected_type == "number":
+            if isinstance(val, bool) or not isinstance(val, (int, float)):
+                return f"Config field '{key}' must be a number"
+            exclusive_min = spec.get("exclusiveMinimum")
+            if isinstance(exclusive_min, (int, float)) and val <= exclusive_min:
+                return f"Config field '{key}' must be > {exclusive_min}, got {val}"
         elif expected_type == "boolean" and not isinstance(val, bool):
             return f"Config field '{key}' must be a boolean"
         elif expected_type == "string" and not isinstance(val, str):
@@ -162,8 +173,27 @@ class InteractionProtocolEngine:
         with self._seq_lock:
             seq = self._cmd_seq_by_run.get(run_id, 0) + 1
             self._cmd_seq_by_run[run_id] = seq
-        token = f"{run_id}_{prefix}_{seq:06d}"
-        return EnvelopeId(f"env_{token}"), CommandId(f"cmd_{token}")
+        return internal_command_ids(self._bus, run_id, prefix, seq)
+
+    def _arm_interaction_clock(self, run_id: RunId, config: Mapping[str, Any]) -> None:
+        """(Re)arm the periodic protocol clock when the config asks for one (arch §17.3)."""
+        self._disarm_interaction_clock(run_id)
+        interval = config.get("clock_interval_seconds")
+        if self._scheduler is None or isinstance(interval, bool):
+            return
+        if not isinstance(interval, (int, float)) or interval <= 0:
+            return
+        self._scheduler.schedule_timer(
+            run_id,
+            timer_id=_INTERACTION_CLOCK_TIMER_ID,
+            kind=INTERACTION_CLOCK_TIMER_KIND,
+            delay_seconds=float(interval),
+            interval_seconds=float(interval),
+        )
+
+    def _disarm_interaction_clock(self, run_id: RunId) -> None:
+        if self._scheduler is not None:
+            self._scheduler.cancel_timer(_INTERACTION_CLOCK_TIMER_ID, run_id=run_id)
 
     def _make_context(self, run_id: RunId) -> ReadOnlyPluginContext:
         proj = self._bus.state_store.projections(run_id)
@@ -290,6 +320,39 @@ class InteractionProtocolEngine:
             elif isinstance(effect, Done):
                 self._deactivation_results.setdefault(run_id, []).append(effect.result)
 
+    def restore(self, run_id: RunId) -> str | None:
+        """Re-activate the run's interaction plugin after a daemon restart (M6-T5, ADR 0013).
+
+        Activation and the events since the last `interaction.switched` are replayed into the
+        plugin to rebuild its bookkeeping; their effects are discarded because they were applied
+        before the crash. The interaction clock is re-armed.
+        """
+        events = self._bus.event_log.events(run_id)
+        if any(e.type == "run.terminated" for e in events):
+            return None
+        switches = [e for e in events if e.type == "interaction.switched"]
+        if not switches:
+            return None
+        last = switches[-1]
+        plugin = self._registry.get(PluginKind.INTERACTION, str(last.payload["protocol"]))
+        if plugin is None:
+            return None
+        raw_cfg = last.payload.get("config")
+        cfg = dict(raw_cfg) if isinstance(raw_cfg, Mapping) else {}
+        self._active_plugins[run_id] = plugin
+        self._active_configs[run_id] = cfg
+        ctx = self._make_context(run_id)
+        validate_plugin_effects(plugin.on_activate(ctx, cfg))
+        for ev in events:
+            if ev.seq <= last.seq or ev.type in {
+                "phase.exit_condition_met",
+                "agent.directive.sent",
+            }:
+                continue
+            validate_plugin_effects(plugin.on_event(ctx, ev))
+        self._arm_interaction_clock(run_id, cfg)
+        return plugin.id
+
     def _on_committed_event(self, event: Event) -> None:
         # Ignore self-generated directive/exit events to avoid feedback loops.
         if event.type in {"phase.exit_condition_met", "agent.directive.sent"}:
@@ -313,10 +376,15 @@ class InteractionProtocolEngine:
             self._active_plugins[run_id] = plugin
             self._active_configs[run_id] = cfg
 
+            self._arm_interaction_clock(run_id, cfg)
+
             act_ctx = self._make_context(run_id)
             act_effects = validate_plugin_effects(plugin.on_activate(act_ctx, cfg))
             self._apply_effects(run_id, plugin, act_effects, trigger_event=event)
             return
+
+        if event.type == "run.terminated":
+            self._disarm_interaction_clock(run_id)
 
         active = self._active_plugins.get(run_id)
         if active is None:

@@ -29,6 +29,7 @@ from swarm_harness.core.kernel.bus import (
     EmittedEvent,
     HandlerOutput,
 )
+from swarm_harness.core.kernel.ids import internal_command_ids
 
 SchedulerListener = Callable[[Event], None]
 
@@ -162,8 +163,7 @@ class KernelScheduler:
         with self._lock:
             seq = self._cmd_seq_by_run.get(run_id, 0) + 1
             self._cmd_seq_by_run[run_id] = seq
-        token = f"{run_id}_{prefix}_{seq:06d}"
-        return EnvelopeId(f"env_{token}"), CommandId(f"cmd_{token}")
+        return internal_command_ids(self._bus, run_id, prefix, seq)
 
     def _handle_deadline_reached(self, ctx: CommandContext) -> HandlerOutput:
         params = ctx.envelope.params

@@ -262,6 +262,9 @@ class ConfigRevision:
     agents: tuple[Mapping[str, Any], ...] = ()
     control_policy: str | None = None
     evaluators: tuple[Mapping[str, Any], ...] = ()
+    interaction_config: Mapping[str, Any] = field(default_factory=lambda: MappingProxyType({}))
+    decision_config: Mapping[str, Any] = field(default_factory=lambda: MappingProxyType({}))
+    control_policy_config: Mapping[str, Any] = field(default_factory=lambda: MappingProxyType({}))
     author_id: str = ""
     author_kind: str = ""
     at_seq: int = 0
@@ -272,6 +275,11 @@ class ConfigRevision:
     def __post_init__(self) -> None:
         object.__setattr__(self, "agents", tuple(_freeze_mapping(a) for a in self.agents))
         object.__setattr__(self, "evaluators", tuple(_freeze_mapping(e) for e in self.evaluators))
+        object.__setattr__(self, "interaction_config", _freeze_mapping(self.interaction_config))
+        object.__setattr__(self, "decision_config", _freeze_mapping(self.decision_config))
+        object.__setattr__(
+            self, "control_policy_config", _freeze_mapping(self.control_policy_config)
+        )
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -282,6 +290,9 @@ class ConfigRevision:
             "agents": [copy.deepcopy(dict(a)) for a in self.agents],
             "control_policy": self.control_policy,
             "evaluators": [copy.deepcopy(dict(e)) for e in self.evaluators],
+            "interaction_config": copy.deepcopy(dict(self.interaction_config)),
+            "decision_config": copy.deepcopy(dict(self.decision_config)),
+            "control_policy_config": copy.deepcopy(dict(self.control_policy_config)),
             "author_id": self.author_id,
             "author_kind": self.author_kind,
             "at_seq": self.at_seq,
@@ -302,6 +313,9 @@ class ConfigRevision:
                 str(data["control_policy"]) if data.get("control_policy") is not None else None
             ),
             evaluators=tuple(dict(e) for e in data.get("evaluators", ())),
+            interaction_config=dict(data.get("interaction_config", {})),
+            decision_config=dict(data.get("decision_config", {})),
+            control_policy_config=dict(data.get("control_policy_config", {})),
             author_id=str(data.get("author_id", "")),
             author_kind=str(data.get("author_kind", "")),
             at_seq=int(data.get("at_seq", 0)),

@@ -8,6 +8,7 @@ from typing import Any
 
 from swarm_harness.core.domain import (
     ACTIVE_AGENT_STATES,
+    SPAWNABLE_VERDICTS,
     Actor,
     ActorKind,
     AgentLifecycleState,
@@ -20,13 +21,16 @@ from swarm_harness.core.domain import (
     EventId,
     HarnessDriverError,
     HarnessDriverPort,
+    HealthVerdict,
     InvalidAgentTransitionError,
     PrimitiveMode,
     RunId,
+    RunProjectionSet,
     SessionEvent,
     SessionEventKind,
     SessionPort,
     TrustReconciliationReport,
+    pairing_key,
     parse_agent_state,
     session_state_to_agent_state,
     validate_agent_transition,
@@ -39,6 +43,7 @@ from swarm_harness.core.kernel import (
     PendingEffectSpec,
     SessionSpawnEffectDispatcher,
     build_launch_request,
+    internal_command_ids,
     serialize_spawn_spec,
 )
 
@@ -68,6 +73,22 @@ def _reject(
     )
 
 
+DEFAULT_NUDGE_PROMPT = (
+    "Health check from the swarm supervisor: no progress has been observed from you recently. "
+    "Re-read the shared state, then continue your task or report what blocks you."
+)
+
+
+def _continuation_effect(agent_id: str, text: str) -> PendingEffectSpec:
+    """Post-spawn continuation prompt; resolves the *new* session at dispatch time."""
+    return PendingEffectSpec(
+        kind="session.send",
+        target_id=agent_id,
+        payload={"agent_id": agent_id, "text": text, "wait_until_idle": True, "force": False},
+        supports_dedup=False,
+    )
+
+
 class AgentManager:
     """Manages agent lifecycle transitions and session-port dispatch strictly via CommandBus.
 
@@ -85,8 +106,10 @@ class AgentManager:
         drivers: Mapping[str, HarnessDriverPort] | None = None,
         effect_dispatcher: SessionSpawnEffectDispatcher | None = None,
         attach_dispatcher: bool = True,
+        require_preflight: bool = False,
     ) -> None:
         self._bus = bus
+        self._require_preflight = require_preflight
         self._session_port = session_port
         self._drivers: dict[str, HarnessDriverPort] = dict(drivers) if drivers is not None else {}
         self._dispatcher = (
@@ -113,6 +136,14 @@ class AgentManager:
     def register_driver(self, driver: HarnessDriverPort) -> None:
         """Register an additional HarnessDriverPort."""
         self._drivers[driver.harness_id] = driver
+
+    def rebind_session(self, run_id: RunId, agent_id: str, session_id: str) -> None:
+        """Re-attach a surviving labelled session to its agent (crash recovery, ADR 0013)."""
+        self._dispatcher.rebind(run_id, agent_id, session_id)
+
+    @property
+    def session_port(self) -> SessionPort:
+        return self._session_port
 
     def session_id_for(self, run_id: RunId, agent_id: str) -> str | None:
         """Return the current bound session_id for `(run_id, agent_id)` if known."""
@@ -144,8 +175,7 @@ class AgentManager:
         with self._seq_lock:
             seq = self._seq_counter_by_run.get(run_id, 0) + 1
             self._seq_counter_by_run[run_id] = seq
-        token = f"{run_id}_{prefix}_{seq:06d}"
-        return EnvelopeId(f"env_{token}"), CommandId(f"cmd_{token}")
+        return internal_command_ids(self._bus, run_id, prefix, seq)
 
     def _resolve_session_owner(
         self,
@@ -183,7 +213,12 @@ class AgentManager:
         agent_id: str | None = None,
         cause: EventId | None = None,
     ) -> CommandReply | None:
-        """Translate a SessionPort push event into an `observe_session` primitive on CommandBus."""
+        """Translate a SessionPort push event into an `observe_session` primitive on CommandBus.
+
+        LIMIT events become `limit.detected` submitted by `limit_watcher` (ADR 0012 §1).
+        """
+        if event.kind is SessionEventKind.LIMIT and event.limit is not None:
+            return self._ingest_limit(event, agent_id=agent_id, cause=cause)
         if event.kind not in {
             SessionEventKind.CREATED,
             SessionEventKind.STATUS,
@@ -232,6 +267,38 @@ class AgentManager:
             )
         )
 
+    def _ingest_limit(
+        self,
+        event: SessionEvent,
+        *,
+        agent_id: str | None,
+        cause: EventId | None,
+    ) -> CommandReply | None:
+        run_id, resolved_agent_id = self._resolve_session_owner(event, explicit_agent_id=agent_id)
+        if run_id is None or resolved_agent_id is None or event.limit is None:
+            return None
+        params: dict[str, Any] = {
+            "agent_id": resolved_agent_id,
+            "limit_kind": event.limit.value,
+            "detail": event.reason or event.limit.value,
+            "session_id": event.session_id,
+        }
+        if event.retry_after_s is not None:
+            params["retry_after_seconds"] = float(event.retry_after_s)
+        env_id, cmd_id = self._next_cmd_ids(run_id, "limit")
+        return self._bus.dispatch(
+            Envelope(
+                envelope_id=env_id,
+                command_id=cmd_id,
+                run_id=run_id,
+                actor=Actor(kind=ActorKind.SERVICE, id="limit_watcher"),
+                mode=PrimitiveMode.COMMAND,
+                primitive="limit.detected",
+                params=params,
+                cause=cause,
+            )
+        )
+
     def report_stall(
         self,
         run_id: RunId,
@@ -273,6 +340,8 @@ class AgentManager:
         self,
         run_id: RunId,
         params: Mapping[str, Any],
+        *,
+        health_fields: Mapping[str, Any] | None = None,
     ) -> tuple[EmittedEvent, PendingEffectSpec, dict[str, Any]]:
         agent_id = str(params["agent_id"])
         harness = str(params["harness"])
@@ -300,6 +369,8 @@ class AgentManager:
         }
         if params.get("role") is not None:
             payload["role"] = str(params["role"])
+        if health_fields:
+            payload.update(dict(health_fields))
 
         event = EmittedEvent(event_type="agent.spawned", payload=payload)
         effect = PendingEffectSpec(
@@ -325,17 +396,64 @@ class AgentManager:
         self._bus.register_handler("agents.expand", self._handle_agents_expand)
         self._bus.register_handler("agents.reduce", self._handle_agents_reduce)
         self._bus.register_handler("agent.send", self._handle_agent_send)
+        self._bus.register_handler("agent.nudge", self._handle_agent_nudge)
         self._bus.register_handler("pairing.replace", self._handle_pairing_replace)
         self._bus.register_handler("observe_session", self._handle_observe_session)
         self._bus.register_handler("agent.health.changed", self._handle_agent_health_changed)
 
-    def _roster_for(self, ctx: CommandContext) -> Mapping[str, AgentRecord]:
-        proj = (
+    def _projections_for(self, ctx: CommandContext) -> RunProjectionSet:
+        return (
             ctx.projections
             if ctx.projections is not None
             else self._bus.state_store.projections(ctx.envelope.run_id)
         )
-        return proj.roster.agents
+
+    def _roster_for(self, ctx: CommandContext) -> Mapping[str, AgentRecord]:
+        return self._projections_for(ctx).roster.agents
+
+    def _preflight_gate(
+        self, ctx: CommandContext, params: Mapping[str, Any], *, require_verdict: bool = True
+    ) -> tuple[HandlerOutput | None, dict[str, Any]]:
+        """Defense-in-depth spawn gate on the run's preflight verdicts (ADR 0010 §6)."""
+        options = params.get("options")
+        cwd = (
+            str(options["cwd"])
+            if isinstance(options, Mapping) and options.get("cwd") is not None
+            else None
+        )
+        harness = str(params["harness"])
+        model = str(params["model"])
+        record = self._projections_for(ctx).health.latest_for_pairing(
+            pairing_key(harness, model, cwd)
+        )
+        if record is None:
+            if self._require_preflight and require_verdict:
+                return (
+                    _reject(
+                        ctx,
+                        reason=(
+                            f"No preflight verdict for pairing {harness}/{model} in "
+                            f"'{cwd or ''}'; run health.check first"
+                        ),
+                        error_code="preflight_required",
+                    ),
+                    {},
+                )
+            return None, {}
+        verdict = HealthVerdict(str(record["verdict"]))
+        if verdict not in SPAWNABLE_VERDICTS:
+            return (
+                _reject(
+                    ctx,
+                    reason=(
+                        f"Pairing {harness}/{model} is unhealthy "
+                        f"(check '{record['check_id']}'); refusing to spawn"
+                    ),
+                    error_code="unhealthy_pairing",
+                ),
+                {},
+            )
+        return None, {"health_check_id": str(record["check_id"]), "health_verdict": verdict.value}
 
     def _handle_agent_spawn(self, ctx: CommandContext) -> HandlerOutput:
         agent_id = str(ctx.envelope.params["agent_id"])
@@ -353,9 +471,13 @@ class AgentManager:
             except InvalidAgentTransitionError as exc:
                 return _reject(ctx, reason=str(exc), error_code="invalid_agent_transition")
 
+        gate_reject, health_fields = self._preflight_gate(ctx, ctx.envelope.params)
+        if gate_reject is not None:
+            return gate_reject
         event, effect, result = self._build_spawn_events_and_effect(
             ctx.envelope.run_id,
             ctx.envelope.params,
+            health_fields=health_fields,
         )
         return HandlerOutput(events=(event,), pending_effects=(effect,), result=result)
 
@@ -427,6 +549,26 @@ class AgentManager:
                 reason=f"Unknown agent '{agent_id}'",
                 error_code="agent_not_found",
             )
+        delay = float(params.get("delay_seconds", 0) or 0)
+        if delay < 0:
+            return _reject(
+                ctx, reason="delay_seconds must be >= 0", error_code="invalid_delay_seconds"
+            )
+        if delay > 0:
+            # Backoff retry (ADR 0012 §2): record intent; LimitWatcher arms the timer and the
+            # policy proposes the actual restart when it fires.
+            return HandlerOutput(
+                events=(
+                    EmittedEvent(
+                        event_type="agent.restart.scheduled",
+                        payload={"agent_id": agent_id, "delay_seconds": delay, "reason": reason},
+                    ),
+                ),
+                result={"agent_id": agent_id, "scheduled": True, "delay_seconds": delay},
+            )
+        continuation = (
+            str(params["continuation"]) if params.get("continuation") is not None else None
+        )
 
         driver = self._require_driver(existing.harness)
         relaunch_params: dict[str, Any] = {
@@ -458,17 +600,17 @@ class AgentManager:
             )
         )
 
+        if continuation is not None:
+            effects.append(_continuation_effect(agent_id, continuation))
+        restarted_payload: dict[str, Any] = {
+            "agent_id": agent_id,
+            "reason": reason,
+            "status": AgentLifecycleState.STARTING.value,
+        }
+        if continuation is not None:
+            restarted_payload["continuation"] = continuation
         return HandlerOutput(
-            events=(
-                EmittedEvent(
-                    event_type="agent.restarted",
-                    payload={
-                        "agent_id": agent_id,
-                        "reason": reason,
-                        "status": AgentLifecycleState.STARTING.value,
-                    },
-                ),
-            ),
+            events=(EmittedEvent(event_type="agent.restarted", payload=restarted_payload),),
             pending_effects=tuple(effects),
             result={
                 "agent_id": agent_id,
@@ -508,7 +650,12 @@ class AgentManager:
                     error_code="agent_already_active",
                 )
             seen_ids.add(aid)
-            ev, eff, _ = self._build_spawn_events_and_effect(ctx.envelope.run_id, item)
+            gate_reject, health_fields = self._preflight_gate(ctx, item)
+            if gate_reject is not None:
+                return gate_reject
+            ev, eff, _ = self._build_spawn_events_and_effect(
+                ctx.envelope.run_id, item, health_fields=health_fields
+            )
             events.append(ev)
             effects.append(eff)
             spawned_ids.append(aid)
@@ -617,6 +764,60 @@ class AgentManager:
             result={"agent_id": agent_id, "queued": True},
         )
 
+    def _handle_agent_nudge(self, ctx: CommandContext) -> HandlerOutput:
+        """Non-destructive progress nudge, optionally interrupting first (ADR 0011 §5)."""
+        params = ctx.envelope.params
+        agent_id = str(params["agent_id"])
+        interrupt = bool(params.get("interrupt", False))
+        prompt = str(params.get("prompt") or DEFAULT_NUDGE_PROMPT)
+        existing = self._roster_for(ctx).get(agent_id)
+        if existing is None:
+            return _reject(ctx, reason=f"Unknown agent '{agent_id}'", error_code="agent_not_found")
+        cur_state = parse_agent_state(existing.status)
+        if cur_state not in ACTIVE_AGENT_STATES:
+            return _reject(
+                ctx,
+                reason=f"Cannot nudge agent '{agent_id}' in state '{cur_state.value}'",
+                error_code="agent_not_running",
+            )
+        base: dict[str, Any] = {"agent_id": agent_id}
+        live_sid = self.session_id_for(ctx.envelope.run_id, agent_id)
+        if live_sid is not None:
+            base["session_id"] = live_sid
+        effects: list[PendingEffectSpec] = []
+        if interrupt:
+            effects.append(
+                PendingEffectSpec(
+                    kind="session.interrupt",
+                    target_id=agent_id,
+                    payload=dict(base),
+                    supports_dedup=False,
+                )
+            )
+        effects.append(
+            PendingEffectSpec(
+                kind="session.send",
+                target_id=agent_id,
+                payload={
+                    **base,
+                    "text": prompt,
+                    "wait_until_idle": not interrupt,
+                    "force": interrupt,
+                },
+                supports_dedup=False,
+            )
+        )
+        return HandlerOutput(
+            events=(
+                EmittedEvent(
+                    event_type="agent.nudged",
+                    payload={"agent_id": agent_id, "prompt": prompt, "interrupt": interrupt},
+                ),
+            ),
+            pending_effects=tuple(effects),
+            result={"agent_id": agent_id, "nudged": True, "interrupt": interrupt},
+        )
+
     def _handle_pairing_replace(self, ctx: CommandContext) -> HandlerOutput:
         params = ctx.envelope.params
         agent_id = str(params["agent_id"])
@@ -629,8 +830,23 @@ class AgentManager:
                 error_code="agent_not_found",
             )
 
+        # Continuity (ADR 0012 §3): inherit worktree/options and effort unless overridden.
+        launch_params: dict[str, Any] = dict(params)
+        if not isinstance(params.get("options"), Mapping):
+            launch_params["options"] = dict(existing.options)
+        if params.get("effort") is None and existing.effort is not None:
+            launch_params["effort"] = existing.effort
+        launch_params.pop("continuation", None)
+        launch_params.pop("reason", None)
+        gate_reject, _ = self._preflight_gate(ctx, launch_params, require_verdict=False)
+        if gate_reject is not None:
+            return gate_reject
+        continuation = (
+            str(params["continuation"]) if params.get("continuation") is not None else None
+        )
+
         driver = self._require_driver(harness)
-        plan = driver.resolve_launch(build_launch_request(ctx.envelope.run_id, params))
+        plan = driver.resolve_launch(build_launch_request(ctx.envelope.run_id, launch_params))
 
         resolved_dict = plan.resolved_settings.to_dict()
         descriptor_dict = plan.capability_descriptor.to_dict()
@@ -641,11 +857,7 @@ class AgentManager:
             "harness": harness,
             "model": plan.resolved_settings.resolved_model,
             "reason": str(params.get("reason", "pairing_replaced")),
-            "options": (
-                dict(params.get("options", {}))
-                if isinstance(params.get("options"), Mapping)
-                else {}
-            ),
+            "options": dict(launch_params["options"]),
             "resolved_settings": resolved_dict,
             "capability_descriptor": descriptor_dict,
             "pairing_fingerprint": fingerprint,
@@ -670,6 +882,11 @@ class AgentManager:
                 supports_dedup=True,
             )
         )
+        if launch_params.get("effort") is not None:
+            payload["effort"] = str(launch_params["effort"])
+        if continuation is not None:
+            payload["continuation"] = continuation
+            effects.append(_continuation_effect(agent_id, continuation))
 
         return HandlerOutput(
             events=(
@@ -794,16 +1011,18 @@ class AgentManager:
                 error_code="agent_not_found",
             )
 
+        health_payload: dict[str, Any] = {
+            "agent_id": agent_id,
+            "previous_state": previous_state,
+            "new_state": new_state,
+            "reason": reason,
+        }
+        if params.get("detector") is not None:
+            health_payload["detector"] = str(params["detector"])
+        if isinstance(params.get("evidence"), Mapping):
+            health_payload["evidence"] = dict(params["evidence"])
         emitted: list[EmittedEvent] = [
-            EmittedEvent(
-                event_type="agent.health.changed",
-                payload={
-                    "agent_id": agent_id,
-                    "previous_state": previous_state,
-                    "new_state": new_state,
-                    "reason": reason,
-                },
-            )
+            EmittedEvent(event_type="agent.health.changed", payload=health_payload)
         ]
         if new_state == "stalled":
             emitted.append(

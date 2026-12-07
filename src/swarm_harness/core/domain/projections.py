@@ -29,6 +29,7 @@ PROJECTION_CANDIDATES = "candidates"
 PROJECTION_SHARED_STATE = "shared_state"
 PROJECTION_CONTROL = "control"
 PROJECTION_EVALUATION = "evaluation"
+PROJECTION_HEALTH = "health"
 
 ALL_PROJECTION_NAMES: tuple[str, ...] = (
     PROJECTION_RUN_STATE,
@@ -39,6 +40,7 @@ ALL_PROJECTION_NAMES: tuple[str, ...] = (
     PROJECTION_SHARED_STATE,
     PROJECTION_CONTROL,
     PROJECTION_EVALUATION,
+    PROJECTION_HEALTH,
 )
 
 DEFAULT_REVISIONS: Mapping[str, int] = MappingProxyType(
@@ -85,6 +87,7 @@ class RunStateProjection:
     selected_candidate_id: str | None = None
     applied_count: int = 0
     rejected_count: int = 0
+    recoveries: int = 0
 
     def __post_init__(self) -> None:
         if not isinstance(self.revisions, MappingProxyType):
@@ -119,6 +122,7 @@ class RunStateProjection:
             "selected_candidate_id": self.selected_candidate_id,
             "applied_count": self.applied_count,
             "rejected_count": self.rejected_count,
+            "recoveries": self.recoveries,
         }
 
     @classmethod
@@ -161,6 +165,7 @@ class RunStateProjection:
             ),
             applied_count=int(data.get("applied_count", 0)),
             rejected_count=int(data.get("rejected_count", 0)),
+            recoveries=int(data.get("recoveries", 0)),
         )
 
 
@@ -425,6 +430,7 @@ class BudgetProjection:
     used_total_tokens: int = 0
     used_cost_usd: float = 0.0
     used_turns: int = 0
+    health_probes: int = 0
     by_agent: Mapping[str, AgentUsageRecord] = field(default_factory=lambda: MappingProxyType({}))
 
     def __post_init__(self) -> None:
@@ -452,6 +458,7 @@ class BudgetProjection:
             "used_total_tokens": self.used_total_tokens,
             "used_cost_usd": round(self.used_cost_usd, 10),
             "used_turns": self.used_turns,
+            "health_probes": self.health_probes,
             "by_agent": {aid: rec.to_dict() for aid, rec in sorted(self.by_agent.items())},
         }
 
@@ -475,6 +482,7 @@ class BudgetProjection:
             used_total_tokens=int(data.get("used_total_tokens", 0)),
             used_cost_usd=float(data.get("used_cost_usd", 0.0)),
             used_turns=int(data.get("used_turns", 0)),
+            health_probes=int(data.get("health_probes", 0)),
             by_agent={aid: AgentUsageRecord.from_dict(rec) for aid, rec in raw_agents.items()},
         )
 
@@ -913,6 +921,68 @@ class EvaluationProjection:
         )
 
 
+def _freeze_keyed(data: Mapping[str, Mapping[str, Any]]) -> Mapping[str, Mapping[str, Any]]:
+    if isinstance(data, MappingProxyType):
+        return data
+    return MappingProxyType({str(k): _freeze_mapping(v) for k, v in sorted(data.items())})
+
+
+@dataclass(frozen=True, slots=True)
+class HealthProjection:
+    """Preflight checks/verdicts per pairing and runtime agent health (M6-T2/T3, ADR 0010)."""
+
+    run_id: RunId
+    at_seq: int = 0
+    requests: Mapping[str, Mapping[str, Any]] = field(default_factory=lambda: MappingProxyType({}))
+    results: Mapping[str, Mapping[str, Any]] = field(default_factory=lambda: MappingProxyType({}))
+    latest_by_pairing: Mapping[str, str] = field(default_factory=lambda: MappingProxyType({}))
+    agents: Mapping[str, Mapping[str, Any]] = field(default_factory=lambda: MappingProxyType({}))
+    limits: Mapping[str, Mapping[str, Any]] = field(default_factory=lambda: MappingProxyType({}))
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "limits", _freeze_keyed(self.limits))
+        object.__setattr__(self, "requests", _freeze_keyed(self.requests))
+        object.__setattr__(self, "results", _freeze_keyed(self.results))
+        object.__setattr__(self, "agents", _freeze_keyed(self.agents))
+        if not isinstance(self.latest_by_pairing, MappingProxyType):
+            object.__setattr__(
+                self,
+                "latest_by_pairing",
+                MappingProxyType(
+                    {str(k): str(v) for k, v in sorted(self.latest_by_pairing.items())}
+                ),
+            )
+
+    def latest_for_pairing(self, key: str) -> Mapping[str, Any] | None:
+        check_id = self.latest_by_pairing.get(key)
+        return self.results.get(check_id) if check_id is not None else None
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "run_id": str(self.run_id),
+            "at_seq": self.at_seq,
+            "requests": {k: copy.deepcopy(dict(v)) for k, v in sorted(self.requests.items())},
+            "results": {k: copy.deepcopy(dict(v)) for k, v in sorted(self.results.items())},
+            "latest_by_pairing": dict(sorted(self.latest_by_pairing.items())),
+            "agents": {k: copy.deepcopy(dict(v)) for k, v in sorted(self.agents.items())},
+            "limits": {k: copy.deepcopy(dict(v)) for k, v in sorted(self.limits.items())},
+        }
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, Any]) -> HealthProjection:
+        return cls(
+            run_id=RunId(str(data["run_id"])),
+            at_seq=int(data.get("at_seq", 0)),
+            requests={str(k): dict(v) for k, v in dict(data.get("requests", {})).items()},
+            results={str(k): dict(v) for k, v in dict(data.get("results", {})).items()},
+            latest_by_pairing={
+                str(k): str(v) for k, v in dict(data.get("latest_by_pairing", {})).items()
+            },
+            agents={str(k): dict(v) for k, v in dict(data.get("agents", {})).items()},
+            limits={str(k): dict(v) for k, v in dict(data.get("limits", {})).items()},
+        )
+
+
 @dataclass(frozen=True, slots=True)
 class RunProjectionSet:
     """Coherent bundle of all rebuildable projections at a single sequence number."""
@@ -927,6 +997,7 @@ class RunProjectionSet:
     shared_state: SharedStateProjection
     control: ControlProjection = field(init=False)
     evaluation: EvaluationProjection = field(init=False)
+    health: HealthProjection = field(init=False)
 
     def __init__(
         self,
@@ -940,6 +1011,7 @@ class RunProjectionSet:
         shared_state: SharedStateProjection,
         control: ControlProjection | None = None,
         evaluation: EvaluationProjection | None = None,
+        health: HealthProjection | None = None,
     ) -> None:
         object.__setattr__(self, "run_id", run_id)
         object.__setattr__(self, "at_seq", at_seq)
@@ -961,6 +1033,11 @@ class RunProjectionSet:
             if evaluation is not None
             else EvaluationProjection(run_id=run_id, at_seq=at_seq),
         )
+        object.__setattr__(
+            self,
+            "health",
+            health if health is not None else HealthProjection(run_id=run_id, at_seq=at_seq),
+        )
 
     def as_projection_map(self) -> dict[str, dict[str, Any]]:
         """Serialize as named projection dicts suitable for StoragePort persistence."""
@@ -973,6 +1050,7 @@ class RunProjectionSet:
             PROJECTION_SHARED_STATE: self.shared_state.to_dict(),
             PROJECTION_CONTROL: self.control.to_dict(),
             PROJECTION_EVALUATION: self.evaluation.to_dict(),
+            PROJECTION_HEALTH: self.health.to_dict(),
         }
 
     def to_dict(self) -> dict[str, Any]:
@@ -1011,6 +1089,12 @@ class RunProjectionSet:
             if raw_eval is not None
             else EvaluationProjection(run_id=run_id, at_seq=run_state.at_seq)
         )
+        raw_health = data.get(PROJECTION_HEALTH)
+        health = (
+            HealthProjection.from_dict(raw_health)
+            if raw_health is not None
+            else HealthProjection(run_id=run_id, at_seq=run_state.at_seq)
+        )
         seqs = {
             run_state.at_seq,
             roster.at_seq,
@@ -1020,6 +1104,7 @@ class RunProjectionSet:
             shared_state.at_seq,
             control.at_seq,
             evaluation.at_seq,
+            health.at_seq,
         }
         if len(seqs) != 1:
             msg = f"Inconsistent projection at_seq values for run '{run_id}': {sorted(seqs)}"
@@ -1035,6 +1120,7 @@ class RunProjectionSet:
             shared_state=shared_state,
             control=control,
             evaluation=evaluation,
+            health=health,
         )
 
     @classmethod
@@ -1050,6 +1136,7 @@ __all__ = [
     "PROJECTION_CANDIDATES",
     "PROJECTION_CONTROL",
     "PROJECTION_EVALUATION",
+    "PROJECTION_HEALTH",
     "PROJECTION_ROSTER",
     "PROJECTION_RUN_STATE",
     "PROJECTION_SHARED_STATE",
@@ -1064,6 +1151,7 @@ __all__ = [
     "CandidatesProjection",
     "ControlProjection",
     "EvaluationProjection",
+    "HealthProjection",
     "HypothesisRecord",
     "RosterProjection",
     "RunProjectionSet",

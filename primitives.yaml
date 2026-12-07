@@ -250,6 +250,15 @@ primitives:
         type: array
         items_type: object
         required: false
+      - name: interaction_config
+        type: object
+        required: false
+      - name: decision_config
+        type: object
+        required: false
+      - name: control_policy_config
+        type: object
+        required: false
 
   - name: config.amend
     category: config
@@ -369,6 +378,12 @@ primitives:
       - name: reason
         type: string
         required: false
+      - name: delay_seconds
+        type: number
+        required: false
+      - name: continuation
+        type: string
+        required: false
 
   - name: agents.expand
     category: agents
@@ -460,6 +475,13 @@ primitives:
   # ---------------------------------------------------------------------------
   # Health
   # ---------------------------------------------------------------------------
+      - name: effort
+        type: string
+        required: false
+      - name: continuation
+        type: string
+        required: false
+
   - name: health.check
     category: health
     description: Preflight-check a pairing, model, and working directory before spawning.
@@ -481,6 +503,15 @@ primitives:
         required: false
       - name: probe_timeout_seconds
         type: integer
+        required: false
+      - name: effort
+        type: string
+        required: false
+      - name: options
+        type: object
+        required: false
+      - name: agent_id
+        type: string
         required: false
 
   - name: health.status
@@ -530,6 +561,9 @@ primitives:
         required: true
       - name: prompt
         type: string
+        required: false
+      - name: interrupt
+        type: boolean
         required: false
 
   # ---------------------------------------------------------------------------
@@ -1361,9 +1395,16 @@ primitives:
       - name: new_state
         type: string
         required: true
+        enum: [healthy, degraded, stalled, unresponsive, blocked]
       - name: reason
         type: string
         required: true
+      - name: detector
+        type: string
+        required: false
+      - name: evidence
+        type: object
+        required: false
 
   - name: agent.usage
     category: internal
@@ -1390,6 +1431,80 @@ primitives:
         type: number
         required: false
 
+  - name: health.checked
+    category: internal
+    description: Record a preflight health verdict produced by the health monitor.
+    internal_only: true
+    allowed_service_principals: [health_monitor]
+    default_permissions:
+      user: deny
+      operator: deny
+      swarm_agent: deny
+      policy: deny
+      service: allow
+    params:
+      - name: check_id
+        type: string
+        required: true
+      - name: verdict
+        type: string
+        required: true
+        enum: [healthy, degraded, unhealthy]
+      - name: items
+        type: array
+        items_type: object
+        required: true
+      - name: probe
+        type: object
+        required: false
+      - name: missing_capabilities
+        type: array
+        items_type: string
+        required: false
+      - name: harness_version
+        type: string
+        required: false
+      - name: cache_key
+        type: string
+        required: true
+      - name: cached
+        type: boolean
+        required: true
+      - name: cost_usd
+        type: number
+        required: false
+
+  - name: run.recovered
+    category: internal
+    description: Record that a restarted daemon recovered this run (sessions rebound, timers re-armed, pending jobs reconciled).
+    internal_only: true
+    allowed_service_principals: [recovery_service]
+    default_permissions:
+      user: deny
+      operator: deny
+      swarm_agent: deny
+      policy: deny
+      service: allow
+    params:
+      - name: rebound_sessions
+        type: object
+        required: true
+      - name: lost_agents
+        type: array
+        required: true
+      - name: orphan_sessions
+        type: array
+        required: false
+      - name: rearmed_timers
+        type: array
+        required: true
+      - name: restored_plugins
+        type: object
+        required: true
+      - name: pending_effects
+        type: object
+        required: false
+
   - name: limit.detected
     category: internal
     description: Record a provider or harness limit classified by the session monitor.
@@ -1408,12 +1523,15 @@ primitives:
       - name: limit_kind
         type: string
         required: true
-        enum: [rate_limit, quota_exhausted, context_window, auth_error]
+        enum: [rate_limit, quota_exhausted, context_window_exceeded, model_unavailable, transient_error]
       - name: detail
         type: string
         required: true
       - name: retry_after_seconds
-        type: integer
+        type: number
+        required: false
+      - name: session_id
+        type: string
         required: false
 
   - name: evaluation.completed

@@ -14,6 +14,7 @@ from swarm_harness.core.domain import (
     PluginKind,
     RunId,
     find_verified_independent_evaluation,
+    resolve_revision_stances,
 )
 
 
@@ -40,23 +41,13 @@ def _target_candidates(
 
 
 def _current_revision_approvers(cand: Mapping[str, Any]) -> set[str]:
-    rev = int(cand.get("current_revision", 1))
-    approvals = cand.get("approvals")
-    if not isinstance(approvals, Mapping):
-        return set()
-    return {
-        str(actor_id)
-        for actor_id, info in approvals.items()
-        if isinstance(info, Mapping) and int(info.get("revision", -1)) == rev
-    }
+    """Reviewers whose latest stance on the current revision is approval (M6-T1)."""
+    return set(resolve_revision_stances(cand).approvers)
 
 
 def _has_current_revision_objections(cand: Mapping[str, Any]) -> bool:
-    rev = int(cand.get("current_revision", 1))
-    objections = cand.get("objections")
-    if not isinstance(objections, (list, tuple)):
-        return False
-    return any(isinstance(o, Mapping) and int(o.get("revision", -1)) == rev for o in objections)
+    """True iff some reviewer's latest stance on the current revision is an objection."""
+    return resolve_revision_stances(cand).has_unresolved_objections
 
 
 def _required_voters(state: Mapping[str, Any], config: Mapping[str, Any]) -> list[str]:
@@ -213,6 +204,7 @@ class UnanimityDecisionPlugin(_BaseDecisionPlugin):
             "properties": {
                 "voters": {"type": "array"},
                 "min_voters": {"type": "integer", "minimum": 1},
+                "require_constraints_satisfied": {"type": "boolean"},
             },
         }
 
@@ -223,6 +215,9 @@ class UnanimityDecisionPlugin(_BaseDecisionPlugin):
         candidates: Mapping[str, Mapping[str, Any]],
         config: Mapping[str, Any],
     ) -> DecisionResult:
+        require_constraints = bool(config.get("require_constraints_satisfied", False))
+        raw_evals = ctx.state.get("evaluations")
+        eval_map = raw_evals if isinstance(raw_evals, Mapping) else {}
         voters = _required_voters(ctx.state, config)
         min_voters = int(config.get("min_voters", 1))
         if len(voters) < min_voters:
@@ -236,12 +231,27 @@ class UnanimityDecisionPlugin(_BaseDecisionPlugin):
             )
         voter_set = set(voters)
         qualifying: list[tuple[int, str]] = []
+        vetoed: list[str] = []
         for cid, cand in sorted(candidates.items()):
             if _has_current_revision_objections(cand):
                 continue
             approvers = _current_revision_approvers(cand)
-            if voter_set.issubset(approvers):
-                qualifying.append((int(cand.get("current_revision", 1)), cid))
+            if not voter_set.issubset(approvers):
+                continue
+            if require_constraints and (
+                find_verified_independent_evaluation(
+                    cid,
+                    candidate_author_id=str(cand.get("author_id", "")),
+                    candidate_revision=int(cand.get("current_revision", 1)),
+                    evaluation_results=eval_map,
+                )
+                is None
+            ):
+                # Peers agree, but no independent evaluation of *this* revision passed its
+                # constraints (e.g. document rules, M6-T6): not an acceptable result.
+                vetoed.append(cid)
+                continue
+            qualifying.append((int(cand.get("current_revision", 1)), cid))
 
         if not qualifying:
             return DecisionResult(
@@ -249,7 +259,10 @@ class UnanimityDecisionPlugin(_BaseDecisionPlugin):
                 accepted=False,
                 preserved_candidate_ids=tuple(sorted(candidates.keys())),
                 rationale=(
-                    f"No candidate achieved unanimous approval from voters {voters} "
+                    f"Unanimously approved candidate(s) {vetoed} failed or lack an independent "
+                    "evaluation of their current revision with constraints satisfied"
+                    if vetoed
+                    else f"No candidate achieved unanimous approval from voters {voters} "
                     "on its current revision without objections"
                 ),
             )

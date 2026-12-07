@@ -13,6 +13,12 @@ from swarm_harness.core.kernel.bus import (
     SystemClock,
 )
 from swarm_harness.core.kernel.eventlog import InMemoryEventLog
+from swarm_harness.core.kernel.governor import (
+    PROVIDER_DISPATCH_PRIMITIVES,
+    BudgetReserve,
+    ResourceGovernor,
+)
+from swarm_harness.core.kernel.ids import internal_command_ids
 from swarm_harness.core.kernel.launch import (
     CompositeEffectDispatcher,
     ReportPersistEffectDispatcher,
@@ -62,7 +68,9 @@ from swarm_harness.core.kernel.validation import (
 
 __all__ = [
     "ALLOWED_PLUGIN_EMIT_EVENTS",
+    "PROVIDER_DISPATCH_PRIMITIVES",
     "AuthorityGuard",
+    "BudgetReserve",
     "CommandBus",
     "CommandContext",
     "CommandHandler",
@@ -83,6 +91,7 @@ __all__ = [
     "ReplayEngine",
     "ReplayResult",
     "ReportPersistEffectDispatcher",
+    "ResourceGovernor",
     "RestartReconciler",
     "ScheduledTimer",
     "SchedulerListener",
@@ -94,6 +103,7 @@ __all__ = [
     "deserialize_spawn_spec",
     "fold_events",
     "initial_projections",
+    "internal_command_ids",
     "load_primitive_registry",
     "load_projection_set",
     "parse_and_validate_envelope",

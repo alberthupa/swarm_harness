@@ -33,6 +33,7 @@ from swarm_harness.core.kernel import (
     KernelScheduler,
     PluginRegistry,
     ReadOnlyPluginContext,
+    internal_command_ids,
     validate_plugin_effects,
 )
 
@@ -60,6 +61,27 @@ def _build_policy_state_view(proj: RunProjectionSet) -> dict[str, Any]:
         "decision_protocol": proj.run_state.decision_protocol,
         "selected_candidate_id": proj.run_state.selected_candidate_id,
         "active_agents": active_agents,
+        "roster": {
+            aid: {
+                "harness": rec.harness,
+                "model": rec.model,
+                "effort": rec.effort,
+                "cwd": (str(rec.options["cwd"]) if rec.options.get("cwd") is not None else None),
+                "status": rec.status,
+                "health": rec.health,
+                "limit_fallbacks": (
+                    list(rec.capability_descriptor.limits.fallbacks)
+                    if rec.capability_descriptor is not None
+                    else None
+                ),
+            }
+            for aid, rec in sorted(proj.roster.agents.items())
+        },
+        "pairing_health": {
+            key: str(proj.health.results[cid]["verdict"])
+            for key, cid in sorted(proj.health.latest_by_pairing.items())
+            if cid in proj.health.results
+        },
         "candidates": {cid: rec.to_dict() for cid, rec in proj.candidates.candidates.items()},
         "phases": [p.to_dict() for p in proj.control.phases],
         "decisions": [d.to_dict() for d in proj.control.decisions],
@@ -133,8 +155,7 @@ class ControlPolicyEngine:
         with self._seq_lock:
             seq = self._cmd_seq_by_run.get(run_id, 0) + 1
             self._cmd_seq_by_run[run_id] = seq
-        token = f"{run_id}_{prefix}_{seq:06d}"
-        return EnvelopeId(f"env_{token}"), CommandId(f"cmd_{token}")
+        return internal_command_ids(self._bus, run_id, prefix, seq)
 
     def _make_context(self, run_id: RunId) -> ReadOnlyPluginContext:
         proj = self._bus.state_store.projections(run_id)
@@ -165,6 +186,39 @@ class ControlPolicyEngine:
         self._assert_policy_effects_only(plugin, act_effects, allow_done=False)
         self._dispatch_proposals(run_id, plugin, act_effects, cause=None)
         return plugin
+
+    def restore(self, run_id: RunId) -> str | None:
+        """Re-activate the control policy after a restart and warm-replay its inputs (ADR 0013).
+
+        Effects are discarded: they were proposed (and committed or rejected) before the crash.
+        Replaying rebuilds per-run bookkeeping such as phase-script progress and ladder rungs.
+        """
+        events = self._bus.event_log.events(run_id)
+        if any(e.type == "run.terminated" for e in events):
+            return None
+        proj = self._bus.state_store.projections(run_id)
+        policy_id = proj.control.control_policy
+        if policy_id is None:
+            return None
+        plugin = self._registry.get(PluginKind.CONTROL_POLICY, policy_id)
+        if plugin is None:
+            return None
+        started = [e.seq for e in events if e.type == "phase.started"]
+        if not started:
+            return None
+        cfg = dict(proj.control.control_policy_config)
+        self._active_plugins[run_id] = plugin
+        self._active_configs[run_id] = cfg
+        ctx = self._make_context(run_id)
+        validate_plugin_effects(plugin.on_activate(ctx, cfg))
+        for ev in events:
+            if ev.seq <= started[0] or ev.type in {
+                "primitive.rejected",
+                "primitive.pending_approval",
+            }:
+                continue
+            validate_plugin_effects(plugin.on_event(ctx, ev))
+        return plugin.id
 
     def _assert_policy_effects_only(
         self,

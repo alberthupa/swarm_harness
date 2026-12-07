@@ -104,6 +104,8 @@ ARCH_8_3_CATALOGUE: frozenset[str] = frozenset(
         "agent.usage",
         "limit.detected",
         "evaluation.completed",
+        "health.checked",
+        "run.recovered",
         "deadline.reached",
     }
 )

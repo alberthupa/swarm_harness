@@ -156,9 +156,13 @@ modules =
     swarm_harness.adapters.session_hc
     swarm_harness.adapters.session_fake
     swarm_harness.adapters.harness_codex
+    swarm_harness.adapters.harness_fake
+    swarm_harness.adapters.health_fake
+    swarm_harness.adapters.health_local
     swarm_harness.adapters.storage_memory
     swarm_harness.adapters.storage_sqlite
     swarm_harness.adapters.evaluator_fake
+    swarm_harness.adapters.evaluator_document
     swarm_harness.adapters.evaluator_shell
 
 [importlinter:contract:plugins-are-independent-dimensions]
@@ -172,3 +176,14 @@ modules =
     swarm_harness.plugins.diagnostic
     swarm_harness.plugins.health
     swarm_harness.plugins.policy
+
+[importlinter:contract:presets-are-pure-data]
+name = Presets are pure data and import nothing internal
+type = forbidden
+source_modules =
+    swarm_harness.presets
+forbidden_modules =
+    swarm_harness.core
+    swarm_harness.plugins
+    swarm_harness.adapters
+    swarm_harness.clients

@@ -40,7 +40,7 @@ _VALID_INTERNAL_PARAMS = {
     "agent.health.changed": {
         "agent_id": "a",
         "previous_state": "healthy",
-        "new_state": "stale",
+        "new_state": "stalled",
         "reason": "r",
     },
     "agent.usage": {"agent_id": "a", "input_tokens": 1, "output_tokens": 1, "cost_usd": 0.0},

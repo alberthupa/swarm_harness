@@ -83,6 +83,8 @@ class PrimitiveName(StrEnum):
     AGENT_HEARTBEAT = "agent.heartbeat"
     AGENT_HEALTH_CHANGED = "agent.health.changed"
     AGENT_USAGE = "agent.usage"
+    HEALTH_CHECKED = "health.checked"
+    RUN_RECOVERED = "run.recovered"
     LIMIT_DETECTED = "limit.detected"
     EVALUATION_COMPLETED = "evaluation.completed"
     DEADLINE_REACHED = "deadline.reached"
@@ -150,6 +152,9 @@ class ConfigProposeParams(TypedDict, total=False):
     agents: Required[list[dict[str, Any]]]
     control_policy: NotRequired[str]
     evaluators: NotRequired[list[dict[str, Any]]]
+    interaction_config: NotRequired[dict[str, Any]]
+    decision_config: NotRequired[dict[str, Any]]
+    control_policy_config: NotRequired[dict[str, Any]]
 
 
 class ConfigAmendParams(TypedDict, total=False):
@@ -181,6 +186,8 @@ class AgentKillParams(TypedDict, total=False):
 class AgentRestartParams(TypedDict, total=False):
     agent_id: Required[str]
     reason: NotRequired[str]
+    delay_seconds: NotRequired[int | float]
+    continuation: NotRequired[str]
 
 
 class AgentsExpandParams(TypedDict, total=False):
@@ -204,6 +211,8 @@ class PairingReplaceParams(TypedDict, total=False):
     model: Required[str]
     reason: NotRequired[str]
     options: NotRequired[dict[str, Any]]
+    effort: NotRequired[str]
+    continuation: NotRequired[str]
 
 
 class HealthCheckParams(TypedDict, total=False):
@@ -211,6 +220,9 @@ class HealthCheckParams(TypedDict, total=False):
     model: Required[str]
     working_dir: NotRequired[str]
     probe_timeout_seconds: NotRequired[int]
+    effort: NotRequired[str]
+    options: NotRequired[dict[str, Any]]
+    agent_id: NotRequired[str]
 
 
 class HealthStatusParams(TypedDict, total=False):
@@ -225,6 +237,7 @@ class HealthProbeParams(TypedDict, total=False):
 class AgentNudgeParams(TypedDict, total=False):
     agent_id: Required[str]
     prompt: NotRequired[str]
+    interrupt: NotRequired[bool]
 
 
 class TopologyReconfigureParams(TypedDict, total=False):
@@ -449,6 +462,8 @@ class AgentHealthChangedParams(TypedDict, total=False):
     previous_state: Required[str]
     new_state: Required[str]
     reason: Required[str]
+    detector: NotRequired[str]
+    evidence: NotRequired[dict[str, Any]]
 
 
 class AgentUsageParams(TypedDict, total=False):
@@ -458,11 +473,33 @@ class AgentUsageParams(TypedDict, total=False):
     cost_usd: NotRequired[int | float]
 
 
+class HealthCheckedParams(TypedDict, total=False):
+    check_id: Required[str]
+    verdict: Required[str]
+    items: Required[list[dict[str, Any]]]
+    cache_key: Required[str]
+    cached: Required[bool]
+    probe: NotRequired[dict[str, Any]]
+    missing_capabilities: NotRequired[list[str]]
+    harness_version: NotRequired[str]
+    cost_usd: NotRequired[int | float]
+
+
+class RunRecoveredParams(TypedDict, total=False):
+    rebound_sessions: Required[dict[str, Any]]
+    lost_agents: Required[list[Any]]
+    rearmed_timers: Required[list[Any]]
+    restored_plugins: Required[dict[str, Any]]
+    orphan_sessions: NotRequired[list[Any]]
+    pending_effects: NotRequired[dict[str, Any]]
+
+
 class LimitDetectedParams(TypedDict, total=False):
     agent_id: Required[str]
     limit_kind: Required[str]
     detail: Required[str]
-    retry_after_seconds: NotRequired[int]
+    retry_after_seconds: NotRequired[int | float]
+    session_id: NotRequired[str]
 
 
 class EvaluationCompletedParams(TypedDict, total=False):
@@ -549,6 +586,8 @@ ALL_PRIMITIVE_NAMES: frozenset[str] = frozenset(
         "agent.heartbeat",
         "agent.health.changed",
         "agent.usage",
+        "health.checked",
+        "run.recovered",
         "limit.detected",
         "evaluation.completed",
         "deadline.reached",
@@ -563,8 +602,10 @@ INTERNAL_PRIMITIVE_NAMES: frozenset[str] = frozenset(
         "agent.usage",
         "deadline.reached",
         "evaluation.completed",
+        "health.checked",
         "limit.detected",
         "observe_session",
+        "run.recovered",
     }
 )
 
@@ -638,6 +679,8 @@ PRIMITIVE_PARAM_TYPES: Mapping[str, type[Any]] = MappingProxyType(
         "agent.heartbeat": AgentHeartbeatParams,
         "agent.health.changed": AgentHealthChangedParams,
         "agent.usage": AgentUsageParams,
+        "health.checked": HealthCheckedParams,
+        "run.recovered": RunRecoveredParams,
         "limit.detected": LimitDetectedParams,
         "evaluation.completed": EvaluationCompletedParams,
         "deadline.reached": DeadlineReachedParams,
@@ -684,6 +727,7 @@ __all__ = [
     "EvaluationRequestParams",
     "EvaluationShowParams",
     "HealthCheckParams",
+    "HealthCheckedParams",
     "HealthProbeParams",
     "HealthStatusParams",
     "HypothesisAddParams",
@@ -705,6 +749,7 @@ __all__ = [
     "RunCreateParams",
     "RunForkParams",
     "RunPauseParams",
+    "RunRecoveredParams",
     "RunResumeParams",
     "RunStatusParams",
     "RunTerminateParams",

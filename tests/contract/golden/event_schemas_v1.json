@@ -352,6 +352,16 @@
         "name": "pairing_fingerprint",
         "type": "string",
         "required": false
+      },
+      {
+        "name": "health_check_id",
+        "type": "string",
+        "required": false
+      },
+      {
+        "name": "health_verdict",
+        "type": "string",
+        "required": false
       }
     ]
   },
@@ -396,6 +406,16 @@
       },
       {
         "name": "pairing_fingerprint",
+        "type": "string",
+        "required": false
+      },
+      {
+        "name": "effort",
+        "type": "string",
+        "required": false
+      },
+      {
+        "name": "continuation",
         "type": "string",
         "required": false
       }
@@ -542,6 +562,11 @@
       },
       {
         "name": "session_id",
+        "type": "string",
+        "required": false
+      },
+      {
+        "name": "continuation",
         "type": "string",
         "required": false
       }
@@ -1107,6 +1132,21 @@
         "name": "evaluators",
         "type": "array",
         "required": false
+      },
+      {
+        "name": "interaction_config",
+        "type": "object",
+        "required": false
+      },
+      {
+        "name": "decision_config",
+        "type": "object",
+        "required": false
+      },
+      {
+        "name": "control_policy_config",
+        "type": "object",
+        "required": false
       }
     ]
   },
@@ -1147,6 +1187,21 @@
       {
         "name": "evaluators",
         "type": "array",
+        "required": false
+      },
+      {
+        "name": "interaction_config",
+        "type": "object",
+        "required": false
+      },
+      {
+        "name": "decision_config",
+        "type": "object",
+        "required": false
+      },
+      {
+        "name": "control_policy_config",
+        "type": "object",
         "required": false
       }
     ]
@@ -1595,6 +1650,293 @@
       {
         "name": "max_turns",
         "type": "integer",
+        "required": false
+      }
+    ]
+  },
+  "health.check.requested": {
+    "event_type": "health.check.requested",
+    "schema_version": 1,
+    "fields": [
+      {
+        "name": "check_id",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "harness",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "model",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "working_dir",
+        "type": "string",
+        "required": false
+      },
+      {
+        "name": "effort",
+        "type": "string",
+        "required": false
+      },
+      {
+        "name": "options",
+        "type": "object",
+        "required": false
+      },
+      {
+        "name": "agent_id",
+        "type": "string",
+        "required": false
+      },
+      {
+        "name": "probe_timeout_seconds",
+        "type": "integer",
+        "required": false
+      }
+    ]
+  },
+  "health.checked": {
+    "event_type": "health.checked",
+    "schema_version": 1,
+    "fields": [
+      {
+        "name": "check_id",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "harness",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "model",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "working_dir",
+        "type": "string",
+        "required": false
+      },
+      {
+        "name": "agent_id",
+        "type": "string",
+        "required": false
+      },
+      {
+        "name": "verdict",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "items",
+        "type": "array",
+        "required": true
+      },
+      {
+        "name": "probe",
+        "type": "object",
+        "required": false
+      },
+      {
+        "name": "missing_capabilities",
+        "type": "array",
+        "required": false
+      },
+      {
+        "name": "harness_version",
+        "type": "string",
+        "required": false
+      },
+      {
+        "name": "cache_key",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "cached",
+        "type": "boolean",
+        "required": true
+      },
+      {
+        "name": "cost_usd",
+        "type": "number",
+        "required": false
+      }
+    ]
+  },
+  "agent.health.changed": {
+    "event_type": "agent.health.changed",
+    "schema_version": 1,
+    "fields": [
+      {
+        "name": "agent_id",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "previous_state",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "new_state",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "reason",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "detector",
+        "type": "string",
+        "required": false
+      },
+      {
+        "name": "evidence",
+        "type": "object",
+        "required": false
+      }
+    ]
+  },
+  "agent.nudged": {
+    "event_type": "agent.nudged",
+    "schema_version": 1,
+    "fields": [
+      {
+        "name": "agent_id",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "prompt",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "interrupt",
+        "type": "boolean",
+        "required": true
+      }
+    ]
+  },
+  "limit.detected": {
+    "event_type": "limit.detected",
+    "schema_version": 1,
+    "fields": [
+      {
+        "name": "agent_id",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "limit_kind",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "detail",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "harness",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "model",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "pairing",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "occurrence",
+        "type": "integer",
+        "required": true
+      },
+      {
+        "name": "retry_after_seconds",
+        "type": "number",
+        "required": false
+      },
+      {
+        "name": "session_id",
+        "type": "string",
+        "required": false
+      }
+    ]
+  },
+  "agent.restart.scheduled": {
+    "event_type": "agent.restart.scheduled",
+    "schema_version": 1,
+    "fields": [
+      {
+        "name": "agent_id",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "delay_seconds",
+        "type": "number",
+        "required": true
+      },
+      {
+        "name": "reason",
+        "type": "string",
+        "required": true
+      }
+    ]
+  },
+  "run.recovered": {
+    "event_type": "run.recovered",
+    "schema_version": 1,
+    "fields": [
+      {
+        "name": "epoch",
+        "type": "integer",
+        "required": true
+      },
+      {
+        "name": "rebound_sessions",
+        "type": "object",
+        "required": true
+      },
+      {
+        "name": "lost_agents",
+        "type": "array",
+        "required": true
+      },
+      {
+        "name": "orphan_sessions",
+        "type": "array",
+        "required": false
+      },
+      {
+        "name": "rearmed_timers",
+        "type": "array",
+        "required": true
+      },
+      {
+        "name": "restored_plugins",
+        "type": "object",
+        "required": true
+      },
+      {
+        "name": "pending_effects",
+        "type": "object",
         "required": false
       }
     ]

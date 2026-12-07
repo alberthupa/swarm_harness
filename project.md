@@ -98,7 +98,7 @@ blocked. Update the *Status* and *Reviewed by* columns when a milestone closes.
 | M3 — Session port + `hc` adapter + fake harness | [x] | [x] | PASS | Reviewed & accepted ([M3-check.md](progress/checks/M3-check.md), PASS-WITH-NITS); fake/hc share kit, real-hc e2e 8/8; tag `m3-done` @ `2df409c`. Follow-up nit tracked as M4-T6 |
 | M4 — Execution plane: agents, topology, router, shared state | [x] | [x] | PASS | Reviewed & PASS ([M4-check.md](progress/checks/M4-check.md)); topology/router/shared-state/trust all proven; tag `m4-done` @ `393bb12` |
 | M5 — Control + evaluation planes; first end-to-end loop | [x] | [x] | PASS-WITH-NITS (nits resolved) | Reviewed ([M5-check.md](progress/checks/M5-check.md)); nits #1/#3/#4/#5 fixed, #2 resolved by ADR 0008 & tracked in M8-T5; tag `m5-done` |
-| M6 — Prototype parity, health, limits, durability | [ ] | [ ] | — | |
+| M6 — Prototype parity, health, limits, durability | [x] | [x] | PASS-WITH-NITS (nits resolved) | Reviewed ([M6-check.md](progress/checks/M6-check.md)); finding 1 (departed-peer abort) + nit 2 fixed, nit 3 not reproducible (guarded by test), nit 4 accepted; tag `m6-done` |
 | M7 — Git multi-tree model + workspace manager | [ ] | [ ] | — | |
 | M8 — Cockpit TUI, operator agent, client protocol | [ ] | [ ] | — | |
 | M9 — Full dimension matrix, diagnostics, replay/fork | [ ] | [ ] | — | |
@@ -584,41 +584,65 @@ Reference: arch_summary §7 (lifecycle), §11 (control), §12 (evaluation), §6
 runtime health, provider-limit fallback, and crash recovery. **This is the
 architecture's acceptance test for the spine.**
 
-Status: [ ]
+Status: [~]
 
 Reference: arch_summary §17.3 (prototype mapping), §10.2 (health), §11.1.1
 (limits), §8.5 (durability), §11.4 (failure handling).
 
 **Tasks**
 
-- [ ] **M6-T1 — Prototype-as-config.** Blackboard topology + peer-review
+- [x] **M6-T1 — Prototype-as-config.** Blackboard topology + peer-review
   interaction + unanimity decision + static policy reproducing `swarm-debate.sh`.
   - DoD: integration test asserts the same approve-all-current-revision outcome;
     linked from `progress/M6.md`.
 
-- [ ] **M6-T2 — Preflight `health.check`.** Static checks + bounded response
+- [x] **M6-T2 — Preflight `health.check`.** Static checks + bounded response
   probe + verdict caching + fallback/escalate.
   - DoD: healthy/degraded/unhealthy fixtures; no real phase starts on unhealthy.
 
-- [ ] **M6-T3 — Runtime staleness monitor.** liveness vs progress; detectors;
+- [x] **M6-T3 — Runtime staleness monitor.** liveness vs progress; detectors;
   `agent.heartbeat`/`agent.health.changed`; recovery ladder (nudge/interrupt/
   restart/replace/reduce/escalate) chosen by policy.
   - DoD: fake clock drives idle/stall fixtures; recovery actions asserted.
+  - DoD (from M6-T1, prototype parity): an agent whose session exits before it
+    approved the current revision is detected and handled by the ladder (ends in
+    escalate/abort, like `swarm-debate.sh`); asserted on the `swarm_debate` preset.
 
-- [ ] **M6-T4 — Provider-limit handling.** `limit.*` classification; retry/
+- [x] **M6-T4 — Provider-limit handling.** `limit.*` classification; retry/
   reroute/compact/reduce/escalate; continuity via `pairing.replaced`; budget
   accounting.
   - DoD: limit fixtures through the fallback ladder; continuity preserved; no
   budget leak.
 
-- [ ] **M6-T5 — Crash recovery.** Replay log tail; rebind sessions by label;
+- [x] **M6-T5 — Crash recovery.** Replay log tail; rebind sessions by label;
   reconcile pending jobs.
   - DoD: kill-and-restart-daemon test recovers a run.
+  - DoD (from M6-T1): in-memory kernel timers, including the interaction
+    `interaction_clock` (ADR 0009), are re-armed from the event log on restart.
+
+- [x] **M6-T6 — Prototype content checks as evaluator constraints.** The
+  `swarm-debate.sh` `bb publish` rules the core does not model (document must
+  contain a `## Open questions` heading; an unchanged revision is rejected) become
+  a fake-backed artifact evaluator/constraint wired into the `swarm_debate` preset.
+  - DoD: a revision missing the heading or identical to the previous revision is
+    flagged by the evaluator and cannot be the accepted result; the parity test
+    still passes.
+
+- [x] **M6-T7 — Close leaked SQLite connections in tests.**
+  Some tests never close `SqliteStorageAdapter`, surfacing a non-failing
+  `PytestUnraisableExceptionWarning` at GC. (Correction: the files first named
+  here, `test_restart_reconciliation.py` and `test_storage_sqlite.py`, close via
+  `with`; a tracking probe found the real leaks in `test_end_to_end_loop_fakes.py`,
+  `test_prototype_parity.py`, `test_lifecycle_termination.py`,
+  `test_objective_intake.py`.)
+  - DoD: every test closes its adapters (fixture or context manager);
+    `pytest -W error::pytest.PytestUnraisableExceptionWarning tests/unit
+    tests/module tests/contract` passes.
 
 **Milestone M6 DoD**
-- [ ] Prototype reproduced as a config (the architecture acceptance test).
-- [ ] Health, limits, recovery proven on fakes.
-- [ ] Tag `m6-done` pushed; progress logged.
+- [x] Prototype reproduced as a config (the architecture acceptance test).
+- [x] Health, limits, recovery proven on fakes.
+- [x] Tag `m6-done` pushed; progress logged.
 
 ---
 
