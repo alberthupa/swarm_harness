@@ -32,6 +32,7 @@ from swarm_harness.core.kernel import (
     CommandContext,
     EmittedEvent,
     HandlerOutput,
+    KernelScheduler,
 )
 
 _PRE_RUNNING_STATES: frozenset[RunLifecycleState] = frozenset(
@@ -94,9 +95,11 @@ class ObjectiveManager:
         self,
         bus: CommandBus,
         *,
+        scheduler: KernelScheduler | None = None,
         auto_apply_approved_config: bool = False,
     ) -> None:
         self._bus = bus
+        self._scheduler = scheduler
         self._auto_apply_approved_config = auto_apply_approved_config
         self._cmd_seq = 0
         self._applied_config_revisions: set[tuple[RunId, int]] = set()
@@ -110,7 +113,13 @@ class ObjectiveManager:
         self._bus.register_handler("config.amend", self._handle_config_amend)
         self._bus.register_handler("config.approve", self._handle_config_approve)
         self._bus.register_handler("config.show", self._handle_config_show)
-        self._unsubscribe = self._bus.subscribe(self._on_committed_event)
+        if self._scheduler is not None:
+            self._unsubscribe = self._scheduler.subscribe(
+                self._on_committed_event,
+                event_types=("phase.started",),
+            )
+        else:
+            self._unsubscribe = self._bus.subscribe(self._on_committed_event)
 
     def close(self) -> None:
         """Detach post-commit subscription."""
