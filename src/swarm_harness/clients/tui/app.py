@@ -12,8 +12,8 @@ from __future__ import annotations
 from collections.abc import Callable, Sequence
 from typing import Any
 
+from swarm_harness.clients.command_line import PaletteError, parse_palette
 from swarm_harness.clients.launcher import run_attached
-from swarm_harness.clients.tui.palette import PaletteError, parse_palette
 from swarm_harness.clients.tui.render import render
 from swarm_harness.clients.tui.view_model import CockpitViewModel
 from swarm_harness.sdk import RpcError, Subscription, SwarmClient
@@ -143,12 +143,20 @@ class Cockpit:
         return render(self.vm, width, height, prompt=prompt)
 
 
-def run_cockpit(client: SwarmClient, run_id: str) -> int:  # pragma: no cover - needs a tty
-    """Interactive curses loop around `Cockpit` (`swarm tui RUN`)."""
-    import curses
-
-    cockpit = Cockpit(client, run_id)
+def run_cockpit(
+    client: SwarmClient,
+    run_id: str,
+    *,
+    reconnect: Callable[[], SwarmClient] | None = None,
+) -> int:
+    """`swarm tui RUN`: build the cockpit (with its reconnect factory) and run the curses loop."""
+    cockpit = Cockpit(client, run_id, reconnect=reconnect)
     cockpit.start()
+    return _curses_loop(cockpit)
+
+
+def _curses_loop(cockpit: Cockpit) -> int:  # pragma: no cover - needs a tty
+    import curses
 
     def _loop(screen: Any) -> int:
         curses.curs_set(0)

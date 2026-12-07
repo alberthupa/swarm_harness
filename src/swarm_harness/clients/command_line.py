@@ -1,4 +1,4 @@
-"""Cockpit command palette: typed text -> one registry primitive (M8-T3).
+"""Registry command-line syntax shared by the cockpit palette and the operator (M8-T3, T4).
 
     topology.reconfigure graph=mesh        any registry primitive, `param=value` pairs
     propose interaction.switch protocol=x  same, submitted with mode=proposal

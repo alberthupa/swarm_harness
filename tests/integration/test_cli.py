@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import json
+import threading
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -132,12 +133,44 @@ def test_runs_snapshot_and_status(swarmd: LocalSwarmd) -> None:
 
 
 @pytest.mark.integration
-def test_daemon_stop_is_user_only(swarmd: LocalSwarmd) -> None:
-    code, _ = _swarm(swarmd, "--token", "operator.token", "daemon", "stop")
-    assert code == EXIT_ERROR
-    code, text = _swarm(swarmd, "daemon", "stop")
-    assert code == EXIT_OK and "stopping" in text
-    assert swarmd._stop.is_set()
+def test_daemon_stop_is_user_only_and_reports_success_from_a_running_daemon(
+    tmp_path: Path,
+) -> None:
+    """The real serve loop: stop is acknowledged before the socket closes (M8-check B1)."""
+    server = LocalSwarmd(tmp_path / "state", session="fake").start()
+
+    def serve() -> None:  # what `swarmd` main() does, minus signal handlers
+        try:
+            server.run_until_stopped()
+        finally:
+            server.close()
+
+    loop = threading.Thread(target=serve, daemon=True)
+    loop.start()
+    try:
+        code, _ = _swarm(server, "--token", "operator.token", "daemon", "stop")
+        assert code == EXIT_ERROR
+        assert loop.is_alive()
+        code, text = _swarm(server, "daemon", "stop")
+        assert (code, text) == (EXIT_OK, "swarmd stopped\n")
+        loop.join(timeout=5)
+        assert not loop.is_alive()
+        code, text = _swarm(server, "daemon", "status")
+        assert code == EXIT_REJECTED and "not running" in text
+    finally:
+        server.close()
+
+
+@pytest.mark.integration
+def test_daemon_start_and_stop_as_real_processes(tmp_path: Path) -> None:
+    """Detached swarmd + `daemon stop` end to end, repeated to catch the reply/close race."""
+    state = str(tmp_path / "state")
+    for _ in range(3):
+        out = io.StringIO()
+        assert main(["--state-dir", state, "--session", "fake", "daemon", "start"], out=out) == 0
+        out = io.StringIO()
+        assert main(["--state-dir", state, "daemon", "stop"], out=out) == EXIT_OK, out.getvalue()
+        assert out.getvalue() == "swarmd stopped\n"
 
 
 @pytest.mark.integration

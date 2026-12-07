@@ -14,7 +14,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
-from swarm_harness.clients.tui.palette import PaletteError, parse_palette
+from swarm_harness.clients.command_line import PaletteError, parse_palette
 from swarm_harness.sdk.surface import RegistrySurface, load_surface
 
 TOPOLOGIES = ("isolated", "star", "mesh", "blackboard", "ring", "hierarchy", "sparse", "linear")

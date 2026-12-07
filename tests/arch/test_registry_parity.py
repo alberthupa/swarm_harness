@@ -11,7 +11,7 @@ import pytest
 from scripts.generate_primitive_types import render_generated_primitives
 from scripts.generate_surfaces import render_reference_doc, render_surface
 from swarm_harness.clients.cli.main import CONVENIENCE_COMMANDS, build_parser
-from swarm_harness.clients.tui.palette import SHORTCUTS, complete
+from swarm_harness.clients.command_line import SHORTCUTS, complete
 from swarm_harness.core.api import McpMapping, tool_name
 from swarm_harness.core.domain import (
     ALL_PRIMITIVE_NAMES,

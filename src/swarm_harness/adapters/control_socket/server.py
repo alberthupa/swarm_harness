@@ -21,6 +21,7 @@ from swarm_harness.core.domain import ControlEndpoint
 from swarm_harness.sdk.wire import FrameDecoder, WireError, encode_message
 
 _STOP = object()
+_FLUSH_SECONDS = 2.0
 
 
 class _ClientWorker:
@@ -61,8 +62,11 @@ class _ClientWorker:
             self.stop()
 
     def stop(self) -> None:
+        """Close gracefully: frames already queued (e.g. a shutdown reply) are sent first."""
         self._conn.close()
         self._outbox.put(_STOP)
+        if self._writer.is_alive() and threading.current_thread() is not self._writer:
+            self._writer.join(timeout=_FLUSH_SECONDS)
         with contextlib.suppress(OSError):
             self._sock.shutdown(socket.SHUT_RDWR)
         with contextlib.suppress(OSError):

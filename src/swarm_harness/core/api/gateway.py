@@ -267,7 +267,8 @@ class ControlGateway:
         if method == "events.unsubscribe":
             return self._unsubscribe(conn, params), None
         if method == "daemon.shutdown":
-            return self._shutdown(conn), None
+            # Stop only after the reply is queued, so the caller learns it was accepted.
+            return self._shutdown(conn), self._on_shutdown
         if method in {"initialize", "tools/list", "tools/call"}:
             return self._mcp.call(self, conn, method, params), None
         raise _MethodError(METHOD_NOT_FOUND, f"unknown method '{method}'")
@@ -385,7 +386,6 @@ class ControlGateway:
             raise _MethodError(UNAUTHENTICATED, "only the user may stop swarmd")
         if self._on_shutdown is None:
             raise _MethodError(METHOD_NOT_FOUND, "this swarmd cannot be stopped remotely")
-        self._on_shutdown()
         return {"stopping": True}
 
     def _unsubscribe(self, conn: GatewayConnection, params: Mapping[str, Any]) -> dict[str, Any]:

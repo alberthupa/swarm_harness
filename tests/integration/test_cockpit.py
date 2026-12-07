@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import io
 import socket
 import time
 from collections.abc import Iterator, Mapping, Sequence
@@ -10,7 +11,9 @@ from typing import Any
 
 import pytest
 
+from swarm_harness.clients.cli.main import main as swarm_main
 from swarm_harness.clients.tui import Cockpit
+from swarm_harness.clients.tui import app as tui_app
 from swarm_harness.core.daemon.serve import LocalSwarmd
 from swarm_harness.core.domain import Actor, ActorKind
 from swarm_harness.sdk import SwarmClient
@@ -169,3 +172,28 @@ def test_jump_in_hands_the_terminal_to_hc_attach_and_back(swarmd: LocalSwarmd) -
     assert seen == [["hc", "attach", "hc_sess_9"]]
     _wait_poll(cockpit, 3)  # detached: the view catches up, nothing lost
     assert [line.seq for line in cockpit.vm.feed] == [1, 2, 3]
+
+
+@pytest.mark.integration
+def test_swarm_tui_entrypoint_wires_reconnect(
+    swarmd: LocalSwarmd, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`swarm tui RUN` (shipped path, minus curses) recovers from a dropped link (M8-check N1)."""
+    writer = _connect(swarmd)
+    writer.submit(RUN, "run.create", {"aim": "real entrypoint"})
+    seen: dict[str, Any] = {}
+
+    def drive(cockpit: Cockpit) -> int:  # stands in for the curses loop
+        _wait_poll(cockpit, 1)
+        cockpit.client.close()  # the link drops
+        writer.submit(RUN, "hypothesis.add", {"hypothesis_id": "h", "statement": "s"})
+        cockpit.poll()
+        seen["connected"] = cockpit.vm.connected
+        _wait_poll(cockpit, 2)
+        seen["feed"] = [line.seq for line in cockpit.vm.feed]
+        return 0
+
+    monkeypatch.setattr(tui_app, "_curses_loop", drive)
+    argv = ["--state-dir", str(swarmd.paths.state_dir), "--no-autostart", "tui", RUN]
+    assert swarm_main(argv, out=io.StringIO()) == 0
+    assert seen == {"connected": True, "feed": [1, 2]}

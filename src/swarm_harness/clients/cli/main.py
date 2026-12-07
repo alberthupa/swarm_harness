@@ -13,18 +13,20 @@ Exit codes: 0 accepted / ok, 1 rejected, 2 usage or connection error, 3 pending 
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import os
 import socket
 import sys
 import time
 import uuid
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any, TextIO
 
 from swarm_harness.clients.launcher import run_swarmd_foreground, spawn_swarmd
 from swarm_harness.sdk import RpcError, SwarmClient
+from swarm_harness.sdk.client import ConnectionClosedError
 from swarm_harness.sdk.surface import (
     ParamSurface,
     PrimitiveSurface,
@@ -39,6 +41,7 @@ EXIT_OK = 0
 EXIT_REJECTED = 1
 EXIT_ERROR = 2
 EXIT_PENDING = 3
+_STOP_WAIT_SECONDS = 10.0
 
 CONVENIENCE_COMMANDS = (
     "new",
@@ -218,6 +221,23 @@ def connect(args: argparse.Namespace) -> SwarmClient:
     return SwarmClient.connect_unix(str(sock), token=token)
 
 
+def reconnect_factory(args: argparse.Namespace) -> Callable[[], SwarmClient]:
+    """How a long-lived client (the cockpit) re-establishes its link after a drop.
+
+    It never auto-starts swarmd: a daemon that went away was stopped or crashed, and the
+    cockpit keeps showing `RECONNECTING` until it is back.
+    """
+
+    def _reconnect() -> SwarmClient:
+        again = argparse.Namespace(**{**vars(args), "no_autostart": True})
+        try:
+            return connect(again)
+        except CliError as exc:
+            raise ConnectionError(str(exc)) from exc
+
+    return _reconnect
+
+
 # -- output ------------------------------------------------------------------------------------
 
 
@@ -273,7 +293,7 @@ def run_command(args: argparse.Namespace, out: TextIO, surface: RegistrySurface)
         from swarm_harness.clients.tui import run_cockpit
 
         with connect(args) as client:
-            return int(run_cockpit(client, args.run))
+            return int(run_cockpit(client, args.run, reconnect=reconnect_factory(args)))
     if cmd == "operator":
         from swarm_harness.clients.operator import run_operator_cli
 
@@ -366,9 +386,15 @@ def _daemon(args: argparse.Namespace, out: TextIO) -> int:
         if not alive:
             out.write("swarmd not running\n")
             return EXIT_OK
-        with connect(args) as client:
+        # If the daemon goes away mid-reply, the wait below decides the outcome.
+        with connect(args) as client, contextlib.suppress(ConnectionClosedError):
             client.call("daemon.shutdown")
-        out.write("swarmd stopping\n")
+        deadline = time.monotonic() + _STOP_WAIT_SECONDS
+        while _socket_alive(sock):
+            if time.monotonic() >= deadline:
+                raise CliError(f"swarmd accepted shutdown but is still serving on {sock}")
+            time.sleep(0.05)
+        out.write("swarmd stopped\n")
         return EXIT_OK
     if alive:
         out.write(f"swarmd already running ({sock})\n")
