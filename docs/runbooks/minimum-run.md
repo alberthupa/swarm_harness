@@ -179,3 +179,56 @@ swarm start run_min -c swarm.json --permission-profile full_access
 | `claude` | `claude-opus-5-5` | Supports `--effort` (`low`/`medium`/`high`/`max`) |
 | `agy` | `gemini-4-neon-high` | Journaled workspace trust in `~/.gemini/antigravity-cli/settings.json` |
 | `pi` | `default` (Pi's configured default) | Supports `--thinking` (`off`..`max`) |
+
+---
+
+## Accessing results after `run.terminate`
+
+Run data stays persisted after `run.terminate` (and after `swarm daemon stop`).
+
+**Important:** `artifacts/final_report.json` stores run-level metadata (`outcome`, `phases`,
+`roster_summary`, `budget_summary`, `evaluation_ids`, `decisions`, and `selected_candidate_id`).
+It does **not** embed blackboard posts, hypotheses, or candidate bodies — and
+`selected_candidate_id` stays `null` if you terminate with `--outcome aborted` (without running
+an evaluation + decision).
+
+To read what the agents actually produced:
+
+```bash
+# Blackboard posts & hypotheses (where `swarm blackboard.post` and `hypothesis.add` land)
+swarm replay run_min --projection shared_state
+
+# Published candidates (summaries, artifact refs, commits)
+swarm replay run_min --projection candidates
+
+# Final report & control state
+swarm replay run_min --projection control
+
+# Full snapshot (all projections as JSON)
+swarm snapshot run_min
+
+# Full chronological event log (or landmarks only)
+swarm events run_min
+swarm replay run_min --timeline
+
+# Cross-run summary ledger
+swarm ledger runs
+
+# Browser replay scrubber (even for terminated runs)
+swarm web --run run_min
+```
+
+### Directly on disk (under `$SWARM_STATE_DIR`, default `./.swarm`)
+
+- **Full event log (contains every post, hypothesis, and candidate):**
+  `.swarm/store/runs/<RUN_ID>/events.jsonl`
+- **Run-level summary report:**
+  `.swarm/store/runs/<RUN_ID>/artifacts/final_report.json`
+- **Files created/edited by agents:** directly in the run's working directory.
+
+Quick shell filter over `events.jsonl` without needing `swarmd` running:
+
+```bash
+grep -E '"(blackboard\.posted|hypothesis\.added|candidate\.published)"' \
+  .swarm/store/runs/run_min/events.jsonl
+```
