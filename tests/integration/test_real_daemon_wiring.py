@@ -178,3 +178,112 @@ def test_local_swarmd_start_event_pump_and_agent_token_callback(
         swarmd.stop()
         loop.join(timeout=3.0)
         swarmd.close()
+
+
+@pytest.mark.integration
+def test_swarm_start_defaults_to_three_opencode_deepseek_and_supports_yaml_config(
+    tmp_path: Path,
+) -> None:
+    state_dir = tmp_path / "state"
+    work_dir = tmp_path / "work"
+    work_dir.mkdir()
+    sessions = FakeSessionAdapter()
+
+    swarmd = LocalSwarmd(state_dir, session="fake", session_port=sessions).start()
+    loop = threading.Thread(target=swarmd.run_until_stopped, daemon=True)
+    loop.start()
+    try:
+        # Default `swarm start <run>` launches 3 opencode agents with deepseek-flash-latest.
+        assert (
+            cli_main(
+                [
+                    "--state-dir",
+                    str(state_dir),
+                    "--no-autostart",
+                    "new",
+                    "Default 3x opencode test",
+                    "--run-id",
+                    "run_default_3",
+                    "--working-dir",
+                    str(work_dir),
+                ],
+                out=io.StringIO(),
+            )
+            == EXIT_OK
+        )
+        out = io.StringIO()
+        assert (
+            cli_main(
+                [
+                    "--state-dir",
+                    str(state_dir),
+                    "--no-autostart",
+                    "--json",
+                    "start",
+                    "run_default_3",
+                ],
+                out=out,
+            )
+            == EXIT_OK
+        )
+        roster = json.loads(out.getvalue())["snapshot"]["roster"]["agents"]
+        assert sorted(roster.keys()) == ["opencode-1", "opencode-2", "opencode-3"]
+        for rec in roster.values():
+            assert rec["harness"] == "opencode"
+            assert rec["model"] == "openrouter/~deepseek/deepseek-flash-latest"
+
+        # YAML `--config` launches custom heterogeneous roster.
+        cfg_file = tmp_path / "custom.yaml"
+        cfg_file.write_text(
+            "topology: mesh\n"
+            "agents:\n"
+            "  - agent_id: ds1\n"
+            "    harness: opencode\n"
+            "    model: openrouter/~deepseek/deepseek-flash-latest\n"
+            "  - agent_id: c1\n"
+            "    harness: codex\n"
+            "    model: gpt-6.2-sol\n",
+            encoding="utf-8",
+        )
+        assert (
+            cli_main(
+                [
+                    "--state-dir",
+                    str(state_dir),
+                    "--no-autostart",
+                    "new",
+                    "YAML config test",
+                    "--run-id",
+                    "run_yaml_cfg",
+                    "--working-dir",
+                    str(work_dir),
+                ],
+                out=io.StringIO(),
+            )
+            == EXIT_OK
+        )
+        yaml_out = io.StringIO()
+        assert (
+            cli_main(
+                [
+                    "--state-dir",
+                    str(state_dir),
+                    "--no-autostart",
+                    "--json",
+                    "start",
+                    "run_yaml_cfg",
+                    "--config",
+                    str(cfg_file),
+                ],
+                out=yaml_out,
+            )
+            == EXIT_OK
+        )
+        yaml_roster = json.loads(yaml_out.getvalue())["snapshot"]["roster"]["agents"]
+        assert sorted(yaml_roster.keys()) == ["c1", "ds1"]
+        assert yaml_roster["ds1"]["harness"] == "opencode"
+        assert yaml_roster["c1"]["harness"] == "codex"
+    finally:
+        swarmd.stop()
+        loop.join(timeout=3.0)
+        swarmd.close()

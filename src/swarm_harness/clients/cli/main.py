@@ -26,6 +26,14 @@ from pathlib import Path
 from typing import Any, TextIO
 from urllib.parse import urlencode
 
+from swarm_harness.clients.cli.config import (
+    DEFAULT_AGENT_COUNT,
+    DEFAULT_HARNESS,
+    DEFAULT_OPENCODE_MODEL,
+    RunConfigError,
+    load_config_file,
+    resolve_start_config,
+)
 from swarm_harness.clients.launcher import (
     open_browser,
     run_bench,
@@ -239,30 +247,54 @@ def build_parser(surface: RegistrySurface | None = None) -> argparse.ArgumentPar
     )
     start.add_argument("run", help="target run id")
     start.add_argument(
+        "-c",
+        "--config",
+        dest="config_file",
+        metavar="PATH",
+        help="JSON or YAML run config file (count, harness, model, agents, topology, ...)",
+    )
+    start.add_argument(
+        "-n",
+        "--count",
+        type=int,
+        help=f"number of agents to launch (default: {DEFAULT_AGENT_COUNT})",
+    )
+    start.add_argument(
+        "--harness",
+        help=f"default harness when using --count (default: {DEFAULT_HARNESS})",
+    )
+    start.add_argument(
+        "--model",
+        help=f"default model when using --count (default for opencode: {DEFAULT_OPENCODE_MODEL})",
+    )
+    start.add_argument("--effort", help="default effort tier when using --count")
+    start.add_argument(
         "--agent",
         action="append",
         dest="agents",
         default=[],
         metavar="SPEC",
         help=(
-            "agent spec: HARNESS, ID:HARNESS, ID:HARNESS:MODEL, or ID:HARNESS:MODEL:EFFORT "
-            "(repeatable; default: codex)"
+            "explicit agent spec: HARNESS, ID:HARNESS, ID:HARNESS:MODEL, or "
+            "ID:HARNESS:MODEL:EFFORT (repeatable; overrides default roster)"
         ),
     )
-    start.add_argument("--topology", help="topology graph (default: mesh for 2+ agents, else star)")
+    start.add_argument(
+        "--agents-json",
+        metavar="JSON",
+        help='inline JSON array of agent specs, e.g. \'[{"harness":"opencode","model":"..."}]\'',
+    )
+    start.add_argument("--topology", help="topology graph (default: mesh)")
     start.add_argument(
         "--interaction",
-        default="independent_exploration",
         help="interaction protocol (default: independent_exploration)",
     )
     start.add_argument(
         "--decision",
-        default="best_of_n",
         help="decision protocol (default: best_of_n)",
     )
     start.add_argument(
         "--permission-profile",
-        default="auto_workspace",
         choices=("default", "read_only", "workspace_write", "auto_workspace", "full_access"),
         help="harness permission profile (default: auto_workspace)",
     )
@@ -526,7 +558,12 @@ def run_command(args: argparse.Namespace, out: TextIO, surface: RegistrySurface)
                 params["approval_mode"] = args.approval_mode
             reply = client.submit(run_id, "run.create", params)
             text, code = format_reply(reply)
-            hint = f"\nnext: swarm start {run_id} --agent codex" if code == EXIT_OK else ""
+            hint = (
+                f"\nnext: swarm start {run_id}   "
+                f"# default: {DEFAULT_AGENT_COUNT}x {DEFAULT_HARNESS} ({DEFAULT_OPENCODE_MODEL})"
+                if code == EXIT_OK
+                else ""
+            )
             _emit(out, args, reply, f"{run_id}\n{text}{hint}")
             return code
         if cmd == "start":
@@ -856,40 +893,6 @@ def _web(args: argparse.Namespace, out: TextIO) -> int:
     return EXIT_OK
 
 
-def _parse_agent_specs(raw_specs: Sequence[str]) -> list[dict[str, Any]]:
-    specs = list(raw_specs) if raw_specs else ["codex"]
-    counts: dict[str, int] = {}
-    parsed: list[dict[str, Any]] = []
-    for raw in specs:
-        parts = [p.strip() for p in raw.split(":", 3)]
-        if not parts[0]:
-            raise CliError(f"invalid --agent spec '{raw}'")
-        if len(parts) == 1:
-            harness = parts[0]
-            counts[harness] = counts.get(harness, 0) + 1
-            agent_id = f"{harness}-{counts[harness]}"
-            model = "default"
-            effort: str | None = None
-        elif len(parts) == 2:
-            agent_id, harness = parts
-            model = "default"
-            effort = None
-        elif len(parts) == 3:
-            agent_id, harness, model = parts
-            effort = None
-        else:
-            agent_id, harness, model, effort = parts
-        if not agent_id or not harness or not model:
-            raise CliError(
-                f"invalid --agent spec '{raw}' (use HARNESS or ID:HARNESS[:MODEL[:EFFORT]])"
-            )
-        entry: dict[str, Any] = {"agent_id": agent_id, "harness": harness, "model": model}
-        if effort:
-            entry["effort"] = effort
-        parsed.append(entry)
-    return parsed
-
-
 def _swarm_agent_system_prompt(
     run_id: str,
     agent_id: str,
@@ -926,6 +929,25 @@ def _swarm_agent_task_prompt(run_id: str, agent_id: str, statement: str) -> str:
 
 
 def _start_run(client: SwarmClient, args: argparse.Namespace, out: TextIO) -> int:
+    try:
+        file_cfg = load_config_file(args.config_file) if args.config_file else None
+        resolved = resolve_start_config(
+            file_config=file_cfg,
+            cli_agents=args.agents,
+            cli_agents_json=args.agents_json,
+            cli_count=args.count,
+            cli_harness=args.harness,
+            cli_model=args.model,
+            cli_effort=args.effort,
+            cli_topology=args.topology,
+            cli_interaction=args.interaction,
+            cli_decision=args.decision,
+            cli_permission_profile=args.permission_profile,
+            cli_objective=args.objective,
+        )
+    except RunConfigError as exc:
+        raise CliError(str(exc)) from exc
+
     snap = client.snapshot(args.run)
     projections = snap["projections"]
     run_state = projections["run_state"]
@@ -933,7 +955,7 @@ def _start_run(client: SwarmClient, args: argparse.Namespace, out: TextIO) -> in
 
     aim = str(run_state.get("aim") or "")
     working_dir = run_state.get("working_dir")
-    statement = str(args.objective or aim).strip()
+    statement = str(resolved.objective or aim).strip()
     if not statement:
         raise CliError(f"run '{args.run}' has no aim; pass --objective")
 
@@ -950,33 +972,36 @@ def _start_run(client: SwarmClient, args: argparse.Namespace, out: TextIO) -> in
     else:
         obj_rev = int(objectives[-1]["revision"])
 
-    agents = _parse_agent_specs(args.agents)
-    peer_ids = [a["agent_id"] for a in agents]
+    agents = [dict(a) for a in resolved.agents]
+    peer_ids = [str(a["agent_id"]) for a in agents]
     for spec in agents:
+        existing_opts = dict(spec["options"]) if isinstance(spec.get("options"), dict) else {}
         opts: dict[str, Any] = {
-            "permission_profile": args.permission_profile,
+            "permission_profile": resolved.permission_profile,
             "system_prompt": _swarm_agent_system_prompt(
-                args.run, spec["agent_id"], peer_ids, working_dir
+                args.run, str(spec["agent_id"]), peer_ids, working_dir
             ),
-            "task_prompt": _swarm_agent_task_prompt(args.run, spec["agent_id"], statement),
+            "task_prompt": _swarm_agent_task_prompt(args.run, str(spec["agent_id"]), statement),
         }
         if working_dir:
             opts["cwd"] = str(working_dir)
+        opts.update(existing_opts)
         spec["options"] = opts
 
-    topology = args.topology or "mesh"
-    if topology == "star" and not any(a.get("role") == "hub" for a in agents):
-        agents[0]["role"] = "hub"
-    cfg_reply = client.submit(
-        args.run,
-        "config.propose",
-        {
-            "topology": topology,
-            "interaction": args.interaction,
-            "decision": args.decision,
-            "agents": agents,
-        },
-    )
+    cfg_params: dict[str, Any] = {
+        "topology": resolved.topology,
+        "interaction": resolved.interaction,
+        "decision": resolved.decision,
+        "agents": agents,
+    }
+    if resolved.control_policy is not None:
+        cfg_params["control_policy"] = resolved.control_policy
+    if resolved.interaction_config is not None:
+        cfg_params["interaction_config"] = dict(resolved.interaction_config)
+    if resolved.decision_config is not None:
+        cfg_params["decision_config"] = dict(resolved.decision_config)
+
+    cfg_reply = client.submit(args.run, "config.propose", cfg_params)
     replies["config.propose"] = cfg_reply
     if cfg_reply["status"] != "accepted":
         text, code = format_reply(cfg_reply)
@@ -1005,7 +1030,8 @@ def _start_run(client: SwarmClient, args: argparse.Namespace, out: TextIO) -> in
     status = final_snap["run_state"]["status"]
     roster = final_snap["roster"]["agents"]
     summary_lines = [
-        f"{args.run}  status={status}  topology={topology}  interaction={args.interaction}"
+        f"{args.run}  status={status}  agents={len(roster)}  "
+        f"topology={resolved.topology}  interaction={resolved.interaction}"
     ]
     for aid, rec in sorted(roster.items()):
         sid = rec.get("session_id") or "(binding...)"
