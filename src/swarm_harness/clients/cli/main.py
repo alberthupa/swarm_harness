@@ -24,7 +24,7 @@ from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any, TextIO
 
-from swarm_harness.clients.launcher import run_swarmd_foreground, spawn_swarmd
+from swarm_harness.clients.launcher import run_bench, run_swarmd_foreground, spawn_swarmd
 from swarm_harness.sdk import RpcError, SwarmClient
 from swarm_harness.sdk.client import ConnectionClosedError
 from swarm_harness.sdk.surface import (
@@ -46,6 +46,7 @@ _STOP_WAIT_SECONDS = 10.0
 CONVENIENCE_COMMANDS = (
     "new",
     "ledger",
+    "bench",
     "runs",
     "snapshot",
     "events",
@@ -263,6 +264,18 @@ def build_parser(surface: RegistrySurface | None = None) -> argparse.ArgumentPar
     ledger.add_argument("--tables", help="export: comma-separated table names (default: all)")
     ledger.add_argument("--aim", help="advise: aim to preview intake advice for")
     ledger.add_argument("--seed", type=int, default=0)
+    bench = sub.add_parser(
+        "bench",
+        help="run a bench suite: policy A vs B, or RSI vs cold start (no swarmd needed)",
+    )
+    bench.add_argument("suite", help="suite JSON file or shipped suite name")
+    bench.add_argument("--out", help="output directory (must be empty)")
+    bench.add_argument("--seeds", help="comma-separated seeds overriding the suite's")
+    bench.add_argument(
+        "--promote",
+        action="store_true",
+        help="also record promotions into swarmd's ledger (<state-dir>/ledger.db)",
+    )
     daemon = sub.add_parser("daemon", help="start or inspect swarmd")
     daemon.add_argument("action", choices=("start", "status", "stop"))
     daemon.add_argument("--foreground", action="store_true")
@@ -411,6 +424,8 @@ def run_command(args: argparse.Namespace, out: TextIO, surface: RegistrySurface)
         return EXIT_OK
     if cmd == "daemon":
         return _daemon(args, out)
+    if cmd == "bench":
+        return run_bench(bench_argv(args))
     if cmd == "tui":
         from swarm_harness.clients.tui import run_cockpit
 
@@ -477,6 +492,19 @@ def run_command(args: argparse.Namespace, out: TextIO, surface: RegistrySurface)
         text, code = format_reply(reply)
         _emit(out, args, reply, text)
         return code
+
+
+def bench_argv(args: argparse.Namespace) -> list[str]:
+    argv = [str(args.suite)]
+    if args.out:
+        argv += ["--out", str(args.out)]
+    if args.seeds:
+        argv += ["--seeds", str(args.seeds)]
+    if args.promote:
+        argv += ["--promote-into", str(Path(args.state_dir).resolve() / "ledger.db")]
+    if args.json:
+        argv.append("--json")
+    return argv
 
 
 def format_table(columns: list[str], rows: list[dict[str, Any]], *, width: int = 28) -> str:
