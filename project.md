@@ -103,7 +103,7 @@ blocked. Update the *Status* and *Reviewed by* columns when a milestone closes.
 | M8 — Cockpit TUI, operator agent, client protocol | [x] | [x] | PASS | Reviewed & re-checked ([M8-check.md](progress/checks/M8-check.md)): initial FAIL (B1 `daemon stop` reply race, N1 cockpit reconnect, N2, palette nit) all fixed; fix is load-bearing (real-process regression fails pre-fix); `task check` green (core 473, arch 37, integration 111, event-contract 4); tag `m8-done` |
 | M9 — Full dimension matrix, diagnostics, replay/fork | [x] | [x] | PASS-WITH-NITS (nits resolved) | Reviewed ([M9-check.md](progress/checks/M9-check.md)); T1–T5 PASS; N2 (sub-run truth-gate wording) fixed in docs, N3/N4 accepted; `task check` green (core 581, arch 37, integration 135, event-contract 4); ADRs 0018/0019; tag `m9-done` |
 | M10 — RSI, benchmark suite, run history analytics | [x] | [x] | PASS — reviewed & accepted | Reviewed then rechecked ([M10-check.md](progress/checks/M10-check.md)); initial PASS-WITH-NITS, N1 (distiller re-derives the phase score from cited evals), N2 (pinned), N3 (bench `explored` on fallback), N4 (deny-by-default guard) all fixed with regression tests; recheck @ `54aba7c` green (core 652, arch 40, integration 150, event-contract 6), bench byte-identical pre/post-fix; ADR 0020; tag `m10-done` |
-| M11 — Web sibling, packaging, release | [~] | [x] | — (awaiting checker) | Implemented on `m11-web-release` ([M11.md](progress/M11.md)); T1–T4 done, T5 prepared (release workflow, notes, changelog); `task check` green (core 686, arch 49, integration 170, event-contract 6), install smoke OK on Linux; ADR 0021. Pending: checker, first Linux+macOS CI run, owner merge + tags `m11-done`/`v0.1.0` |
+| M11 — Web sibling, packaging, release | [~] | [x] | PASS-WITH-NITS — greenlit | Checked on `m11-web-release` @ `4ab7583` ([M11-check.md](progress/checks/M11-check.md)): T1–T4 PASS, T5 PARTIAL (tag is the owner's); `task check` re-run green (core 686, arch 49/17 contracts, integration 170, event-contract 6), wheel/sdist contents + `package:smoke` verified, WebSocket sibling + browser hardening probed live. 4 non-blocking nits (N1 writer-error socket cleanup, N2 zipped-path static dir, N3 gateway-method source parse, N4 absent-Origin trust). Pending owner: push → Linux+macOS CI green → merge + tags `m11-done`/`v0.1.0` |
 
 > Milestones M0–M7 together satisfy the architecture's original "M1 — Core spine
 > and v1 loop"; M8 = original M2; M9 = M3; M10 = M4; M11 = M5. This split exists
@@ -784,7 +784,7 @@ Reference: arch_summary §13.3 (ledger schema), §13.5 (RSI).
 **Goal:** v1 public release: web client over the same API, cross-platform
 packaging, Apache-2.0, docs.
 
-Status: [~] — implemented on `m11-web-release`, awaiting checker; release tag by owner
+Status: [~] — implementation and checker review done on `m11-web-release`; merged/tagged by owner after the first Linux+macOS CI run (checker PASS-WITH-NITS, greenlit — [M11-check.md](progress/checks/M11-check.md))
 
 Reference: arch_summary §18.
 
