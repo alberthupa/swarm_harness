@@ -463,6 +463,17 @@ class SharedStateService:
             payload["tree_commit"] = tree_commit
         if tree_id is not None:
             payload["tree_id"] = tree_id
+        raw_parents = params.get("parent_candidate_ids")
+        if isinstance(raw_parents, (list, tuple)) and raw_parents:
+            parents = sorted({str(p) for p in raw_parents})
+            unknown = [p for p in parents if p not in proj.candidates.candidates or p == cid]
+            if unknown:
+                return _reject(
+                    ctx,
+                    reason=f"Cited parent candidate(s) {unknown} are unknown or self-citations",
+                    error_code="unknown_parent_candidate",
+                )
+            payload["parent_candidate_ids"] = parents
 
         return HandlerOutput(
             events=(EmittedEvent(event_type="candidate.published", payload=payload),),

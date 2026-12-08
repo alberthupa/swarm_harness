@@ -192,6 +192,11 @@
         "name": "roles",
         "type": "object",
         "required": false
+      },
+      {
+        "name": "spec",
+        "type": "object",
+        "required": false
       }
     ]
   },
@@ -918,6 +923,11 @@
       {
         "name": "tree_id",
         "type": "string",
+        "required": false
+      },
+      {
+        "name": "parent_candidate_ids",
+        "type": "array",
         "required": false
       }
     ]
@@ -2428,6 +2438,165 @@
       {
         "name": "operator_denied_primitives",
         "type": "array",
+        "required": false
+      }
+    ]
+  },
+  "run.forked": {
+    "event_type": "run.forked",
+    "schema_version": 1,
+    "fields": [
+      {
+        "name": "child_run_id",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "at_seq",
+        "type": "integer",
+        "required": true
+      },
+      {
+        "name": "purpose",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "config_overrides",
+        "type": "object",
+        "required": false
+      },
+      {
+        "name": "budget_slice",
+        "type": "object",
+        "required": false
+      },
+      {
+        "name": "apply",
+        "type": "array",
+        "required": false
+      },
+      {
+        "name": "candidate_ids",
+        "type": "array",
+        "required": false
+      },
+      {
+        "name": "bundle_path",
+        "type": "string",
+        "required": false
+      }
+    ]
+  },
+  "run.fork.seeded": {
+    "event_type": "run.fork.seeded",
+    "schema_version": 1,
+    "fields": [
+      {
+        "name": "parent_run_id",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "at_seq",
+        "type": "integer",
+        "required": true
+      },
+      {
+        "name": "purpose",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "fork_event_id",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "budget_slice",
+        "type": "object",
+        "required": false
+      },
+      {
+        "name": "candidate_ids",
+        "type": "array",
+        "required": false
+      },
+      {
+        "name": "restored_trees",
+        "type": "array",
+        "required": false
+      },
+      {
+        "name": "workspace_error",
+        "type": "string",
+        "required": false
+      }
+    ]
+  },
+  "subrun.reported": {
+    "event_type": "subrun.reported",
+    "schema_version": 1,
+    "fields": [
+      {
+        "name": "child_run_id",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "accepted",
+        "type": "boolean",
+        "required": true
+      },
+      {
+        "name": "selected_candidate_id",
+        "type": "string",
+        "required": false
+      },
+      {
+        "name": "rationale",
+        "type": "string",
+        "required": false
+      },
+      {
+        "name": "protocol",
+        "type": "string",
+        "required": false
+      }
+    ]
+  },
+  "diagnostic.raised": {
+    "event_type": "diagnostic.raised",
+    "schema_version": 1,
+    "fields": [
+      {
+        "name": "diagnostic",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "kind",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "severity",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "evidence",
+        "type": "object",
+        "required": true
+      },
+      {
+        "name": "subject",
+        "type": "string",
+        "required": false
+      },
+      {
+        "name": "suggested_primitive",
+        "type": "object",
         "required": false
       }
     ]

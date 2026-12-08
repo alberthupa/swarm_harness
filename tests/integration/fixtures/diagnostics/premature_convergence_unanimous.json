@@ -1,0 +1,37 @@
+{
+  "name": "premature_convergence_unanimous",
+  "description": "Unanimous sign-off with zero objections right after publication.",
+  "steps": [
+    [
+      "ada",
+      "candidate.publish",
+      {
+        "candidate_id": "cand-a",
+        "summary": "memoize parse"
+      }
+    ],
+    [
+      "bo",
+      "candidate.approve",
+      {
+        "candidate_id": "cand-a",
+        "revision": 1
+      }
+    ],
+    [
+      "cy",
+      "candidate.approve",
+      {
+        "candidate_id": "cand-a",
+        "revision": 1
+      }
+    ]
+  ],
+  "expect": [
+    [
+      "premature_convergence",
+      "unanimous_zero_objection",
+      "candidate:cand-a"
+    ]
+  ]
+}

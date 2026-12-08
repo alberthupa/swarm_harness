@@ -24,7 +24,11 @@ from swarm_harness.core.kernel.governor import (
     BudgetReserve,
     ResourceGovernor,
 )
-from swarm_harness.core.kernel.ids import approved_command_ids, internal_command_ids
+from swarm_harness.core.kernel.ids import (
+    approved_command_ids,
+    fork_command_ids,
+    internal_command_ids,
+)
 from swarm_harness.core.kernel.launch import (
     CompositeEffectDispatcher,
     ReportPersistEffectDispatcher,
@@ -53,9 +57,12 @@ from swarm_harness.core.kernel.registry import (
     load_primitive_registry,
 )
 from swarm_harness.core.kernel.replay import (
+    TIMELINE_LANDMARKS,
     ReconnectPayload,
     ReplayEngine,
     ReplayResult,
+    ReplayScrubber,
+    ScrubFrame,
     replay,
 )
 from swarm_harness.core.kernel.scheduler import (
@@ -77,6 +84,7 @@ __all__ = [
     "APPROVAL_GATE_PRINCIPAL",
     "APPROVAL_TIMEOUT_KIND",
     "PROVIDER_DISPATCH_PRIMITIVES",
+    "TIMELINE_LANDMARKS",
     "ApprovalGate",
     "AuthorityGuard",
     "BudgetReserve",
@@ -99,11 +107,13 @@ __all__ = [
     "ReconnectPayload",
     "ReplayEngine",
     "ReplayResult",
+    "ReplayScrubber",
     "ReportPersistEffectDispatcher",
     "ResourceGovernor",
     "RestartReconciler",
     "ScheduledTimer",
     "SchedulerListener",
+    "ScrubFrame",
     "SessionSpawnEffectDispatcher",
     "SystemClock",
     "apply_event_to_projections",
@@ -113,6 +123,7 @@ __all__ = [
     "default_primitives_yaml_path",
     "deserialize_spawn_spec",
     "fold_events",
+    "fork_command_ids",
     "initial_projections",
     "internal_command_ids",
     "load_primitive_registry",

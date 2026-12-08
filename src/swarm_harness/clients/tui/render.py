@@ -9,7 +9,9 @@ from typing import Any
 
 from swarm_harness.clients.tui.view_model import CockpitViewModel
 
-HELP_LINE = " : palette  a approve  d deny  j jump-in (hc attach)  tab agent  r refresh  q quit"
+HELP_LINE = (
+    " : palette  a approve  d deny  j jump-in  tab agent  [ ] { } replay  l live  r refresh  q quit"
+)
 
 
 def _fit(text: str, width: int) -> str:
@@ -97,10 +99,11 @@ def render(
     phase = vm.phase()
     objective = vm.objective()
     link = "connected" if vm.connected else "RECONNECTING"
+    seq = f"seq:{vm.last_seq}" if vm.scrub_seq is None else f"REPLAY {vm.scrub_seq}/{vm.last_seq}"
     header = (
         f" SWARM {vm.run_id}  status:{rs.get('status', '?')}  "
         f"mode:{rs.get('approval_mode', '?')}  phase:{phase['phase_id'] or '-'}  "
-        f"seq:{vm.last_seq}  [{link}]"
+        f"{seq}  [{link}]"
     )
     lines = [_fit(header, width), _title("objective", width)]
     lines.append(_fit(f" r{objective.get('revision', 0)}: {objective.get('statement', '')}", width))
@@ -121,7 +124,10 @@ def render(
     feed_rows = max(0, height - len(lines) - len(footer))
     feed = list(vm.feed)[-feed_rows:] if feed_rows else []
     for item in feed:
-        lines.append(_fit(f" {item.seq:>5} {item.type:<26} {item.actor:<22} {item.summary}", width))
+        mark = ">" if vm.scrub_seq is not None and item.seq == vm.scrub_seq else " "
+        lines.append(
+            _fit(f"{mark}{item.seq:>5} {item.type:<26} {item.actor:<22} {item.summary}", width)
+        )
     lines += [_fit("", width)] * (feed_rows - len(feed))
     if height <= 0:
         return []

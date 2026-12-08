@@ -98,8 +98,12 @@ class RunStateProjection:
     applied_count: int = 0
     rejected_count: int = 0
     recoveries: int = 0
+    # Fork lineage (M9-T5, arch §13.4): on a child `parent_run_id` / `forked_at_seq` / `purpose`
+    # (+ `fork_event_id`); on a parent the `children` it forked, newest last.
+    lineage: Mapping[str, Any] = field(default_factory=lambda: MappingProxyType({}))
 
     def __post_init__(self) -> None:
+        object.__setattr__(self, "lineage", _freeze_mapping(self.lineage))
         if not isinstance(self.revisions, MappingProxyType):
             merged = dict(DEFAULT_REVISIONS)
             merged.update({str(k): int(v) for k, v in self.revisions.items()})
@@ -156,6 +160,7 @@ class RunStateProjection:
             "applied_count": self.applied_count,
             "rejected_count": self.rejected_count,
             "recoveries": self.recoveries,
+            "lineage": copy.deepcopy(dict(self.lineage)),
         }
 
     @classmethod
@@ -213,6 +218,7 @@ class RunStateProjection:
             applied_count=int(data.get("applied_count", 0)),
             rejected_count=int(data.get("rejected_count", 0)),
             recoveries=int(data.get("recoveries", 0)),
+            lineage=dict(data.get("lineage", {})),
         )
 
 
@@ -386,8 +392,12 @@ class TopologyProjection:
     edges: tuple[tuple[str, str], ...] = ()
     roles: Mapping[str, str] = field(default_factory=lambda: MappingProxyType({}))
     history: tuple[Mapping[str, Any], ...] = ()
+    # Declarative topology inputs (hub, parents, stages, subgraphs, slices, input edges) recorded
+    # by `topology.reconfigured` so hierarchy/linear/sparse/hybrid graphs rebuild exactly (M9-T1).
+    spec: Mapping[str, Any] = field(default_factory=lambda: MappingProxyType({}))
 
     def __post_init__(self) -> None:
+        object.__setattr__(self, "spec", _freeze_mapping(self.spec))
         normalized_edges = tuple(sorted((str(a), str(b)) for a, b in self.edges))
         object.__setattr__(self, "edges", normalized_edges)
         if not isinstance(self.roles, MappingProxyType):
@@ -411,6 +421,7 @@ class TopologyProjection:
             "edges": [[a, b] for a, b in self.edges],
             "roles": dict(self.roles),
             "history": [copy.deepcopy(dict(h)) for h in self.history],
+            "spec": copy.deepcopy(dict(self.spec)),
         }
 
     @classmethod
@@ -425,6 +436,7 @@ class TopologyProjection:
             edges=edges,
             roles={str(k): str(v) for k, v in dict(data.get("roles", {})).items()},
             history=tuple(dict(h) for h in data.get("history", ())),
+            spec=dict(data.get("spec", {})),
         )
 
 
@@ -924,9 +936,12 @@ class EvaluationProjection:
     requests: Mapping[str, Mapping[str, Any]] = field(default_factory=lambda: MappingProxyType({}))
     results: Mapping[str, Mapping[str, Any]] = field(default_factory=lambda: MappingProxyType({}))
     latest_eval_id: str | None = None
+    # Process diagnostics raised out-of-band on the trace (M9-T4, arch §12.3), oldest first.
+    diagnostics: tuple[Mapping[str, Any], ...] = ()
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "evaluators", tuple(_freeze_mapping(e) for e in self.evaluators))
+        object.__setattr__(self, "diagnostics", tuple(_freeze_mapping(d) for d in self.diagnostics))
         if not isinstance(self.requests, MappingProxyType):
             object.__setattr__(
                 self,
@@ -952,6 +967,7 @@ class EvaluationProjection:
             "requests": {k: copy.deepcopy(dict(v)) for k, v in sorted(self.requests.items())},
             "results": {k: copy.deepcopy(dict(v)) for k, v in sorted(self.results.items())},
             "latest_eval_id": self.latest_eval_id,
+            "diagnostics": [copy.deepcopy(dict(d)) for d in self.diagnostics],
         }
 
     @classmethod
@@ -965,6 +981,7 @@ class EvaluationProjection:
             latest_eval_id=(
                 str(data["latest_eval_id"]) if data.get("latest_eval_id") is not None else None
             ),
+            diagnostics=tuple(dict(d) for d in data.get("diagnostics", ())),
         )
 
 

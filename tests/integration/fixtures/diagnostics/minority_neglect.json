@@ -1,0 +1,32 @@
+{
+  "name": "minority_neglect",
+  "description": "A hypothesis with evidence is dismissed with no falsification; reopening clears it.",
+  "steps": [
+    [
+      "cy",
+      "hypothesis.add",
+      {
+        "hypothesis_id": "H1",
+        "statement": "GC pauses dominate",
+        "evidence": [
+          "profile: 40% in gc"
+        ]
+      }
+    ],
+    [
+      "ada",
+      "hypothesis.dismiss",
+      {
+        "hypothesis_id": "H1",
+        "reason": "unlikely"
+      }
+    ]
+  ],
+  "expect": [
+    [
+      "minority_neglect",
+      "dismissed_without_falsification",
+      "hypothesis:H1"
+    ]
+  ]
+}

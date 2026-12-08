@@ -43,7 +43,7 @@ uv run task check
 | `task test:bench` | Optional tagged benchmark suite (`-m bench`). |
 | `task test:cross` | Optional tagged cross-platform suite (`-m cross`). |
 
-## Running swarmd and the clients (M8)
+## Running swarmd and the clients (M8, M9)
 
 ```bash
 # swarmd: SQLite store + socket + tokens under the state dir (default .swarm, env SWARM_STATE_DIR)
@@ -60,7 +60,19 @@ uv run python -m swarm_harness.clients.cli events RUN --follow
 uv run python -m swarm_harness.clients.cli tui RUN            # cockpit (needs a terminal)
 uv run python -m swarm_harness.clients.cli operator RUN "approve all"
 uv run python -m swarm_harness.clients.cli daemon stop
+
+# Replay and counterfactual forks (M9, ADR 0018): read-only folds of the log, no LLM calls
+uv run python -m swarm_harness.clients.cli replay RUN --timeline           # landmark events
+uv run python -m swarm_harness.clients.cli replay RUN --at-seq 42          # the run as of seq 42
+uv run python -m swarm_harness.clients.cli replay RUN --at-seq 42 --projection candidates
+uv run python -m swarm_harness.clients.cli workspace.bundle --run RUN      # needed if the run has a git forest
+uv run python -m swarm_harness.clients.cli fork RUN --at-seq 42 \
+    --apply "decision.switch protocol=majority" --apply "interaction.switch protocol=competition"
 ```
+
+In the cockpit, `[` / `]` step one event back/forward, `{` / `}` jump between landmarks
+(structure, verdicts, decisions, forks, diagnostics) and `l` returns to live. While you scrub,
+the panels hold the frame and the feed keeps following the run.
 
 Installed, the same commands are `swarm ...` and `swarmd ...`. For an LLM operator, register
 `python -m swarm_harness.clients.operator --state-dir .swarm` as an MCP stdio server: each

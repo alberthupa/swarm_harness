@@ -1,0 +1,45 @@
+{
+  "name": "stagnation_repeated_revisions",
+  "description": "A candidate republished unchanged three times in a row.",
+  "steps": [
+    [
+      "ada",
+      "candidate.publish",
+      {
+        "candidate_id": "cand-a",
+        "summary": "same diff"
+      }
+    ],
+    [
+      "ada",
+      "candidate.publish",
+      {
+        "candidate_id": "cand-a",
+        "summary": "same diff"
+      }
+    ],
+    [
+      "ada",
+      "candidate.publish",
+      {
+        "candidate_id": "cand-a",
+        "summary": "same diff"
+      }
+    ],
+    [
+      "ada",
+      "candidate.publish",
+      {
+        "candidate_id": "cand-a",
+        "summary": "same diff"
+      }
+    ]
+  ],
+  "expect": [
+    [
+      "stagnation",
+      "repeated_revisions",
+      "repeats:cand-a"
+    ]
+  ]
+}

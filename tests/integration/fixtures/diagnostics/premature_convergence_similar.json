@@ -1,0 +1,29 @@
+{
+  "name": "premature_convergence_similar",
+  "description": "Two authors propose the same thing before any evaluation.",
+  "steps": [
+    [
+      "ada",
+      "candidate.publish",
+      {
+        "candidate_id": "cand-a",
+        "summary": "cache parse results in a hash map keyed by input"
+      }
+    ],
+    [
+      "bo",
+      "candidate.publish",
+      {
+        "candidate_id": "cand-b",
+        "summary": "Cache parse results in a hash map keyed by input."
+      }
+    ]
+  ],
+  "expect": [
+    [
+      "premature_convergence",
+      "pairwise_similarity",
+      "pair:cand-a|cand-b"
+    ]
+  ]
+}

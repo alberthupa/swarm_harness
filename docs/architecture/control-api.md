@@ -47,6 +47,8 @@ Decisions: [ADR 0016](../adr/0016-approval-gates-execution-timeout-and-per-run-o
 | `runs.list` | yes | `{runs: [{run_id, status, aim, approval_mode, last_seq, pending_approvals}]}` |
 | `run.snapshot {run_id}` | yes | `{run_id, snapshot_seq, projections}` |
 | `events.read {run_id, after_seq, limit<=1000}` | yes | `{events, last_seq}` |
+| `run.replay {run_id, at_seq?}` | yes | `{run_id, at_seq, last_seq, event, changed, projections}`: the run folded from its log up to `at_seq` (M9, arch §13.4); read-only, no LLM |
+| `run.timeline {run_id, landmarks_only?=true}` | yes | `{run_id, last_seq, markers: [{seq, type, actor, phase_id}]}` |
 | `events.subscribe {run_id, after_seq?}` | yes | `{subscription_id, snapshot+snapshot_seq | after_seq}` then `events.event` pushes |
 | `events.unsubscribe {subscription_id}` | yes | `{unsubscribed: true}` |
 | `daemon.shutdown` | user | `{stopping: true}`, sent before the daemon stops; connections flush queued frames on close. `swarm daemon stop` then waits for the socket to go away and prints `swarmd stopped` |

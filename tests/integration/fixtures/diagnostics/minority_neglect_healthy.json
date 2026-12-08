@@ -1,0 +1,37 @@
+{
+  "name": "minority_neglect_healthy",
+  "description": "The same dismissal after a counterexample: a falsified hypothesis.",
+  "steps": [
+    [
+      "cy",
+      "hypothesis.add",
+      {
+        "hypothesis_id": "H1",
+        "statement": "GC pauses dominate",
+        "evidence": [
+          "profile: 40% in gc"
+        ]
+      }
+    ],
+    [
+      "ada",
+      "blackboard.post",
+      {
+        "topic": "counterexample",
+        "body": "gc disabled: no speedup",
+        "tags": [
+          "H1"
+        ]
+      }
+    ],
+    [
+      "ada",
+      "hypothesis.dismiss",
+      {
+        "hypothesis_id": "H1",
+        "reason": "falsified by gc-off run"
+      }
+    ]
+  ],
+  "expect": []
+}

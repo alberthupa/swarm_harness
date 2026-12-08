@@ -253,6 +253,17 @@ class SwarmClient:
     def snapshot(self, run_id: str) -> dict[str, Any]:
         return dict(self.call("run.snapshot", {"run_id": run_id}))
 
+    def replay(self, run_id: str, *, at_seq: int | None = None) -> dict[str, Any]:
+        """The run's projections as of `at_seq` (default latest), folded from the log."""
+        params: dict[str, Any] = {"run_id": run_id}
+        if at_seq is not None:
+            params["at_seq"] = at_seq
+        return dict(self.call("run.replay", params))
+
+    def timeline(self, run_id: str, *, landmarks_only: bool = True) -> list[dict[str, Any]]:
+        result = self.call("run.timeline", {"run_id": run_id, "landmarks_only": landmarks_only})
+        return [dict(m) for m in result["markers"]]
+
     def read_events(self, run_id: str, *, after_seq: int = 0, limit: int = 1000) -> list[Any]:
         result = self.call(
             "events.read", {"run_id": run_id, "after_seq": after_seq, "limit": limit}

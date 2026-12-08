@@ -67,6 +67,10 @@ class CockpitViewModel:
     connected: bool = True
     message: str = ""
     selected_agent: int = 0
+    # Replay scrubber (M9-T5): while set, the panels show the run as of this seq, folded by
+    # swarmd from the log (`run.replay`); the feed and the cursor keep following the live run.
+    scrub_seq: int | None = None
+    scrub_event: dict[str, Any] | None = None
 
     def load_snapshot(
         self, projections: Mapping[str, Any], snapshot_seq: int, *, attach: bool = False
@@ -78,6 +82,18 @@ class CockpitViewModel:
         if attach:
             self.last_seq = snapshot_seq
         self.stale = self.last_seq > snapshot_seq
+
+    def load_frame(self, frame: Mapping[str, Any]) -> None:
+        """Show a replay frame in the panels (the live cursor is left alone)."""
+        self.projections = json.loads(json.dumps(frame["projections"]))
+        self.scrub_seq = int(frame["at_seq"])
+        event = frame.get("event")
+        self.scrub_event = dict(event) if isinstance(event, Mapping) else None
+
+    def leave_scrub(self) -> None:
+        self.scrub_seq = None
+        self.scrub_event = None
+        self.stale = True
 
     def apply(self, event: Mapping[str, Any]) -> None:
         seq = int(event.get("seq", 0))

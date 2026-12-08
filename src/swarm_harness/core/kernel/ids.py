@@ -36,4 +36,15 @@ def approved_command_ids(envelope_id: str, command_id: str) -> tuple[EnvelopeId,
     return EnvelopeId(f"{envelope_id}:approved"), CommandId(f"{command_id}:approved")
 
 
-__all__ = ["approved_command_ids", "internal_command_ids"]
+def fork_command_ids(run_id: RunId, purpose: str, key: str) -> tuple[EnvelopeId, CommandId]:
+    """Ids of a fork-service command keyed on the fork itself (M9-T5, ADR 0018).
+
+    Like `approved_command_ids`, these are derived from a unique fact (the child run and the
+    position of the applied primitive, or the sub-run being reported), not from a counter, so
+    a fork finished again after a crash maps to the same ids and nothing is applied twice.
+    """
+    token = f"{run_id}_{purpose}_{key}"
+    return EnvelopeId(f"env_{token}"), CommandId(f"cmd_{token}")
+
+
+__all__ = ["approved_command_ids", "fork_command_ids", "internal_command_ids"]

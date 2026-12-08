@@ -110,9 +110,24 @@ primitives:
       - name: config_overrides
         type: object
         required: false
+        description: Child config switches, e.g. {interaction:{protocol,config}, decision:{...}, topology:{graph,...}}.
       - name: budget_slice
         type: object
         required: false
+      - name: child_run_id
+        type: string
+        required: false
+        description: Id for the child run (defaults to <run>-fork-<n>).
+      - name: apply
+        type: array
+        items_type: object
+        required: false
+        description: Primitives ({primitive, params}) applied to the child after it is seeded.
+      - name: candidate_ids
+        type: array
+        items_type: string
+        required: false
+        description: Candidates a decision sub-run chooses between.
 
   - name: run.status
     category: run
@@ -592,6 +607,30 @@ primitives:
       - name: roles
         type: object
         required: false
+      - name: hub
+        type: string
+        required: false
+        description: Star hub agent id.
+      - name: parents
+        type: object
+        required: false
+        description: Hierarchy child -> parent map.
+      - name: stages
+        type: array
+        required: false
+        description: Linear pipeline stages (array of agent-id arrays), in order.
+      - name: subgraphs
+        type: array
+        items_type: object
+        required: false
+        description: Hybrid subgraphs, each {graph, agents, roles?, edges?, hub?, parents?, stages?}.
+      - name: blackboard_slices
+        type: object
+        required: false
+        description: Per-agent blackboard namespaces (star spokes).
+      - name: allow_peer_candidate_read
+        type: boolean
+        required: false
 
   - name: topology.show
     category: topology
@@ -877,6 +916,11 @@ primitives:
       - name: revision
         type: integer
         required: false
+      - name: parent_candidate_ids
+        type: array
+        items_type: string
+        required: false
+        description: Candidates this revision combines or builds on (synthesis citations).
 
   - name: candidate.approve
     category: shared_state
@@ -1686,6 +1730,34 @@ primitives:
         type: object
         required: false
       - name: recommended_action
+        type: string
+        required: false
+
+  - name: subrun.report
+    category: internal
+    description: Report a decision sub-run's outcome back to its parent run.
+    internal_only: true
+    allowed_service_principals: [fork_service]
+    default_permissions:
+      user: deny
+      operator: deny
+      swarm_agent: deny
+      policy: deny
+      service: allow
+    params:
+      - name: child_run_id
+        type: string
+        required: true
+      - name: accepted
+        type: boolean
+        required: true
+      - name: selected_candidate_id
+        type: string
+        required: false
+      - name: rationale
+        type: string
+        required: false
+      - name: protocol
         type: string
         required: false
 

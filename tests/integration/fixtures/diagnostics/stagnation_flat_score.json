@@ -1,0 +1,54 @@
+{
+  "name": "stagnation_flat_score",
+  "description": "Four evaluations, best composite never moves.",
+  "steps": [
+    [
+      "ada",
+      "candidate.publish",
+      {
+        "candidate_id": "cand-a",
+        "summary": "v1"
+      }
+    ],
+    {
+      "scores": {
+        "cand-a": 0.5
+      }
+    },
+    [
+      "user",
+      "evaluation.request",
+      {
+        "category": "artifact"
+      }
+    ],
+    [
+      "user",
+      "evaluation.request",
+      {
+        "category": "artifact"
+      }
+    ],
+    [
+      "user",
+      "evaluation.request",
+      {
+        "category": "artifact"
+      }
+    ],
+    [
+      "user",
+      "evaluation.request",
+      {
+        "category": "artifact"
+      }
+    ]
+  ],
+  "expect": [
+    [
+      "stagnation",
+      "flat_best_score",
+      "best_score"
+    ]
+  ]
+}

@@ -117,6 +117,26 @@ DEFAULT_ADAPTIVE_RULES: tuple[PolicyRule, ...] = (
 )
 
 
+# Opt-in adaptive triggers for process diagnostics (M9-T4, arch §12.3): adopt the primitive the
+# diagnostic suggests (`$suggested_primitive`). Not in the defaults: a run enables them by adding
+# these rules to its rule_table config, and the authority guard still gates what they propose.
+DIAGNOSTIC_ADAPTIVE_RULES: tuple[PolicyRule, ...] = tuple(
+    PolicyRule(
+        name=f"diagnostic_{kind}",
+        event_type="diagnostic.raised",
+        when={"payload_equals": {"diagnostic": kind}},
+        actions=({"primitive": "$suggested_primitive"},),
+        justification=f"Process diagnostic '{kind}' raised; apply its adaptive trigger",
+    )
+    for kind in (
+        "premature_convergence",
+        "minority_neglect",
+        "stagnation",
+        "excessive_communication",
+    )
+)
+
+
 def _latest_artifact_eval(state: Mapping[str, Any], event: Event) -> Mapping[str, Any] | None:
     if event.type == "evaluation.completed":
         raw_art = event.payload.get("artifact")
@@ -266,6 +286,11 @@ def evaluate_rule_table(
         if not _rule_matches(rule, state, event):
             continue
         for action in rule.actions:
+            if action.get("primitive") == "$suggested_primitive":
+                suggested = event.payload.get("suggested_primitive")
+                if not isinstance(suggested, Mapping) or not suggested.get("primitive"):
+                    continue
+                action = suggested
             prim_name = str(action["primitive"])
             raw_params = action.get("params", {})
             params = (
@@ -370,6 +395,7 @@ class RuleTableControlPolicy:
 
 __all__ = [
     "DEFAULT_ADAPTIVE_RULES",
+    "DIAGNOSTIC_ADAPTIVE_RULES",
     "PolicyRule",
     "RuleTableControlPolicy",
     "evaluate_rule_table",

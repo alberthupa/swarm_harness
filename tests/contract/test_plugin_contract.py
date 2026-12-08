@@ -14,6 +14,7 @@ from swarm_harness.core.domain import (
     RunId,
 )
 from swarm_harness.plugins.decision import create_builtin_decision_plugins
+from swarm_harness.plugins.diagnostic import create_builtin_diagnostic_plugins
 from swarm_harness.plugins.interaction import (
     DeliberationPlugin,
     IndependentExplorationPlugin,
@@ -37,6 +38,12 @@ def test_topology_plugins_pass_conformance_suite(plugin: PluginInterface) -> Non
 @pytest.mark.parametrize("plugin", create_builtin_decision_plugins(), ids=lambda p: p.id)
 def test_decision_plugins_pass_conformance_suite(plugin: PluginInterface) -> None:
     assert_plugin_conforms(plugin, expected_kind=PluginKind.DECISION)
+
+
+@pytest.mark.contract
+@pytest.mark.parametrize("plugin", create_builtin_diagnostic_plugins(), ids=lambda p: p.id)
+def test_diagnostic_plugins_pass_conformance_suite(plugin: PluginInterface) -> None:
+    assert_plugin_conforms(plugin, expected_kind=PluginKind.DIAGNOSTIC)
 
 
 @pytest.mark.contract

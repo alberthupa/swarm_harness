@@ -244,6 +244,7 @@ CORE_EVENT_SCHEMAS: Mapping[str, EventSchemaSpec] = MappingProxyType(
                 EventFieldSpec("graph", "string", required=True),
                 EventFieldSpec("edges", "array", required=False),
                 EventFieldSpec("roles", "object", required=False),
+                EventFieldSpec("spec", "object", required=False),
             ),
         ),
         "interaction.switched": EventSchemaSpec(
@@ -586,6 +587,7 @@ CORE_EVENT_SCHEMAS: Mapping[str, EventSchemaSpec] = MappingProxyType(
                 EventFieldSpec("artifact_ref", "string", required=False),
                 EventFieldSpec("tree_commit", "string", required=False),
                 EventFieldSpec("tree_id", "string", required=False),
+                EventFieldSpec("parent_candidate_ids", "array", required=False),
             ),
         ),
         "candidate.approved": EventSchemaSpec(
@@ -849,6 +851,57 @@ CORE_EVENT_SCHEMAS: Mapping[str, EventSchemaSpec] = MappingProxyType(
                 EventFieldSpec("reason", "string", required=False),
                 EventFieldSpec("selected_candidate_id", "string", required=False),
                 EventFieldSpec("report_blob_key", "string", required=False),
+            ),
+        ),
+        "run.forked": EventSchemaSpec(
+            event_type="run.forked",
+            schema_version=EVENT_SCHEMA_VERSION,
+            fields=(
+                EventFieldSpec("child_run_id", "string", required=True),
+                EventFieldSpec("at_seq", "integer", required=True),
+                EventFieldSpec("purpose", "string", required=True),
+                EventFieldSpec("config_overrides", "object", required=False),
+                EventFieldSpec("budget_slice", "object", required=False),
+                EventFieldSpec("apply", "array", required=False),
+                EventFieldSpec("candidate_ids", "array", required=False),
+                EventFieldSpec("bundle_path", "string", required=False),
+            ),
+        ),
+        "run.fork.seeded": EventSchemaSpec(
+            event_type="run.fork.seeded",
+            schema_version=EVENT_SCHEMA_VERSION,
+            fields=(
+                EventFieldSpec("parent_run_id", "string", required=True),
+                EventFieldSpec("at_seq", "integer", required=True),
+                EventFieldSpec("purpose", "string", required=True),
+                EventFieldSpec("fork_event_id", "string", required=True),
+                EventFieldSpec("budget_slice", "object", required=False),
+                EventFieldSpec("candidate_ids", "array", required=False),
+                EventFieldSpec("restored_trees", "array", required=False),
+                EventFieldSpec("workspace_error", "string", required=False),
+            ),
+        ),
+        "subrun.reported": EventSchemaSpec(
+            event_type="subrun.reported",
+            schema_version=EVENT_SCHEMA_VERSION,
+            fields=(
+                EventFieldSpec("child_run_id", "string", required=True),
+                EventFieldSpec("accepted", "boolean", required=True),
+                EventFieldSpec("selected_candidate_id", "string", required=False),
+                EventFieldSpec("rationale", "string", required=False),
+                EventFieldSpec("protocol", "string", required=False),
+            ),
+        ),
+        "diagnostic.raised": EventSchemaSpec(
+            event_type="diagnostic.raised",
+            schema_version=EVENT_SCHEMA_VERSION,
+            fields=(
+                EventFieldSpec("diagnostic", "string", required=True),
+                EventFieldSpec("kind", "string", required=True),
+                EventFieldSpec("severity", "string", required=True),
+                EventFieldSpec("evidence", "object", required=True),
+                EventFieldSpec("subject", "string", required=False),
+                EventFieldSpec("suggested_primitive", "object", required=False),
             ),
         ),
         "tree.operation.requested": EventSchemaSpec(

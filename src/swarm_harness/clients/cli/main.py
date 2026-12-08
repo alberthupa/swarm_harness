@@ -53,6 +53,8 @@ CONVENIENCE_COMMANDS = (
     "tui",
     "operator",
     "daemon",
+    "replay",
+    "fork",
 )
 
 
@@ -141,6 +143,27 @@ def build_parser(surface: RegistrySurface | None = None) -> argparse.ArgumentPar
     op.add_argument("run")
     op.add_argument("text")
     op.add_argument("--yes", action="store_true", help="execute without asking")
+    rep = sub.add_parser("replay", help="show a run as of a sequence number (no LLM calls)")
+    rep.add_argument("run")
+    rep.add_argument("--at-seq", type=int, help="sequence point (default: latest)")
+    rep.add_argument("--projection", help="print one projection as JSON")
+    rep.add_argument("--timeline", action="store_true", help="list landmark events instead")
+    rep.add_argument("--all", action="store_true", help="with --timeline: every event")
+    fork = sub.add_parser(
+        "fork", help="counterfactual fork at a sequence number (run.fork + --apply primitives)"
+    )
+    fork.add_argument("run")
+    fork.add_argument("--at-seq", type=int, required=True)
+    fork.add_argument(
+        "--apply",
+        action="append",
+        default=[],
+        metavar="'PRIMITIVE key=value ...'",
+        help="primitive applied to the child after seeding (repeatable, palette syntax)",
+    )
+    fork.add_argument("--child-run-id")
+    fork.add_argument("--purpose", default="counterfactual")
+    fork.add_argument("--justification")
     daemon = sub.add_parser("daemon", help="start or inspect swarmd")
     daemon.add_argument("action", choices=("start", "status", "stop"))
     daemon.add_argument("--foreground", action="store_true")
@@ -336,6 +359,19 @@ def run_command(args: argparse.Namespace, out: TextIO, surface: RegistrySurface)
             return EXIT_OK
         if cmd == "events":
             return _events(client, args, out)
+        if cmd == "replay":
+            return _replay(client, args, out)
+        if cmd == "fork":
+            reply = client.submit(
+                args.run,
+                "run.fork",
+                fork_params(args, surface),
+                justification=args.justification,
+            )
+            text, code = format_reply(reply)
+            child = (reply.get("result") or {}).get("child_run_id")
+            _emit(out, args, reply, f"{child}\n{text}" if child else text)
+            return code
         reply = client.submit_envelope(client.envelope(**_envelope_kwargs(args, surface)))
         text, code = format_reply(reply)
         _emit(out, args, reply, text)
@@ -354,6 +390,92 @@ def _envelope_kwargs(args: argparse.Namespace, surface: RegistrySurface) -> dict
         if key in env:
             kwargs[key] = env[key]
     return kwargs
+
+
+def fork_params(args: argparse.Namespace, surface: RegistrySurface) -> dict[str, Any]:
+    """`swarm fork` flags as `run.fork` params; each --apply is parsed like the palette."""
+    from swarm_harness.clients.command_line import PaletteError, parse_palette
+
+    params: dict[str, Any] = {"at_seq": args.at_seq, "purpose": args.purpose}
+    if args.child_run_id:
+        params["child_run_id"] = args.child_run_id
+    apply: list[dict[str, Any]] = []
+    for line in args.apply:
+        try:
+            command = parse_palette(line, surface)
+        except PaletteError as exc:
+            raise CliError(f"--apply {line!r}: {exc}") from exc
+        if command.mode != "command":
+            raise CliError(f"--apply {line!r}: proposals cannot be applied to a fork")
+        apply.append({"primitive": command.primitive, "params": dict(command.params)})
+    if apply:
+        params["apply"] = apply
+    return params
+
+
+def format_frame(frame: dict[str, Any]) -> str:
+    proj = frame["projections"]
+    rs = proj.get("run_state", {})
+    topo = proj.get("topology", {})
+    cands = proj.get("candidates", {}).get("candidates", {})
+    agents = proj.get("roster", {}).get("agents", {})
+    trees = proj.get("workspace", {}).get("trees", {})
+    evals = proj.get("evaluation", {})
+    event = frame.get("event")
+    lines = [
+        f"{frame['run_id']} @ seq {frame['at_seq']}/{frame['last_seq']}  status={rs.get('status')}",
+    ]
+    if event:
+        lines.append("event    " + format_event(event))
+    lines += [
+        f"changed  {', '.join(frame.get('changed', ())) or '-'}",
+        f"phase    {rs.get('current_phase_id')}  topology={topo.get('graph')}  "
+        f"interaction={rs.get('interaction_protocol')}  decision={rs.get('decision_protocol')}",
+        "agents   "
+        + (", ".join(f"{a}:{r.get('status')}" for a, r in sorted(agents.items())) or "-"),
+        "trees    "
+        + (
+            ", ".join(f"{t}@{str(r.get('head') or '')[:10]}" for t, r in sorted(trees.items()))
+            or "-"
+        ),
+        "candidates "
+        + (
+            ", ".join(f"{c}(r{len(r.get('revisions') or ())})" for c, r in sorted(cands.items()))
+            or "-"
+        ),
+        f"evaluations {len(evals.get('results') or {})}  "
+        f"diagnostics {len(evals.get('diagnostics') or ())}",
+    ]
+    lineage = rs.get("lineage") or {}
+    if lineage.get("parent_run_id") or lineage.get("children"):
+        lines.append(
+            f"lineage  parent={lineage.get('parent_run_id')}@{lineage.get('forked_at_seq')}  "
+            f"children={[c.get('child_run_id') for c in lineage.get('children') or ()]}"
+        )
+    return "\n".join(lines)
+
+
+def _replay(client: SwarmClient, args: argparse.Namespace, out: TextIO) -> int:
+    if args.timeline:
+        markers = client.timeline(args.run, landmarks_only=not args.all)
+        text = "\n".join(
+            f"{m['seq']:>6}  {m['type']:<28} {m['actor']:<28} {m.get('phase_id') or ''}"
+            for m in markers
+        )
+        _emit(out, args, markers, text or "(no events)")
+        return EXIT_OK
+    frame = client.replay(args.run, at_seq=args.at_seq)
+    if args.projection:
+        if args.projection not in frame["projections"]:
+            raise CliError(
+                f"unknown projection '{args.projection}' "
+                f"(one of {', '.join(sorted(frame['projections']))})"
+            )
+        out.write(json.dumps(frame["projections"][args.projection], indent=2, sort_keys=True))
+        out.write("\n")
+        return EXIT_OK
+    _emit(out, args, frame, format_frame(frame))
+    return EXIT_OK
 
 
 def _events(client: SwarmClient, args: argparse.Namespace, out: TextIO) -> int:

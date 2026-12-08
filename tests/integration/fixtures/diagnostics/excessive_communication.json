@@ -1,0 +1,68 @@
+{
+  "name": "excessive_communication",
+  "description": "Long messages, one candidate: chatter far exceeds work.",
+  "diagnostic_configs": {
+    "excessive_communication": {
+      "min_tokens": 300,
+      "tokens_per_work_event": 150
+    }
+  },
+  "topology": "mesh",
+  "steps": [
+    [
+      "ada",
+      "candidate.publish",
+      {
+        "candidate_id": "cand-a",
+        "summary": "v1"
+      }
+    ],
+    [
+      "ada",
+      "message.send",
+      {
+        "to": "bo",
+        "body": "I think we should also consider the alternative layout of the token table because I think we should also consider the alternative layout of the token table because I think we should also consider the alternative layout of the token table because I think we should also consider the alternative layout of the token table because I think we should also consider the alternative layout of the token table because I think we should also consider the alternative layout of the token table because "
+      }
+    ],
+    [
+      "bo",
+      "message.send",
+      {
+        "to": "cy",
+        "body": "I think we should also consider the alternative layout of the token table because I think we should also consider the alternative layout of the token table because I think we should also consider the alternative layout of the token table because I think we should also consider the alternative layout of the token table because I think we should also consider the alternative layout of the token table because I think we should also consider the alternative layout of the token table because "
+      }
+    ],
+    [
+      "cy",
+      "message.send",
+      {
+        "to": "ada",
+        "body": "I think we should also consider the alternative layout of the token table because I think we should also consider the alternative layout of the token table because I think we should also consider the alternative layout of the token table because I think we should also consider the alternative layout of the token table because I think we should also consider the alternative layout of the token table because I think we should also consider the alternative layout of the token table because "
+      }
+    ],
+    [
+      "ada",
+      "message.send",
+      {
+        "to": "cy",
+        "body": "I think we should also consider the alternative layout of the token table because I think we should also consider the alternative layout of the token table because I think we should also consider the alternative layout of the token table because I think we should also consider the alternative layout of the token table because I think we should also consider the alternative layout of the token table because I think we should also consider the alternative layout of the token table because "
+      }
+    ],
+    [
+      "bo",
+      "message.send",
+      {
+        "to": "ada",
+        "body": "I think we should also consider the alternative layout of the token table because I think we should also consider the alternative layout of the token table because I think we should also consider the alternative layout of the token table because I think we should also consider the alternative layout of the token table because I think we should also consider the alternative layout of the token table because I think we should also consider the alternative layout of the token table because "
+      }
+    ]
+  ],
+  "expect": [
+    [
+      "excessive_communication",
+      "excessive_communication",
+      "chatter"
+    ]
+  ]
+}

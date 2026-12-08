@@ -92,6 +92,7 @@ class PrimitiveName(StrEnum):
     LIMIT_DETECTED = "limit.detected"
     TREE_RECORDED = "tree.recorded"
     EVALUATION_COMPLETED = "evaluation.completed"
+    SUBRUN_REPORT = "subrun.report"
     APPROVAL_EXPIRE = "approval.expire"
     DEADLINE_REACHED = "deadline.reached"
 
@@ -123,6 +124,9 @@ class RunForkParams(TypedDict, total=False):
     purpose: NotRequired[str]
     config_overrides: NotRequired[dict[str, Any]]
     budget_slice: NotRequired[dict[str, Any]]
+    child_run_id: NotRequired[str]
+    apply: NotRequired[list[dict[str, Any]]]
+    candidate_ids: NotRequired[list[str]]
 
 
 class RunStatusParams(TypedDict, total=False):
@@ -250,6 +254,12 @@ class TopologyReconfigureParams(TypedDict, total=False):
     graph: Required[str]
     edges: NotRequired[list[dict[str, Any]]]
     roles: NotRequired[dict[str, Any]]
+    hub: NotRequired[str]
+    parents: NotRequired[dict[str, Any]]
+    stages: NotRequired[list[Any]]
+    subgraphs: NotRequired[list[dict[str, Any]]]
+    blackboard_slices: NotRequired[dict[str, Any]]
+    allow_peer_candidate_read: NotRequired[bool]
 
 
 class TopologyShowParams(TypedDict, total=False):
@@ -327,6 +337,7 @@ class CandidatePublishParams(TypedDict, total=False):
     tree_commit: NotRequired[str]
     tree_id: NotRequired[str]
     revision: NotRequired[int]
+    parent_candidate_ids: NotRequired[list[str]]
 
 
 class CandidateApproveParams(TypedDict, total=False):
@@ -549,6 +560,14 @@ class EvaluationCompletedParams(TypedDict, total=False):
     recommended_action: NotRequired[str]
 
 
+class SubrunReportParams(TypedDict, total=False):
+    child_run_id: Required[str]
+    accepted: Required[bool]
+    selected_candidate_id: NotRequired[str]
+    rationale: NotRequired[str]
+    protocol: NotRequired[str]
+
+
 class ApprovalExpireParams(TypedDict, total=False):
     command_id: Required[str]
     after_seconds: NotRequired[int | float]
@@ -638,6 +657,7 @@ ALL_PRIMITIVE_NAMES: frozenset[str] = frozenset(
         "limit.detected",
         "tree.recorded",
         "evaluation.completed",
+        "subrun.report",
         "approval.expire",
         "deadline.reached",
     }
@@ -656,6 +676,7 @@ INTERNAL_PRIMITIVE_NAMES: frozenset[str] = frozenset(
         "limit.detected",
         "observe_session",
         "run.recovered",
+        "subrun.report",
         "tree.recorded",
     }
 )
@@ -739,6 +760,7 @@ PRIMITIVE_PARAM_TYPES: Mapping[str, type[Any]] = MappingProxyType(
         "limit.detected": LimitDetectedParams,
         "tree.recorded": TreeRecordedParams,
         "evaluation.completed": EvaluationCompletedParams,
+        "subrun.report": SubrunReportParams,
         "approval.expire": ApprovalExpireParams,
         "deadline.reached": DeadlineReachedParams,
     }
@@ -812,6 +834,7 @@ __all__ = [
     "RunResumeParams",
     "RunStatusParams",
     "RunTerminateParams",
+    "SubrunReportParams",
     "TopologyReconfigureParams",
     "TopologyShowParams",
     "TreeBranchParams",
