@@ -17,12 +17,18 @@ dependencies = [
 swarm = "swarm_harness.clients.cli.main:main"
 swarmd = "swarm_harness.core.daemon.serve:main"
 
+[project.optional-dependencies]
+analytics = [
+    "pyarrow==22.0.0",
+]
+
 [dependency-groups]
 dev = [
   "go-task-bin==3.55.0",
   "import-linter==2.17",
   "mypy==2.4.1",
   "pre-commit==4.7.0",
+  "pyarrow==22.0.0",
   "pytest==9.2.0",
   "ruff==0.17.6",
 ]
@@ -65,7 +71,7 @@ warn_unreachable = true
 warn_unused_ignores = true
 
 [[tool.mypy.overrides]]
-module = ["importlinter.*", "yaml", "yaml.*"]
+module = ["importlinter.*", "yaml", "yaml.*", "pyarrow", "pyarrow.*"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]

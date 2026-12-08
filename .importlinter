@@ -167,6 +167,7 @@ modules =
     swarm_harness.adapters.workspace_fake
     swarm_harness.adapters.workspace_git
     swarm_harness.adapters.control_socket
+    swarm_harness.adapters.export_tabular
 
 [importlinter:contract:plugins-are-independent-dimensions]
 name = Dimension plugins are mutually independent

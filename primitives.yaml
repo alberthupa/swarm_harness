@@ -274,6 +274,13 @@ primitives:
       - name: control_policy_config
         type: object
         required: false
+      - name: rsi_adoptions
+        type: array
+        items_type: object
+        required: false
+        description: >-
+          Ledger priors/lessons this config adopts from the run's recorded intake advice
+          ([{kind: prior|lesson, ref_id, as: proposal|default}]); recorded for RSI analytics.
 
   - name: config.amend
     category: config

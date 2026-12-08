@@ -114,6 +114,7 @@ ALLOWED_PLUGIN_EMIT_EVENTS: frozenset[str] = frozenset(
         "agent.health.changed",
         "agent.stalled",
         "run.intake.started",
+        "rsi.advice.recorded",
     }
 )
 

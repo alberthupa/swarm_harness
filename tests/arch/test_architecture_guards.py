@@ -498,3 +498,59 @@ def test_filesystem_guard_catches_known_mutations(tmp_path: Path) -> None:
     found = find_filesystem_mutations(tmp_path)
     assert all(v.startswith("core/bad.py:") for v in found), found
     assert len(found) == 8, found
+
+
+# -- M10: learning is read-only on run state ------------------------------------------------------
+
+# Calls that would change a run's authoritative state (events, projections, effects, blobs) or
+# submit commands. The ledger is derived data (ADR 0020): `core.learning` may read events and
+# write only through `LedgerPort`, never through the event store or the bus.
+_RUN_STATE_WRITES = frozenset(
+    {
+        "append_events",
+        "commit",
+        "save_projection",
+        "delete_projections",
+        "put_blob",
+        "save_blob",
+        "enqueue_effect",
+        "record_command_outcome",
+        "dispatch",
+        "record_plugin_event",
+        "record_internal_signal",
+    }
+)
+
+
+def find_run_state_writes(root: Path) -> list[str]:
+    violations: list[str] = []
+    for py_file in sorted(root.rglob("*.py")):
+        tree = ast.parse(py_file.read_text(encoding="utf-8"), filename=str(py_file))
+        for node in ast.walk(tree):
+            if (
+                isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Attribute)
+                and node.func.attr in _RUN_STATE_WRITES
+            ):
+                rel = py_file.relative_to(root)
+                violations.append(f"{rel}:{node.lineno} calls '.{node.func.attr}()'")
+    return violations
+
+
+@pytest.mark.arch
+def test_learning_never_writes_run_state() -> None:
+    """M10 boundary: the run ledger is derived; learning cannot touch the event store or bus."""
+    learning = REPO_ROOT / "src" / "swarm_harness" / "core" / "learning"
+    assert find_run_state_writes(learning) == []
+
+
+@pytest.mark.arch
+def test_run_state_write_guard_catches_violations(tmp_path: Path) -> None:
+    (tmp_path / "bad.py").write_text(
+        "def f(storage, bus, batch):\n    storage.commit(batch)\n    bus.dispatch(batch)\n",
+        encoding="utf-8",
+    )
+    assert find_run_state_writes(tmp_path) == [
+        "bad.py:2 calls '.commit()'",
+        "bad.py:3 calls '.dispatch()'",
+    ]

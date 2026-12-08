@@ -852,8 +852,12 @@ class ControlProjection:
     decisions: tuple[DecisionRecord, ...] = ()
     escalations: tuple[Mapping[str, Any], ...] = ()
     final_report: Mapping[str, Any] | None = None
+    # Intake advice retrieved from the run ledger (M10-T3, `rsi.advice.recorded`).
+    rsi_advice: Mapping[str, Any] | None = None
 
     def __post_init__(self) -> None:
+        if self.rsi_advice is not None:
+            object.__setattr__(self, "rsi_advice", _freeze_mapping(self.rsi_advice))
         object.__setattr__(
             self,
             "control_policy_config",
@@ -895,11 +899,15 @@ class ControlProjection:
             "final_report": (
                 copy.deepcopy(dict(self.final_report)) if self.final_report is not None else None
             ),
+            "rsi_advice": (
+                copy.deepcopy(dict(self.rsi_advice)) if self.rsi_advice is not None else None
+            ),
         }
 
     @classmethod
     def from_dict(cls, data: Mapping[str, Any]) -> ControlProjection:
         raw_report = data.get("final_report")
+        raw_advice = data.get("rsi_advice")
         return cls(
             run_id=RunId(str(data["run_id"])),
             at_seq=int(data.get("at_seq", 0)),
@@ -923,6 +931,7 @@ class ControlProjection:
             decisions=tuple(DecisionRecord.from_dict(d) for d in data.get("decisions", ())),
             escalations=tuple(dict(e) for e in data.get("escalations", ())),
             final_report=dict(raw_report) if isinstance(raw_report, Mapping) else None,
+            rsi_advice=dict(raw_advice) if isinstance(raw_advice, Mapping) else None,
         )
 
 

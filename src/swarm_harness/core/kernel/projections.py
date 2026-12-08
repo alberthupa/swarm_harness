@@ -998,6 +998,7 @@ def _fold_control(
     decisions = list(control.decisions)
     escalations = list(control.escalations)
     final_report = dict(control.final_report) if control.final_report is not None else None
+    rsi_advice = dict(control.rsi_advice) if control.rsi_advice is not None else None
 
     etype = event.type
     payload = event.payload
@@ -1176,6 +1177,9 @@ def _fold_control(
                 "options": list(payload.get("options", ())),
             }
         )
+    elif etype == "rsi.advice.recorded":
+        raw_adv = payload.get("advice")
+        rsi_advice = copy.deepcopy(dict(raw_adv)) if isinstance(raw_adv, Mapping) else None
     elif etype == "run.report.written":
         raw_rep = payload.get("report")
         if isinstance(raw_rep, Mapping):
@@ -1200,6 +1204,7 @@ def _fold_control(
         decisions=tuple(decisions),
         escalations=tuple(escalations),
         final_report=final_report,
+        rsi_advice=rsi_advice,
     )
 
 

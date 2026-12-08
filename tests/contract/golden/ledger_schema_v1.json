@@ -1,0 +1,607 @@
+{
+  "schema_version": 1,
+  "tables": {
+    "runs": {
+      "primary_key": [
+        "run_id"
+      ],
+      "columns": [
+        {
+          "name": "run_id",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "parent_run_id",
+          "type": "text",
+          "nullable": true
+        },
+        {
+          "name": "created_at_ms",
+          "type": "integer",
+          "nullable": false
+        },
+        {
+          "name": "finished_at_ms",
+          "type": "integer",
+          "nullable": true
+        },
+        {
+          "name": "task_category",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "repo_fingerprint",
+          "type": "text",
+          "nullable": true
+        },
+        {
+          "name": "raw_aim",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "hardened_charter",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "control_model",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "outcome",
+          "type": "text",
+          "nullable": true
+        },
+        {
+          "name": "selected_candidate_id",
+          "type": "text",
+          "nullable": true
+        },
+        {
+          "name": "final_best_score",
+          "type": "real",
+          "nullable": true
+        },
+        {
+          "name": "constraints_ok",
+          "type": "integer",
+          "nullable": true
+        },
+        {
+          "name": "verified",
+          "type": "integer",
+          "nullable": false
+        },
+        {
+          "name": "total_wall_ms",
+          "type": "integer",
+          "nullable": true
+        },
+        {
+          "name": "total_tokens",
+          "type": "integer",
+          "nullable": false
+        },
+        {
+          "name": "total_cost_usd",
+          "type": "real",
+          "nullable": false
+        },
+        {
+          "name": "phase_count",
+          "type": "integer",
+          "nullable": false
+        },
+        {
+          "name": "trajectory_signature",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "seed",
+          "type": "integer",
+          "nullable": true
+        },
+        {
+          "name": "base_commit",
+          "type": "text",
+          "nullable": true
+        },
+        {
+          "name": "last_seq",
+          "type": "integer",
+          "nullable": false
+        }
+      ]
+    },
+    "agent_pairings": {
+      "primary_key": [
+        "pairing_id"
+      ],
+      "columns": [
+        {
+          "name": "pairing_id",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "run_id",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "agent_name",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "harness_id",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "harness_version",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "provider",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "model_id",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "effort_tier",
+          "type": "text",
+          "nullable": true
+        },
+        {
+          "name": "permission_profile",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "harness_specific",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "turns_completed",
+          "type": "integer",
+          "nullable": false
+        },
+        {
+          "name": "tokens_used",
+          "type": "integer",
+          "nullable": false
+        },
+        {
+          "name": "cost_usd",
+          "type": "real",
+          "nullable": false
+        },
+        {
+          "name": "candidates_submitted",
+          "type": "integer",
+          "nullable": false
+        },
+        {
+          "name": "contributed_to_winner",
+          "type": "integer",
+          "nullable": false
+        }
+      ]
+    },
+    "phase_trajectories": {
+      "primary_key": [
+        "run_id",
+        "phase_index"
+      ],
+      "columns": [
+        {
+          "name": "run_id",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "phase_index",
+          "type": "integer",
+          "nullable": false
+        },
+        {
+          "name": "phase_id",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "start_seq",
+          "type": "integer",
+          "nullable": false
+        },
+        {
+          "name": "end_seq",
+          "type": "integer",
+          "nullable": true
+        },
+        {
+          "name": "topology",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "interaction_protocol",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "decision_protocol",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "context_condition",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "entry_trigger",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "score_before",
+          "type": "real",
+          "nullable": true
+        },
+        {
+          "name": "score_after",
+          "type": "real",
+          "nullable": true
+        },
+        {
+          "name": "score_delta",
+          "type": "real",
+          "nullable": true
+        },
+        {
+          "name": "diversity_after",
+          "type": "real",
+          "nullable": true
+        },
+        {
+          "name": "cost_delta_usd",
+          "type": "real",
+          "nullable": false
+        },
+        {
+          "name": "wall_delta_ms",
+          "type": "integer",
+          "nullable": true
+        },
+        {
+          "name": "verified_eval_ids",
+          "type": "text",
+          "nullable": false
+        }
+      ]
+    },
+    "evaluations": {
+      "primary_key": [
+        "eval_id",
+        "run_id"
+      ],
+      "columns": [
+        {
+          "name": "eval_id",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "run_id",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "at_seq",
+          "type": "integer",
+          "nullable": false
+        },
+        {
+          "name": "phase_index",
+          "type": "integer",
+          "nullable": false
+        },
+        {
+          "name": "evaluator_kind",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "evaluator_id",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "best_score",
+          "type": "real",
+          "nullable": true
+        },
+        {
+          "name": "result_json",
+          "type": "text",
+          "nullable": false
+        }
+      ]
+    },
+    "rsi_priors": {
+      "primary_key": [
+        "prior_id"
+      ],
+      "columns": [
+        {
+          "name": "prior_id",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "task_category",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "context_condition",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "recommended_transition",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "supporting_runs",
+          "type": "integer",
+          "nullable": false
+        },
+        {
+          "name": "mean_score_delta",
+          "type": "real",
+          "nullable": false
+        },
+        {
+          "name": "mean_cost_usd",
+          "type": "real",
+          "nullable": false
+        },
+        {
+          "name": "confidence_interval",
+          "type": "real",
+          "nullable": false
+        },
+        {
+          "name": "score_per_usd",
+          "type": "real",
+          "nullable": true
+        },
+        {
+          "name": "evidence_run_ids",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "promoted",
+          "type": "integer",
+          "nullable": false
+        }
+      ]
+    },
+    "rsi_lessons": {
+      "primary_key": [
+        "lesson_id"
+      ],
+      "columns": [
+        {
+          "name": "lesson_id",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "source_run_id",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "task_category",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "scope",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "statement",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "verification_basis",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "times_retrieved",
+          "type": "integer",
+          "nullable": false
+        },
+        {
+          "name": "empirical_lift",
+          "type": "real",
+          "nullable": false
+        },
+        {
+          "name": "promoted",
+          "type": "integer",
+          "nullable": false
+        }
+      ]
+    },
+    "competence": {
+      "primary_key": [
+        "task_category",
+        "harness_id",
+        "model_id"
+      ],
+      "columns": [
+        {
+          "name": "task_category",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "harness_id",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "model_id",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "runs",
+          "type": "integer",
+          "nullable": false
+        },
+        {
+          "name": "candidates",
+          "type": "integer",
+          "nullable": false
+        },
+        {
+          "name": "verified_runs",
+          "type": "integer",
+          "nullable": false
+        },
+        {
+          "name": "wins",
+          "type": "integer",
+          "nullable": false
+        },
+        {
+          "name": "mean_score",
+          "type": "real",
+          "nullable": true
+        },
+        {
+          "name": "total_tokens",
+          "type": "integer",
+          "nullable": false
+        },
+        {
+          "name": "total_cost_usd",
+          "type": "real",
+          "nullable": false
+        },
+        {
+          "name": "win_rate",
+          "type": "real",
+          "nullable": false
+        }
+      ]
+    },
+    "rsi_adoptions": {
+      "primary_key": [
+        "adoption_id"
+      ],
+      "columns": [
+        {
+          "name": "adoption_id",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "run_id",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "kind",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "ref_id",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "adopted_as",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "explored",
+          "type": "integer",
+          "nullable": false
+        }
+      ]
+    },
+    "rsi_promotions": {
+      "primary_key": [
+        "promotion_id"
+      ],
+      "columns": [
+        {
+          "name": "promotion_id",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "bench_id",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "kind",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "ref_id",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "metric",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "baseline",
+          "type": "real",
+          "nullable": false
+        },
+        {
+          "name": "treatment",
+          "type": "real",
+          "nullable": false
+        },
+        {
+          "name": "delta",
+          "type": "real",
+          "nullable": false
+        }
+      ]
+    }
+  }
+}

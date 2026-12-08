@@ -66,6 +66,25 @@ from swarm_harness.sdk.wire import (
 Send = Callable[[dict[str, Any]], None]
 
 _UNAUTHENTICATED_METHODS = frozenset({"session.hello", "registry.describe", "initialize"})
+
+
+class ExtensionMethod:
+    """A read/derived-data method the composition root adds to the wire (e.g. `ledger.*`).
+
+    Extensions never reach the bus write path: they serve derived stores such as the run
+    ledger (ADR 0020). `user_only` methods (exports, rebuilds) are refused for other actors.
+    A `ValueError`/`KeyError` from the handler becomes `INVALID_PARAMS`.
+    """
+
+    __slots__ = ("handler", "user_only")
+
+    def __init__(
+        self, handler: Callable[[Mapping[str, Any]], Any], *, user_only: bool = False
+    ) -> None:
+        self.handler = handler
+        self.user_only = user_only
+
+
 _DEFAULT_READ_LIMIT = 1000
 _MAX_SCRUBBERS = 8  # runs whose folded replay checkpoints stay cached
 
@@ -191,8 +210,10 @@ class ControlGateway:
         principals: Mapping[str, Actor],
         runtime_lock: threading.RLock | None = None,
         on_shutdown: Callable[[], None] | None = None,
+        extensions: Mapping[str, ExtensionMethod] | None = None,
     ) -> None:
         self._bus = bus
+        self._extensions = dict(extensions or {})
         self._principals = dict(principals)
         # The in-process runtime (bus subscribers, scheduler) is single-writer: every method runs
         # under this lock, which the daemon's timer loop also holds while it ticks.
@@ -277,7 +298,24 @@ class ControlGateway:
             return self._shutdown(conn), self._on_shutdown
         if method in {"initialize", "tools/list", "tools/call"}:
             return self._mcp.call(self, conn, method, params), None
+        ext = self._extensions.get(method)
+        if ext is not None:
+            return self._extension(conn, method, ext, params), None
         raise _MethodError(METHOD_NOT_FOUND, f"unknown method '{method}'")
+
+    def _extension(
+        self,
+        conn: GatewayConnection,
+        method: str,
+        ext: ExtensionMethod,
+        params: Mapping[str, Any],
+    ) -> Any:
+        if ext.user_only and (conn.actor is None or conn.actor.kind is not ActorKind.USER):
+            raise _MethodError(UNAUTHENTICATED, f"only the user may call '{method}'")
+        try:
+            return to_jsonable(ext.handler(params))
+        except (ValueError, KeyError, TypeError) as exc:
+            raise _MethodError(INVALID_PARAMS, str(exc), {"error": type(exc).__name__}) from exc
 
     def _hello(self, conn: GatewayConnection, params: Mapping[str, Any]) -> dict[str, Any]:
         actor = self._principals.get(str(params.get("token", "")))
@@ -484,6 +522,7 @@ MethodError = _MethodError
 
 __all__ = [
     "ControlGateway",
+    "ExtensionMethod",
     "GatewayConnection",
     "MethodError",
     "Send",

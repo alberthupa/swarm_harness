@@ -2,6 +2,7 @@
 
 from swarm_harness.core.api.gateway import (
     ControlGateway,
+    ExtensionMethod,
     GatewayConnection,
     MethodError,
     default_principals,
@@ -12,6 +13,7 @@ from swarm_harness.core.api.mcp import McpMapping, primitive_tool, tool_name
 
 __all__ = [
     "ControlGateway",
+    "ExtensionMethod",
     "GatewayConnection",
     "McpMapping",
     "MethodError",
