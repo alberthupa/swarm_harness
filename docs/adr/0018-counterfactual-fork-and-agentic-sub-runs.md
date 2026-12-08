@@ -62,7 +62,12 @@ plugins are pure; recovery must survive a crash at any point.
    - When the child's first `decision.completed` lands, the service dispatches the internal
      `subrun.report` (only the `fork_service` principal may) on the parent. That records
      `subrun.reported`; the plugin turns it into the parent's `DecisionResult`.
-   - The parent's truth-wins invariant still applies to the adopted result.
+   - The adopted result is **not** truth-gated in the parent. Like argument-based and delegated
+     decisions, an agentic sub-run is a non-truth decision class (arch §9, §11.2), so
+     `TRUTH_BASED_DECISION_PROTOCOLS` stays `{truth_wins, satisficing}`. A parent that needs a
+     verified winner sets the sub-run's inner protocol to `truth_wins` or `satisficing`. The
+     child's decision engine then enforces the invariant before anything is reported. The
+     checker's repro `tests/checker/m9/test_m9_subrun_truth_claim.py` pins this behaviour.
 7. **Client surface.**
    - `swarm fork RUN --at-seq N --apply '<primitive k=v ...>'` is `run.fork` with the apply list
      parsed in palette syntax.
