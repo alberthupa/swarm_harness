@@ -1,9 +1,10 @@
-"""The one place a client starts a local process (M8, ADR 0017).
+"""The one place a client starts a local process (M8, ADR 0017; M11 browser, ADR 0021).
 
-Clients are user-facing processes. Three of their jobs need another process: starting swarmd
+Clients are user-facing processes. Four of their jobs need another process: starting swarmd
 when the CLI finds none running (arch §14 "the CLI auto-starts ... swarmd"), handing the
 terminal to `hc attach` from the cockpit (arch §14 jump-in), and running `swarm bench`, which
-composes its own fake runtime in a separate process (M10-T4). All live here so the
+composes its own fake runtime in a separate process (M10-T4), and `swarm web` opening the
+user's browser on the loopback web cockpit (M11-T2). All live here so the
 architecture guard can allow exactly this module; nothing in a client spawns anything else.
 Neither path reaches the core: swarmd is started as its own process and talked to only over
 its socket.
@@ -13,12 +14,15 @@ from __future__ import annotations
 
 import subprocess
 import sys
+import webbrowser
 from collections.abc import Sequence
 from pathlib import Path
 
 
-def swarmd_command(state_dir: str | Path, session: str) -> list[str]:
-    return [
+def swarmd_command(
+    state_dir: str | Path, session: str, *, web_port: int | None = None
+) -> list[str]:
+    argv = [
         sys.executable,
         "-m",
         "swarm_harness.core.daemon",
@@ -27,16 +31,21 @@ def swarmd_command(state_dir: str | Path, session: str) -> list[str]:
         "--session",
         session,
     ]
+    if web_port is not None:
+        argv += ["--web-port", str(web_port)]
+    return argv
 
 
-def run_swarmd_foreground(state_dir: str | Path, session: str) -> int:
-    return subprocess.call(swarmd_command(state_dir, session))
+def run_swarmd_foreground(
+    state_dir: str | Path, session: str, *, web_port: int | None = None
+) -> int:
+    return subprocess.call(swarmd_command(state_dir, session, web_port=web_port))
 
 
-def spawn_swarmd(state_dir: str | Path, session: str) -> None:
+def spawn_swarmd(state_dir: str | Path, session: str, *, web_port: int | None = None) -> None:
     """Start swarmd detached (own session, no inherited stdio)."""
     subprocess.Popen(
-        swarmd_command(state_dir, session),
+        swarmd_command(state_dir, session, web_port=web_port),
         stdin=subprocess.DEVNULL,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
@@ -58,8 +67,14 @@ def run_attached(argv: Sequence[str]) -> int:
     return subprocess.call(list(argv))
 
 
+def open_browser(url: str) -> bool:
+    """Open `url` in the user's browser; `False` if no browser could be launched."""
+    return webbrowser.open(url, new=2)
+
+
 __all__ = [
     "bench_command",
+    "open_browser",
     "run_attached",
     "run_bench",
     "run_swarmd_foreground",

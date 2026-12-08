@@ -14,12 +14,12 @@ architecture defined in [arch_summary.md](../../arch_summary.md) (§5 and §15).
 | Evaluation plane | `swarm_harness.core.planes.evaluation` | `core.kernel`, `core.domain` | Evaluation gateway, artifact evaluators, process diagnostics. |
 | Learning & history | `swarm_harness.core.learning` | `core.domain` | Run registry (`registry.py`: events → ledger rows), exports, trajectory distiller (priors, lessons, competence), intake retrieval with exploration floor, bench model. Read-only on run state (arch guard). See [learning-and-rsi.md](learning-and-rsi.md). |
 | Control API gateway | `swarm_harness.core.api` | `core.kernel`, `core.domain`, `sdk` (codec) | `ControlGateway` (framed JSON-RPC 2.0 methods, token-bound actor, subscriptions), `McpMapping`. See [control-api.md](control-api.md). |
-| Client SDK | `swarm_harness.sdk` | *(nothing internal)* | Wire codec, `SwarmClient`, generated `registry_surface.json`. The only package clients depend on. |
+| Client SDK | `swarm_harness.sdk` | *(nothing internal)* | Wire codec, WebSocket codec + transport (M11), `SwarmClient`, generated `registry_surface.json`. The only package clients depend on. |
 | Composition root | `swarm_harness.core.daemon` | any internal package | Wires concrete adapters and discovered plugins into domain ports; `recovery.py` (`RunRecovery`, M6-T5) restores in-memory runtime of active runs on boot; `learning.py` (`LearningService`, M10) ingests finished runs into the ledger and serves `ledger.*`; `bench.py` is the `swarm bench` runner. Never imported by any other package. |
 | Dimension plugins | `swarm_harness.plugins.*` | `core.domain` | `topology`, `interaction`, `decision`, `evaluator`, `diagnostic`, `health`, `policy`. Reactive, side-effect-free (`Effects` only). |
-| Driven adapters | `swarm_harness.adapters.*` | `core.domain` | Independent leaves implementing domain ports: `session_hc`, `session_fake`, `harness_{claude,codex,opencode,pi,agy}`, `harness_fake` (deterministic driver for any harness id), `health_fake`, `health_local` (preflight checkers, see [health-limits-recovery.md](health-limits-recovery.md)), `storage_memory`, `storage_sqlite` (both also hold a `LedgerPort` adapter, M10), `export_tabular` (CSV/Parquet ledger exports, M10), `workspace_git` (git worktrees + shadow repo), `workspace_fake` (in-memory forest double, M7), `evaluator_{fake,shell,llm}`, `evaluator_document` (document-rules constraint evaluator, M6-T6). |
+| Driven adapters | `swarm_harness.adapters.*` | `core.domain` | Independent leaves implementing domain ports: `session_hc`, `session_fake`, `harness_{claude,codex,opencode,pi,agy}`, `harness_fake` (deterministic driver for any harness id), `health_fake`, `health_local` (preflight checkers, see [health-limits-recovery.md](health-limits-recovery.md)), `storage_memory`, `storage_sqlite` (both also hold a `LedgerPort` adapter, M10), `export_tabular` (CSV/Parquet ledger exports, M10), `workspace_git` (git worktrees + shadow repo), `workspace_fake` (in-memory forest double, M7), `evaluator_{fake,shell,llm}`, `evaluator_document` (document-rules constraint evaluator, M6-T6), `control_socket` (Unix socket, M8), `control_websocket` (loopback WebSocket + static web cockpit, M11, [ADR 0021](../adr/0021-loopback-web-endpoint-and-web-cockpit.md)). |
 | Run presets | `swarm_harness.presets` | *(none; stdlib only)* | Committed run configs as pure data (`swarm_debate.json` = prototype parity, see [prototype-parity.md](prototype-parity.md)) and `swarm bench` suites (`bench_*.json`, M10). |
-| Stateless clients | `swarm_harness.clients.*` | `sdk` only | `cli`, `tui`, `operator` (M8), `agent_tool` (stub). Must not import `core`, `plugins`, `adapters`, `sqlite3`, `yaml`; only `clients/launcher.py` starts processes. |
+| Stateless clients | `swarm_harness.clients.*` | `sdk` only | `cli`, `tui`, `operator` (M8), `web` (M11, static SPA only), `agent_tool` (stub). Must not import `core`, `plugins`, `adapters`, `sqlite3`, `yaml`; only `clients/launcher.py` starts processes. |
 
 ## Enforced architectural boundaries
 
@@ -31,12 +31,12 @@ All dependency rules above are executable and enforced on every commit and CI ru
    - `planes` import only `kernel` and `domain`, and the three planes (`execution`, `control`, `evaluation`) are mutually independent.
    - `plugins`, `adapters`, and `learning` import only `domain` (the control plane reaches the learning layer only through the domain `IntakeAdvisorPort`, wired by the daemon); concrete adapters are mutually independent leaves; dimension plugin packages (`topology`, `interaction`, `decision`, `evaluator`, `diagnostic`, `health`, `policy`) are mutually independent.
    - `api` imports only `kernel` and `domain`.
-   - `clients` import none of `core`, `plugins`, or `adapters`.
+   - `clients` import none of `core`, `plugins`, or `adapters`; the composition root imports no client (it only serves `clients/web/static` as files).
    - Nothing imports `core.daemon`.
 2. **AST + negative architecture tests** in [tests/arch/test_architecture_guards.py](../../tests/arch/test_architecture_guards.py):
    - Verifies `core/domain` never imports forbidden external/stdlib packages (including uninstalled ones like `hc`, `httpx`, `textual`, `sqlalchemy`).
    - `core/learning` never calls an event-store or bus write (`test_learning_never_writes_run_state`, M10): the ledger is derived data.
-   - Enforces port completeness: `sqlite3` lives only in `adapters/storage_sqlite`, `subprocess`/`pty`/`fcntl` live only in `adapters/`, and only `adapters/session_hc` (and `core/daemon`) imports `session_hc`.
+   - Enforces port completeness: `sqlite3` lives only in `adapters/storage_sqlite`, `subprocess`/`pty`/`fcntl`/`webbrowser` live only in `adapters/` (and `clients/launcher.py`), and only `adapters/session_hc` (and `core/daemon`) imports `session_hc`.
    - Programmatically injects deliberate violations into isolated copies of the repository and verifies `lint-imports` fails on the expected contract.
 
 ## Driven ports (`core/domain/ports.py` & `plugins.py`)

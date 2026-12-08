@@ -1,0 +1,92 @@
+:root {
+  --bg: #0f1115;
+  --panel: #171a21;
+  --line: #262b36;
+  --text: #e3e6ec;
+  --muted: #8b93a3;
+  --accent: #6aa9ff;
+  --ok: #4cc38a;
+  --warn: #e5b454;
+  --bad: #ef6b6b;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+h1 { font-size: 16px; margin: 0; }
+h2 { font-size: 14px; margin: 0; }
+h3 { font-size: 12px; margin: 0 0 8px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+code, .mono { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 12px; }
+.muted { color: var(--muted); }
+.error { color: var(--bad); }
+.center { text-align: center; padding: 48px; }
+
+.bar {
+  display: flex; align-items: center; gap: 12px;
+  padding: 10px 16px; border-bottom: 1px solid var(--line); background: var(--panel);
+}
+.bar .sub { color: var(--muted); font-weight: 400; }
+.pill { padding: 2px 8px; border-radius: 999px; font-size: 12px; border: 1px solid var(--line); }
+.pill-on { color: var(--ok); border-color: var(--ok); }
+.pill-off { color: var(--bad); border-color: var(--bad); }
+.pill-wait { color: var(--warn); border-color: var(--warn); }
+
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px; margin-bottom: 12px; }
+.login { max-width: 460px; margin: 64px auto; }
+.login form { display: flex; gap: 8px; margin-top: 8px; }
+.login input { flex: 1; }
+
+#app { display: grid; grid-template-columns: 260px 1fr; min-height: calc(100vh - 45px); }
+.side { border-right: 1px solid var(--line); padding: 12px; }
+.side-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+.runs { list-style: none; margin: 0 0 12px; padding: 0; }
+.runs li { padding: 6px 8px; border-radius: 6px; cursor: pointer; }
+.runs li:hover { background: var(--line); }
+.runs li.sel { background: #1f2a3c; outline: 1px solid var(--accent); }
+.runs .rid { display: block; font-family: ui-monospace, monospace; font-size: 11px; color: var(--muted); }
+#new-run { display: flex; flex-direction: column; gap: 6px; }
+
+.main { padding: 12px 16px; overflow: auto; }
+.run-head { display: flex; justify-content: space-between; gap: 12px; }
+.aim { font-size: 15px; font-weight: 600; }
+.replay { display: flex; align-items: center; gap: 10px; }
+.replay input { flex: 1; }
+.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 12px; }
+.grid .card { margin-bottom: 0; }
+.grid + .card { margin-top: 12px; }
+
+.tbl { width: 100%; border-collapse: collapse; font-size: 12px; }
+.tbl th, .tbl td { text-align: left; padding: 3px 6px; border-bottom: 1px solid var(--line); }
+.tbl th { color: var(--muted); font-weight: 500; }
+.list { list-style: none; margin: 0; padding: 0; }
+.list li { display: flex; align-items: center; gap: 6px; padding: 4px 0; border-bottom: 1px solid var(--line); }
+.list li .grow { flex: 1; }
+
+input, select, textarea, button {
+  background: var(--bg); color: var(--text); border: 1px solid var(--line);
+  border-radius: 6px; padding: 6px 8px; font: inherit;
+}
+button { cursor: pointer; background: #1f2a3c; border-color: #2d3d57; }
+button:hover { border-color: var(--accent); }
+button.ok { border-color: var(--ok); }
+button.bad { border-color: var(--bad); }
+
+.palette { display: flex; flex-direction: column; gap: 6px; }
+.palette .row { display: flex; gap: 6px; }
+.palette .row > input { flex: 1; }
+.param { display: grid; grid-template-columns: 180px 1fr; gap: 8px; align-items: start; }
+.param label { padding-top: 6px; font-family: ui-monospace, monospace; font-size: 12px; }
+.param .req::after { content: " *"; color: var(--warn); }
+.reply { max-height: 220px; overflow: auto; background: var(--bg); padding: 8px; border-radius: 6px; margin: 8px 0 0; white-space: pre-wrap; }
+.reply:empty { display: none; }
+
+.feed { list-style: none; margin: 0; padding: 0; max-height: 360px; overflow: auto; }
+.feed li { padding: 2px 0; border-bottom: 1px solid #1c2029; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.feed .seq { color: var(--muted); display: inline-block; min-width: 4em; }
+.feed .type { color: var(--accent); display: inline-block; min-width: 18em; }
+.feed .rejected { color: var(--bad); }

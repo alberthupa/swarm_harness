@@ -4,8 +4,9 @@ Every primitive in the registry is a subcommand named exactly like it (`swarm
 topology.reconfigure --run R --graph mesh`), with one flag per registry param; the parser is
 built at runtime from the SDK's generated registry surface, so no command list is hard-coded.
 A handful of conveniences sit on top (`new`, `runs`, `events`, `snapshot`, `approvals`, `help`,
-`tui`, `operator`, `daemon`). The CLI is a pure client: it connects to swarmd's socket, proves
-its actor with a token file, and submits envelopes; the daemon validates, authorizes and logs.
+`tui`, `web`, `operator`, `daemon`). The CLI is a pure client: it connects to swarmd's socket,
+proves its actor with a token file, and submits envelopes; the daemon validates, authorizes and
+logs.
 
 Exit codes: 0 accepted / ok, 1 rejected, 2 usage or connection error, 3 pending approval.
 """
@@ -23,8 +24,14 @@ import uuid
 from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any, TextIO
+from urllib.parse import urlencode
 
-from swarm_harness.clients.launcher import run_bench, run_swarmd_foreground, spawn_swarmd
+from swarm_harness.clients.launcher import (
+    open_browser,
+    run_bench,
+    run_swarmd_foreground,
+    spawn_swarmd,
+)
 from swarm_harness.sdk import RpcError, SwarmClient
 from swarm_harness.sdk.client import ConnectionClosedError
 from swarm_harness.sdk.surface import (
@@ -42,6 +49,8 @@ EXIT_REJECTED = 1
 EXIT_ERROR = 2
 EXIT_PENDING = 3
 _STOP_WAIT_SECONDS = 10.0
+#: Where swarmd publishes its loopback web endpoint (written by the web adapter, ADR 0021).
+WEB_INFO_NAME = "web.json"
 
 CONVENIENCE_COMMANDS = (
     "new",
@@ -53,6 +62,7 @@ CONVENIENCE_COMMANDS = (
     "approvals",
     "help",
     "tui",
+    "web",
     "operator",
     "daemon",
     "replay",
@@ -276,9 +286,23 @@ def build_parser(surface: RegistrySurface | None = None) -> argparse.ArgumentPar
         action="store_true",
         help="also record promotions into swarmd's ledger (<state-dir>/ledger.db)",
     )
+    web = sub.add_parser(
+        "web",
+        help="open the web cockpit (starts swarmd with its loopback web endpoint if needed)",
+    )
+    web.add_argument(
+        "--port", type=int, default=0, help="web port when starting swarmd (0 = any free port)"
+    )
+    web.add_argument("--run", help="open the cockpit attached to this run")
+    web.add_argument("--no-open", action="store_true", help="print the URL only")
     daemon = sub.add_parser("daemon", help="start or inspect swarmd")
     daemon.add_argument("action", choices=("start", "status", "stop"))
     daemon.add_argument("--foreground", action="store_true")
+    daemon.add_argument(
+        "--web-port",
+        type=int,
+        help="also serve the web cockpit on 127.0.0.1:PORT (0 = any free port)",
+    )
 
     for prim in sorted(surface.primitives, key=lambda p: p.name):
         _add_primitive_parser(sub, prim)
@@ -328,12 +352,14 @@ def _socket_alive(path: Path) -> bool:
     return True
 
 
-def start_daemon(state_dir: str, session: str, *, foreground: bool = False) -> int:
+def start_daemon(
+    state_dir: str, session: str, *, foreground: bool = False, web_port: int | None = None
+) -> int:
     """Start swarmd as its own process (the CLI never embeds the core: arch §15)."""
     if foreground:
-        return run_swarmd_foreground(state_dir, session)
+        return run_swarmd_foreground(state_dir, session, web_port=web_port)
     sock, _ = _paths(state_dir)
-    spawn_swarmd(state_dir, session)
+    spawn_swarmd(state_dir, session, web_port=web_port)
     deadline = time.monotonic() + 15
     while time.monotonic() < deadline:
         if _socket_alive(sock):
@@ -424,6 +450,8 @@ def run_command(args: argparse.Namespace, out: TextIO, surface: RegistrySurface)
         return EXIT_OK
     if cmd == "daemon":
         return _daemon(args, out)
+    if cmd == "web":
+        return _web(args, out)
     if cmd == "bench":
         return run_bench(bench_argv(args))
     if cmd == "tui":
@@ -711,10 +739,67 @@ def _daemon(args: argparse.Namespace, out: TextIO) -> int:
     if alive:
         out.write(f"swarmd already running ({sock})\n")
         return EXIT_OK
-    code = start_daemon(args.state_dir, args.session, foreground=args.foreground)
+    code = start_daemon(
+        args.state_dir, args.session, foreground=args.foreground, web_port=args.web_port
+    )
     if not args.foreground:
         out.write(f"swarmd started ({sock})\n")
     return code
+
+
+def _tcp_alive(port: int) -> bool:
+    try:
+        with socket.create_connection(("127.0.0.1", port), timeout=1.0):
+            return True
+    except OSError:
+        return False
+
+
+def web_endpoint(state_dir: str, *, wait: float = 0.0) -> dict[str, Any] | None:
+    """The running swarmd's web endpoint (`<state>/web.json`), if it is up."""
+    info_path = Path(state_dir).resolve() / WEB_INFO_NAME
+    deadline = time.monotonic() + wait
+    while True:
+        try:
+            info = json.loads(info_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            info = None
+        if isinstance(info, dict) and _tcp_alive(int(info.get("port", 0))):
+            return info
+        if time.monotonic() >= deadline:
+            return None
+        time.sleep(0.1)
+
+
+def _web(args: argparse.Namespace, out: TextIO) -> int:
+    """`swarm web`: the browser sibling of `swarm tui` over the same API (M11, ADR 0021)."""
+    sock, tokens = _paths(args.state_dir)
+    started = False
+    if not _socket_alive(sock):
+        if args.no_autostart:
+            raise CliError(f"swarmd is not running on {sock} (try `swarm web` without flags)")
+        start_daemon(args.state_dir, args.session, web_port=args.port)
+        started = True
+    info = web_endpoint(args.state_dir, wait=10.0 if started else 0.0)
+    if info is None:
+        raise CliError(
+            "swarmd is running without its web endpoint; restart it with "
+            "`swarm daemon stop && swarm web` (or `swarm daemon start --web-port 0`)"
+        )
+    token_path = tokens / args.token
+    try:
+        token = token_path.read_text(encoding="utf-8").strip()
+    except OSError as exc:
+        raise CliError(f"cannot read token {token_path}: {exc}") from exc
+    # The token rides in the URL *fragment*, which browsers never send to a server; the page
+    # moves it into tab-scoped storage and strips it from the address bar on load.
+    fragment = {"token": token, **({"run": args.run} if args.run else {})}
+    url = f"{info['url']}#{urlencode(fragment)}"
+    out.write(f"{url}\n")
+    out.flush()
+    if not args.no_open and not open_browser(url):
+        out.write("(could not launch a browser; open the URL above)\n")
+    return EXIT_OK
 
 
 def main(argv: Sequence[str] | None = None, *, out: TextIO | None = None) -> int:
@@ -748,4 +833,5 @@ __all__ = [
     "format_event",
     "format_reply",
     "main",
+    "web_endpoint",
 ]

@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>Swarm Harness — web cockpit</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="bar">
+    <h1>Swarm Harness <span class="sub">web cockpit</span></h1>
+    <span id="conn" class="pill pill-off">disconnected</span>
+    <span id="actor" class="muted"></span>
+  </header>
+
+  <section id="login" class="card login" hidden>
+    <h2>Connect to swarmd</h2>
+    <p class="muted">Open the link printed by <code>swarm web</code>, or paste the user token from
+      <code>&lt;state&gt;/tokens/user.token</code>. The token is kept only in this tab.</p>
+    <form id="login-form">
+      <input id="token" type="password" autocomplete="off" placeholder="token" required>
+      <button type="submit">Connect</button>
+    </form>
+    <p id="login-error" class="error"></p>
+  </section>
+
+  <main id="app" hidden>
+    <aside class="side">
+      <div class="side-head">
+        <h2>Runs</h2>
+        <button id="refresh-runs" type="button" title="Refresh">↻</button>
+      </div>
+      <ul id="runs" class="runs"></ul>
+      <form id="new-run" class="card">
+        <h3>New run</h3>
+        <textarea id="new-aim" rows="3" placeholder="aim" required></textarea>
+        <select id="new-mode">
+          <option value="">approval: default</option>
+          <option value="supervised">supervised</option>
+          <option value="autonomous">autonomous</option>
+          <option value="manual">manual</option>
+        </select>
+        <button type="submit">Create</button>
+      </form>
+    </aside>
+
+    <section class="main">
+      <div id="no-run" class="muted center">Select a run.</div>
+      <div id="run" hidden>
+        <div class="run-head card">
+          <div>
+            <div id="run-aim" class="aim"></div>
+            <div id="run-meta" class="muted mono"></div>
+          </div>
+          <div id="run-seq" class="mono muted"></div>
+        </div>
+
+        <div class="replay card">
+          <label for="scrub">Replay</label>
+          <input id="scrub" type="range" min="0" max="0" value="0">
+          <span id="scrub-label" class="mono">live</span>
+          <button id="scrub-live" type="button">Live</button>
+        </div>
+
+        <div class="grid">
+          <div class="card"><h3>Agents</h3><table id="agents" class="tbl"></table></div>
+          <div class="card"><h3>Pending approvals</h3><ul id="approvals" class="list"></ul></div>
+          <div class="card"><h3>Objective &amp; budget</h3><div id="objective"></div></div>
+          <div class="card"><h3>Evaluations</h3><table id="evals" class="tbl"></table></div>
+        </div>
+
+        <div class="card">
+          <h3>Command palette</h3>
+          <form id="palette" class="palette">
+            <div class="row">
+              <input id="prim" list="prims" placeholder="primitive (from the registry)"
+                     autocomplete="off" required>
+              <datalist id="prims"></datalist>
+              <select id="mode">
+                <option value="command">command</option>
+                <option value="proposal">proposal</option>
+              </select>
+            </div>
+            <p id="prim-desc" class="muted"></p>
+            <div id="params"></div>
+            <input id="justification" placeholder="justification (optional)">
+            <div class="row">
+              <button id="preview" type="button">Preview</button>
+              <button type="submit">Submit</button>
+            </div>
+          </form>
+          <pre id="reply" class="reply"></pre>
+        </div>
+
+        <div class="card">
+          <h3>Event feed</h3>
+          <ol id="feed" class="feed mono"></ol>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script src="app.js"></script>
+</body>
+</html>
