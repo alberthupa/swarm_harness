@@ -167,6 +167,7 @@ modules =
     swarm_harness.adapters.workspace_fake
     swarm_harness.adapters.workspace_git
     swarm_harness.adapters.control_socket
+    swarm_harness.adapters.control_websocket
     swarm_harness.adapters.export_tabular
 
 [importlinter:contract:plugins-are-independent-dimensions]
@@ -213,3 +214,11 @@ source_modules =
 forbidden_modules =
     sqlite3
     yaml
+
+[importlinter:contract:composition-root-reads-client-assets-only]
+name = The composition root never imports a client (it only serves the web client's static files)
+type = forbidden
+source_modules =
+    swarm_harness.core.daemon
+forbidden_modules =
+    swarm_harness.clients

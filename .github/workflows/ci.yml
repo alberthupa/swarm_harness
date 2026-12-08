@@ -12,12 +12,16 @@ permissions:
 
 jobs:
   check:
-    name: task check (Python ${{ matrix.python-version }})
-    runs-on: ubuntu-latest
+    name: task check (${{ matrix.os }}, Python ${{ matrix.python-version }})
+    runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
+        os: [ubuntu-latest, macos-latest]
         python-version: ["3.11", "3.12"]
+    env:
+      # AF_UNIX socket paths are limited to ~104 bytes on macOS: keep pytest's tmp dirs short.
+      PYTEST_ADDOPTS: ${{ matrix.os == 'macos-latest' && '--basetemp=/tmp/sh-pytest' || '' }}
 
     steps:
       - name: Checkout repository
@@ -35,19 +39,50 @@ jobs:
 
       - name: Run full quality gate (task check)
         env:
-          JUNIT_DIR: test-results/py-${{ matrix.python-version }}
+          JUNIT_DIR: test-results/${{ matrix.os }}-py-${{ matrix.python-version }}
         run: uv run task check
 
       - name: Publish test summary
         if: always()
         run: |
-          echo "## Python ${{ matrix.python-version }}" >> "$GITHUB_STEP_SUMMARY"
-          uv run python scripts/junit_summary.py "test-results/py-${{ matrix.python-version }}" >> "$GITHUB_STEP_SUMMARY"
+          echo "## ${{ matrix.os }} / Python ${{ matrix.python-version }}" >> "$GITHUB_STEP_SUMMARY"
+          uv run python scripts/junit_summary.py "test-results/${{ matrix.os }}-py-${{ matrix.python-version }}" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload JUnit test reports
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: test-results-py-${{ matrix.python-version }}
-          path: test-results/py-${{ matrix.python-version }}
+          name: test-results-${{ matrix.os }}-py-${{ matrix.python-version }}
+          path: test-results/${{ matrix.os }}-py-${{ matrix.python-version }}
           if-no-files-found: ignore
+
+  package:
+    name: package + install smoke (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up uv and Python
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+          cache-dependency-glob: "uv.lock"
+          python-version: "3.12"
+
+      - name: Install pinned dependencies
+        run: uv sync --frozen
+
+      - name: Build wheel + sdist and smoke-install the wheel
+        run: uv run task package:smoke
+
+      - name: Upload distributions
+        uses: actions/upload-artifact@v4
+        with:
+          name: dist-${{ matrix.os }}
+          path: dist/

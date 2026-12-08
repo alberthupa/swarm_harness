@@ -237,7 +237,7 @@ def test_only_adapters_import_subprocess_pty_or_fcntl() -> None:
     swarmd as its own process or hands the terminal to `hc attach` (arch §14).
     """
     src_root = REPO_ROOT / "src" / "swarm_harness"
-    forbidden = frozenset({"subprocess", "pty", "fcntl"})
+    forbidden = frozenset({"subprocess", "pty", "fcntl", "webbrowser"})
     allowed = {"clients/launcher.py"}
     violations: list[str] = []
     for py_file in sorted(src_root.rglob("*.py")):

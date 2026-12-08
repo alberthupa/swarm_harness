@@ -93,6 +93,18 @@ tasks:
       - task: test:integration
       - task: test:event-contract
 
+  package:
+    desc: Build the wheel and sdist into dist/
+    cmds:
+      - rm -rf dist
+      - uv build --out-dir dist
+
+  package:smoke:
+    desc: Install the built wheel into a fresh venv and drive the installed swarm/swarmd
+    deps: [package]
+    cmds:
+      - uv run --no-sync python scripts/smoke_install.py dist
+
   progress:new:
     desc: "Create a new milestone progress file from template (usage: task progress:new -- M0)"
     cmds:

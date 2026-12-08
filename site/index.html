@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'">
+  <title>Swarm Harness</title>
+  <meta name="description" content="An open-source outer-loop runtime for swarms of heterogeneous coding agents.">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <h1>Swarm Harness</h1>
+    <p class="lede">An outer loop for swarms of coding agents: give a group of heterogeneous
+      harnesses an objective, watch and steer their work, and carry what was learned into the
+      next run.</p>
+    <p class="tags">Apache-2.0 · Linux · macOS · Windows via WSL · v0.1.0</p>
+  </header>
+
+  <main>
+    <section>
+      <h2>Install</h2>
+      <pre><code>uv tool install "git+https://github.com/alberthupa/swarm_harness@v0.1.0"
+swarm --session fake daemon start --web-port 0
+swarm new "try swarm harness"
+swarm web</code></pre>
+      <p>Real runs need <code>hc</code> and the agent harness CLIs you want in the swarm, each
+        logged in the usual way. Full steps:
+        <a href="https://github.com/alberthupa/swarm_harness/blob/main/docs/runbooks/install.md">install guide</a> ·
+        <a href="https://github.com/alberthupa/swarm_harness/blob/main/docs/runbooks/credentials.md">credentials</a>.</p>
+      <p>Installers: <a href="https://github.com/alberthupa/swarm_harness/releases">GitHub releases</a>
+        (wheel + sdist with build-provenance attestations).</p>
+    </section>
+
+    <section>
+      <h2>Documentation</h2>
+      <ul>
+        <li><a href="https://github.com/alberthupa/swarm_harness/blob/main/arch_summary.md">Architecture</a> — hexagonal, event-sourced core; one command bus; every action is a primitive.</li>
+        <li><a href="https://github.com/alberthupa/swarm_harness/blob/main/docs/reference/primitives.md">Primitive reference</a> — generated from the registry.</li>
+        <li><a href="https://github.com/alberthupa/swarm_harness/blob/main/docs/architecture/control-api.md">Control API</a> — JSON-RPC over a local socket or loopback WebSocket; CLI, TUI, web cockpit, operator agent.</li>
+        <li><a href="https://github.com/alberthupa/swarm_harness/tree/main/docs/adr">Decision records</a></li>
+      </ul>
+    </section>
+
+    <section>
+      <h2>Research leaderboard <span class="soon">coming</span></h2>
+      <p>A public trajectory explorer fed by run bundles that users choose to export
+        (<code>swarm ledger export</code>) and submit. Comparisons will use
+        <code>swarm bench</code> records: fixed seeds, fixed base commits, independent
+        evaluation.</p>
+    </section>
+
+    <section>
+      <h2>What this site is not</h2>
+      <p>This is a static hub. It hosts no user code, runs nothing, and never sees credentials.
+        Your swarm runs on your machine; the cockpit is served by your own
+        <code>swarmd</code> on <code>127.0.0.1</code>.</p>
+    </section>
+  </main>
+
+  <footer>
+    <p>Swarm Harness is free software under the Apache License 2.0.</p>
+  </footer>
+</body>
+</html>

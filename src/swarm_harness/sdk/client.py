@@ -26,6 +26,7 @@ from swarm_harness.sdk.wire import (
     encode_message,
     request,
 )
+from swarm_harness.sdk.ws_transport import WebSocketTransport
 
 
 class ByteTransport(Protocol):
@@ -96,6 +97,21 @@ class SwarmClient:
         sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         sock.connect(path)
         client = cls(sock, timeout=timeout)
+        if token is not None:
+            client.hello(token)
+        return client
+
+    @classmethod
+    def connect_websocket(
+        cls,
+        url: str,
+        *,
+        token: str | None = None,
+        origin: str | None = None,
+        timeout: float = 30.0,
+    ) -> SwarmClient:
+        """Connect over the loopback web endpoint (M11-T1): same messages, other transport."""
+        client = cls(WebSocketTransport.connect(url, origin=origin), timeout=timeout)
         if token is not None:
             client.hello(token)
         return client
