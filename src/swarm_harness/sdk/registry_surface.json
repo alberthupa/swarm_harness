@@ -408,6 +408,13 @@
           "name": "control_policy_config",
           "required": false,
           "type": "object"
+        },
+        {
+          "description": "Ledger priors/lessons this config adopts from the run's recorded intake advice ([{kind: prior|lesson, ref_id, as: proposal|default}]); recorded for RSI analytics.",
+          "items_type": "object",
+          "name": "rsi_adoptions",
+          "required": false,
+          "type": "array"
         }
       ],
       "read_only": false,

@@ -675,6 +675,16 @@ CORE_EVENT_SCHEMAS: Mapping[str, EventSchemaSpec] = MappingProxyType(
                 EventFieldSpec("interaction_config", "object", required=False),
                 EventFieldSpec("decision_config", "object", required=False),
                 EventFieldSpec("control_policy_config", "object", required=False),
+                EventFieldSpec("rsi_adoptions", "array", required=False),
+            ),
+        ),
+        "rsi.advice.recorded": EventSchemaSpec(
+            event_type="rsi.advice.recorded",
+            schema_version=EVENT_SCHEMA_VERSION,
+            fields=(
+                EventFieldSpec("task_category", "string", required=True),
+                EventFieldSpec("advice", "object", required=False),
+                EventFieldSpec("error", "string", required=False),
             ),
         ),
         "config.amended": EventSchemaSpec(

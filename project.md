@@ -102,7 +102,7 @@ blocked. Update the *Status* and *Reviewed by* columns when a milestone closes.
 | M7 — Git multi-tree model + workspace manager | [x] | [x] | PASS | Reviewed & re-checked ([M7-check.md](progress/checks/M7-check.md)): B1/N1/N2 fixed, regression in the wired suite, `task check` green; T1–T4 PASS; tag `m7-done` |
 | M8 — Cockpit TUI, operator agent, client protocol | [x] | [x] | PASS | Reviewed & re-checked ([M8-check.md](progress/checks/M8-check.md)): initial FAIL (B1 `daemon stop` reply race, N1 cockpit reconnect, N2, palette nit) all fixed; fix is load-bearing (real-process regression fails pre-fix); `task check` green (core 473, arch 37, integration 111, event-contract 4); tag `m8-done` |
 | M9 — Full dimension matrix, diagnostics, replay/fork | [x] | [x] | PASS-WITH-NITS (nits resolved) | Reviewed ([M9-check.md](progress/checks/M9-check.md)); T1–T5 PASS; N2 (sub-run truth-gate wording) fixed in docs, N3/N4 accepted; `task check` green (core 581, arch 37, integration 135, event-contract 4); ADRs 0018/0019; tag `m9-done` |
-| M10 — RSI, benchmark suite, run history analytics | [ ] | [ ] | — | |
+| M10 — RSI, benchmark suite, run history analytics | [x] | [x] | PASS (recheck) | Reviewed then rechecked ([M10-check.md](progress/checks/M10-check.md)); initial PASS-WITH-NITS, N1 (distiller re-derives the phase score from cited evals), N2 (pinned), N3 (bench `explored` on fallback), N4 (deny-by-default guard) all fixed with regression tests; recheck @ `54aba7c` green (core 652, arch 40, integration 150, event-contract 6), bench byte-identical pre/post-fix; ADR 0020; tag `m10-done` |
 | M11 — Web sibling, packaging, release | [ ] | [ ] | — | |
 
 > Milestones M0–M7 together satisfy the architecture's original "M1 — Core spine
@@ -758,23 +758,24 @@ Reference: arch_summary §9, §10.3, §10.4, §12.3 (diagnostics), §13.4
 
 **Goal:** cross-run learning that is evidence-gated; A/B benchmarking.
 
-Status: [ ]
+Status: [x] — implemented, checker PASS (recheck) greenlighted, merged, tagged `m10-done`
 
 Reference: arch_summary §13.3 (ledger schema), §13.5 (RSI).
 
 **Tasks**
 
-- [ ] **M10-T1 — Ledger schema + run registry + exports (CSV/Parquet).**
-- [ ] **M10-T2 — Trajectory distiller** (marginal score/cost, competence tables,
+- [x] **M10-T1 — Ledger schema + run registry + exports (CSV/Parquet).**
+- [x] **M10-T2 — Trajectory distiller** (marginal score/cost, competence tables,
   evidence-gated lessons only).
-- [ ] **M10-T3 — Prior/lesson retrieval at intake** with exploration floor.
-- [ ] **M10-T4 — `swarm bench`** (policy A vs B; RSI vs cold-start; fixed seeds).
+- [x] **M10-T3 — Prior/lesson retrieval at intake** with exploration floor.
+- [x] **M10-T4 — `swarm bench`** (policy A vs B; RSI vs cold-start; fixed seeds).
   - DoD per task: schema tests; distiller never stores unverified opinion; bench
   runs reproducible and emits comparable records.
 
 **Milestone M10 DoD**
-- [ ] RSI is evidence-gated and measurable; bench reproducible.
-- [ ] Tag `m10-done` pushed; progress logged.
+- [x] RSI is evidence-gated and measurable; bench reproducible (ADR 0020;
+  `tests/integration/test_bench.py`, `tests/integration/test_rsi_ledger_daemon.py`).
+- [x] Tag `m10-done` pushed; progress logged.
 
 ---
 

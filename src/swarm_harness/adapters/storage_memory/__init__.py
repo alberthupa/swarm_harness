@@ -1,5 +1,6 @@
-"""In-memory StoragePort fake adapter package."""
+"""In-memory StoragePort / LedgerPort fake adapter package."""
 
 from swarm_harness.adapters.storage_memory.adapter import InMemoryStorageAdapter
+from swarm_harness.adapters.storage_memory.ledger import InMemoryLedgerAdapter
 
-__all__ = ["InMemoryStorageAdapter"]
+__all__ = ["InMemoryLedgerAdapter", "InMemoryStorageAdapter"]

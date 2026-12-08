@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import Any
 
+from swarm_harness.core.daemon.learning import LearningConfig, LearningService
 from swarm_harness.core.daemon.recovery import RunRecovery, RunRecoveryReport
 from swarm_harness.core.domain import (
     Clock,
@@ -14,6 +15,7 @@ from swarm_harness.core.domain import (
     EvaluatorPort,
     HarnessDriverPort,
     HealthCheckerPort,
+    LedgerPort,
     ReconciliationProbe,
     ReconciliationReport,
     RunId,
@@ -251,6 +253,8 @@ class SwarmDaemon:
         recover_runs: bool = True,
         workspace: WorkspacePort | None = None,
         diagnostic_configs: Mapping[str, Mapping[str, Any]] | None = None,
+        ledger: LedgerPort | None = None,
+        learning_config: LearningConfig | None = None,
     ) -> None:
         self._storage = storage
         # Preflight is on when the daemon is given health checkers, unless explicitly set.
@@ -335,11 +339,18 @@ class SwarmDaemon:
         )
 
         # 3. Control plane.
+        # Learning (M10): post-run ledger ingest + distill; intake advisor for the control plane.
+        self._learning = (
+            LearningService(self._bus, ledger, config=learning_config, event_source=storage)
+            if ledger is not None
+            else None
+        )
         self._objective_manager = ObjectiveManager(
             self._bus,
             scheduler=self._scheduler,
             auto_apply_approved_config=auto_apply_approved_config,
             preflight=self._preflight,
+            advisor=self._learning.retriever if self._learning is not None else None,
         )
         self._decision_engine = DecisionEngine(
             self._bus,
@@ -486,6 +497,10 @@ class SwarmDaemon:
         return self._evaluation_gateway
 
     @property
+    def learning(self) -> LearningService | None:
+        return self._learning
+
+    @property
     def fork_service(self) -> ForkService:
         return self._fork_service
 
@@ -575,6 +590,8 @@ class SwarmDaemon:
 
     def close(self) -> None:
         """Detach all runtime subscriptions cleanly."""
+        if self._learning is not None:
+            self._learning.close()
         self._evaluation_gateway.close()
         self._diagnostics.close()
         self._fork_service.close()

@@ -26,12 +26,15 @@ from swarm_harness.adapters.control_socket import (
 )
 from swarm_harness.adapters.session_fake import FakeSessionAdapter
 from swarm_harness.adapters.session_hc import HcSessionAdapter
-from swarm_harness.adapters.storage_sqlite import SqliteStorageAdapter
-from swarm_harness.core.api import ControlGateway, default_principals
+from swarm_harness.adapters.storage_sqlite import SqliteLedgerAdapter, SqliteStorageAdapter
+from swarm_harness.core.api import ControlGateway, ExtensionMethod, default_principals
 from swarm_harness.core.daemon.runtime import SwarmDaemon
 from swarm_harness.core.domain import Actor, SessionPort
 
 SOCKET_NAME = "swarmd.sock"
+LEDGER_NAME = "ledger.db"
+#: Ledger methods that write files or rewrite derived tables are user-only.
+_USER_ONLY_LEDGER_METHODS = frozenset({"ledger.export", "ledger.rebuild", "ledger.distill"})
 USER_TOKEN = "user.token"
 OPERATOR_TOKEN = "operator.token"
 _TICK_SECONDS = 0.25
@@ -52,6 +55,10 @@ class DaemonPaths:
     @property
     def store(self) -> Path:
         return self.state_dir / "store"
+
+    @property
+    def ledger(self) -> Path:
+        return self.state_dir / LEDGER_NAME
 
 
 def ensure_tokens(paths: DaemonPaths) -> tuple[str, str]:
@@ -89,11 +96,22 @@ class LocalSwarmd:
         self.paths = DaemonPaths(Path(state_dir).resolve())
         user_token, operator_token = ensure_tokens(self.paths)
         self.storage = SqliteStorageAdapter(self.paths.store)
+        self.ledger = SqliteLedgerAdapter(self.paths.ledger)
         self.daemon = SwarmDaemon(
             storage=self.storage,
             session_port=session_port
             if session_port is not None
             else _session_port(session, hc_binary),
+            ledger=self.ledger,
+        )
+        learning = self.daemon.learning
+        extensions = (
+            {
+                name: ExtensionMethod(handler, user_only=name in _USER_ONLY_LEDGER_METHODS)
+                for name, handler in learning.wire_methods().items()
+            }
+            if learning is not None
+            else {}
         )
         self.gateway = ControlGateway(
             self.daemon.bus,
@@ -102,6 +120,7 @@ class LocalSwarmd:
                 **dict(extra_principals or {}),
             },
             on_shutdown=self.stop,
+            extensions=extensions,
         )
         self._stop = threading.Event()
         self.server = UnixSocketServer(self.gateway, self.paths.socket)
@@ -128,6 +147,7 @@ class LocalSwarmd:
         self.gateway.close()
         self.daemon.close()
         self.storage.close()
+        self.ledger.close()
 
 
 def main(argv: list[str] | None = None) -> int:

@@ -1,0 +1,59 @@
+{
+  "suite_id": "rsi-vs-cold",
+  "description": "RSI-enabled intake vs cold start. Both arms start from the same base policy (a peer vote); the RSI arm receives ledger priors at intake (with an exploration floor) and may adopt a learned transition. Each seed's runs teach the next seed.",
+  "seeds": [0, 1, 2, 3, 4, 5, 6, 7],
+  "exploration_rate": 0.25,
+  "policies": [
+    {
+      "name": "vote",
+      "topology": "blackboard",
+      "interaction": "independent_exploration",
+      "decision": "majority",
+      "agents": [
+        {"agent_id": "ada", "harness": "codex", "model": "strong"},
+        {"agent_id": "bo", "harness": "claude", "model": "mid"},
+        {"agent_id": "cy", "harness": "opencode", "model": "cheap"}
+      ]
+    },
+    {
+      "name": "truth",
+      "topology": "isolated",
+      "interaction": "independent_exploration",
+      "decision": "truth_wins",
+      "agents": [
+        {"agent_id": "ada", "harness": "codex", "model": "strong"},
+        {"agent_id": "bo", "harness": "claude", "model": "mid"},
+        {"agent_id": "cy", "harness": "opencode", "model": "cheap"}
+      ]
+    },
+    {
+      "name": "solo",
+      "topology": "isolated",
+      "interaction": "independent_exploration",
+      "decision": "best_of_n",
+      "decision_config": {"require_constraints_satisfied": true},
+      "agents": [
+        {"agent_id": "ada", "harness": "codex", "model": "strong"}
+      ]
+    }
+  ],
+  "arms": [
+    {"name": "cold", "policy": "vote"},
+    {"name": "rsi", "policy": "vote", "rsi": true}
+  ],
+  "compare": {"baseline": "cold", "treatment": "rsi"},
+  "tasks": [
+    {
+      "task_id": "parser-speedup",
+      "task_category": "performance",
+      "aim": "Speed up the JSONL parser without changing its public API",
+      "base_commit": "0000000000000000000000000000000000000001",
+      "noise": 0.03,
+      "pairings": {
+        "codex/strong": {"composite": 0.80, "pass_probability": 0.9, "tokens": 4000, "cost_usd": 0.05},
+        "claude/mid": {"composite": 0.88, "pass_probability": 0.4, "tokens": 3000, "cost_usd": 0.03},
+        "opencode/cheap": {"composite": 0.60, "pass_probability": 0.9, "tokens": 1500, "cost_usd": 0.005}
+      }
+    }
+  ]
+}

@@ -9,9 +9,12 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from swarm_harness.core.domain import (
+    ADVICE_DEFAULT,
+    ADVICE_MODES,
     TERMINAL_RUN_STATES,
     Actor,
     ActorKind,
+    AdviceRequest,
     ApprovalMode,
     CommandId,
     CommandReply,
@@ -21,6 +24,8 @@ from swarm_harness.core.domain import (
     EnvelopeId,
     Event,
     EventId,
+    IntakeAdvice,
+    IntakeAdvisorPort,
     IntakeConfig,
     ObjectiveRevision,
     PhaseId,
@@ -45,6 +50,46 @@ _PRE_RUNNING_STATES: frozenset[RunLifecycleState] = frozenset(
         RunLifecycleState.AWAITING_APPROVAL,
     }
 )
+
+RSI_ADVISOR_PRINCIPAL = Actor(kind=ActorKind.SERVICE, id="rsi_advisor")
+
+
+def _metadata_flag(metadata: Mapping[str, Any], key: str, default: bool) -> bool:
+    raw = metadata.get(key, default)
+    if isinstance(raw, str):
+        return raw.strip().lower() not in {"0", "false", "no", "off"}
+    return bool(raw)
+
+
+def _validate_adoptions(raw: Any, advice: Mapping[str, Any] | None) -> tuple[list[Any], str | None]:
+    """Check `config.propose(rsi_adoptions=...)` against the run's recorded advice (M10-T3).
+
+    An adoption must name an item the advisor actually offered to *this* run, so the ledger
+    can tell runs that reused a prior/lesson from runs that did not. `as: default` is allowed
+    only for items offered in default mode (bench-promoted ones).
+    """
+    if not isinstance(raw, list):
+        return [], "'rsi_adoptions' must be an array of objects"
+    if advice is None:
+        return [], "no intake advice was recorded for this run; nothing can be adopted"
+    parsed = IntakeAdvice.from_dict(advice)
+    out: list[Any] = []
+    for item in raw:
+        if not isinstance(item, Mapping):
+            return [], "each rsi_adoptions item must be an object"
+        kind = str(item.get("kind", ""))
+        ref_id = str(item.get("ref_id", ""))
+        mode = str(item.get("as", "proposal"))
+        offered = parsed.item(kind, ref_id)
+        if offered is None:
+            return [], f"{kind} '{ref_id}' was not offered in this run's intake advice"
+        if mode not in ADVICE_MODES:
+            return [], f"adoption mode must be one of {sorted(ADVICE_MODES)}, got '{mode}'"
+        if mode == ADVICE_DEFAULT and offered.mode != ADVICE_DEFAULT:
+            return [], f"{kind} '{ref_id}' was offered as a proposal, not as a default"
+        out.append({"kind": kind, "ref_id": ref_id, "as": mode})
+    return out, None
+
 
 # Optional per-dimension plugin configs carried by a ConfigRevision (M6-T1).
 _PLUGIN_CONFIG_KEYS: tuple[str, ...] = (
@@ -159,8 +204,10 @@ class ObjectiveManager:
         scheduler: KernelScheduler | None = None,
         auto_apply_approved_config: bool = False,
         preflight: bool = False,
+        advisor: IntakeAdvisorPort | None = None,
     ) -> None:
         self._bus = bus
+        self._advisor = advisor
         self._preflight = preflight
         self._gates: dict[RunId, _PreflightGate] = {}
         self._scheduler = scheduler
@@ -502,6 +549,13 @@ class ObjectiveManager:
                     error_code="invalid_plugin_config",
                 )
             payload[cfg_key] = copy.deepcopy(dict(raw_cfg))
+        if params.get("rsi_adoptions") is not None:
+            adoptions, adopt_err = _validate_adoptions(
+                params["rsi_adoptions"], proj.control.rsi_advice
+            )
+            if adopt_err is not None:
+                return _reject(ctx, reason=adopt_err, error_code="invalid_rsi_adoption")
+            payload["rsi_adoptions"] = adoptions
 
         events: list[EmittedEvent] = [EmittedEvent(event_type="config.proposed", payload=payload)]
 
@@ -748,6 +802,7 @@ class ObjectiveManager:
             actor=intake_service,
             cause=cause,
         )
+        self._record_advice(run_id, cause=started_event.event_id)
 
         replies: list[CommandReply] = []
         roles: dict[str, str] = {cfg.hub_id: "hub"}
@@ -800,6 +855,60 @@ class ObjectiveManager:
                 )
 
         return started_event, tuple(replies)
+
+    def _record_advice(self, run_id: RunId, *, cause: EventId) -> Event | None:
+        """Retrieve ledger priors/lessons for this run and record them (M10-T3, arch §13.5).
+
+        Advice is recorded, never applied: it lands in `ControlProjection.rsi_advice` for the
+        intake agent, which may adopt items in `config.propose(rsi_adoptions=...)`. A run
+        created with `metadata.rsi = false` is a cold start and gets no advice. A failing
+        ledger must not block intake: the failure is recorded instead.
+        """
+        if self._advisor is None:
+            return None
+        created = next(
+            (e for e in self._bus.event_log.events(run_id) if e.type == "run.created"), None
+        )
+        if created is None:
+            return None
+        raw_meta = created.payload.get("metadata")
+        metadata: Mapping[str, Any] = raw_meta if isinstance(raw_meta, Mapping) else {}
+        if not _metadata_flag(metadata, "rsi", True):
+            return None
+        aim = str(created.payload.get("aim", ""))
+        explicit = metadata.get("task_category")
+        raw_options = metadata.get("rsi_options")
+        options = (
+            tuple(str(o) for o in raw_options) if isinstance(raw_options, (list, tuple)) else ()
+        )
+        try:
+            seed = int(metadata.get("seed", 0) or 0)
+        except (TypeError, ValueError):
+            seed = 0
+        payload: dict[str, Any]
+        try:
+            advice = self._advisor.advise(
+                AdviceRequest(
+                    run_id=run_id,
+                    aim=aim,
+                    task_category=str(explicit) if explicit is not None else None,
+                    seed=seed,
+                    options=options,
+                )
+            )
+            payload = {"task_category": advice.task_category, "advice": advice.to_dict()}
+        except Exception as exc:  # the ledger is advisory; intake goes on without it
+            payload = {
+                "task_category": str(explicit) if explicit is not None else "general",
+                "error": f"{type(exc).__name__}: {exc}",
+            }
+        return self._bus.record_plugin_event(
+            run_id,
+            event_type="rsi.advice.recorded",
+            payload=payload,
+            actor=RSI_ADVISOR_PRINCIPAL,
+            cause=cause,
+        )
 
     def apply_approved_config(
         self,

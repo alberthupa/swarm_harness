@@ -43,7 +43,7 @@ uv run task check
 | `task test:bench` | Optional tagged benchmark suite (`-m bench`). |
 | `task test:cross` | Optional tagged cross-platform suite (`-m cross`). |
 
-## Running swarmd and the clients (M8, M9)
+## Running swarmd and the clients (M8–M10)
 
 ```bash
 # swarmd: SQLite store + socket + tokens under the state dir (default .swarm, env SWARM_STATE_DIR)
@@ -77,6 +77,27 @@ the panels hold the frame and the feed keeps following the run.
 Installed, the same commands are `swarm ...` and `swarmd ...`. For an LLM operator, register
 `python -m swarm_harness.clients.operator --state-dir .swarm` as an MCP stdio server: each
 primitive is a preview-only tool and `confirm_preview` executes.
+
+### Run history, RSI and benches (M10, ADR 0020)
+
+swarmd keeps a run-history ledger at `<state-dir>/ledger.db`. Each finished run is ingested and
+distilled automatically. Details: [learning-and-rsi.md](../architecture/learning-and-rsi.md).
+
+```bash
+uv run python -m swarm_harness.clients.cli ledger status
+uv run python -m swarm_harness.clients.cli ledger runs --category bugfix
+uv run python -m swarm_harness.clients.cli ledger priors
+uv run python -m swarm_harness.clients.cli ledger advise --aim "Fix the parser crash"
+uv run python -m swarm_harness.clients.cli ledger export --out ./export --format parquet
+uv run python -m swarm_harness.clients.cli ledger rebuild    # re-derive from the event store
+
+# Benches need no swarmd: every trial runs on fakes in a separate process
+uv run python -m swarm_harness.clients.cli bench bench_policy_ab
+uv run python -m swarm_harness.clients.cli bench bench_rsi_vs_cold --out ./bench-rsi --promote
+```
+
+Parquet export needs `pyarrow`. The dev environment includes it. A plain install needs the
+`analytics` extra (`pip install swarm-harness[analytics]`).
 
 After editing `primitives.yaml`, run `task primitives:gen`: it regenerates the typed domain
 module, `src/swarm_harness/sdk/registry_surface.json`, and `docs/reference/primitives.md`. The

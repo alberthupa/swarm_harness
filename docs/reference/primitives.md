@@ -166,7 +166,7 @@ swarm config.approve --run RUN_ID --revision INTEGER
 Propose a swarm configuration (topology, interaction, decision, agents).
 
 ```text
-swarm config.propose --run RUN_ID --topology STRING --interaction STRING --decision STRING --agents ARRAY<OBJECT> [--control-policy STRING] [--evaluators ARRAY<OBJECT>] [--interaction-config OBJECT] [--decision-config OBJECT] [--control-policy-config OBJECT]
+swarm config.propose --run RUN_ID --topology STRING --interaction STRING --decision STRING --agents ARRAY<OBJECT> [--control-policy STRING] [--evaluators ARRAY<OBJECT>] [--interaction-config OBJECT] [--decision-config OBJECT] [--control-policy-config OBJECT] [--rsi-adoptions ARRAY<OBJECT>]
 ```
 
 | Param | Type | Required | Notes |
@@ -180,6 +180,7 @@ swarm config.propose --run RUN_ID --topology STRING --interaction STRING --decis
 | `interaction_config` | object | no |  |
 | `decision_config` | object | no |  |
 | `control_policy_config` | object | no |  |
+| `rsi_adoptions` | array<object> | no | Ledger priors/lessons this config adopts from the run's recorded intake advice ([{kind: prior\|lesson, ref_id, as: proposal\|default}]); recorded for RSI analytics. |
 
 ### `config.show` (read-only)
 

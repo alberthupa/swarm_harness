@@ -1,0 +1,61 @@
+{
+  "suite_id": "policy-ab",
+  "description": "Policy A (truth-gated selection) vs policy B (peer majority vote) on the same roster. The mid pairing produces the best-looking candidates but often fails constraints, so a vote is fooled where truth_wins is not.",
+  "seeds": [0, 1, 2, 3, 4],
+  "exploration_rate": 0.0,
+  "policies": [
+    {
+      "name": "truth",
+      "topology": "blackboard",
+      "interaction": "independent_exploration",
+      "decision": "truth_wins",
+      "agents": [
+        {"agent_id": "ada", "harness": "codex", "model": "strong"},
+        {"agent_id": "bo", "harness": "claude", "model": "mid"},
+        {"agent_id": "cy", "harness": "opencode", "model": "cheap"}
+      ]
+    },
+    {
+      "name": "vote",
+      "topology": "blackboard",
+      "interaction": "independent_exploration",
+      "decision": "majority",
+      "agents": [
+        {"agent_id": "ada", "harness": "codex", "model": "strong"},
+        {"agent_id": "bo", "harness": "claude", "model": "mid"},
+        {"agent_id": "cy", "harness": "opencode", "model": "cheap"}
+      ]
+    }
+  ],
+  "arms": [
+    {"name": "A-truth", "policy": "truth"},
+    {"name": "B-vote", "policy": "vote"}
+  ],
+  "compare": {"baseline": "B-vote", "treatment": "A-truth"},
+  "tasks": [
+    {
+      "task_id": "parser-speedup",
+      "task_category": "performance",
+      "aim": "Speed up the JSONL parser without changing its public API",
+      "base_commit": "0000000000000000000000000000000000000001",
+      "noise": 0.03,
+      "pairings": {
+        "codex/strong": {"composite": 0.80, "pass_probability": 0.9, "tokens": 4000, "cost_usd": 0.05},
+        "claude/mid": {"composite": 0.88, "pass_probability": 0.4, "tokens": 3000, "cost_usd": 0.03},
+        "opencode/cheap": {"composite": 0.60, "pass_probability": 0.9, "tokens": 1500, "cost_usd": 0.005}
+      }
+    },
+    {
+      "task_id": "square-fix",
+      "task_category": "bugfix",
+      "aim": "Fix square() so that the verification suite passes",
+      "base_commit": "0000000000000000000000000000000000000002",
+      "noise": 0.03,
+      "pairings": {
+        "codex/strong": {"composite": 0.85, "pass_probability": 0.95, "tokens": 3000, "cost_usd": 0.04},
+        "claude/mid": {"composite": 0.90, "pass_probability": 0.5, "tokens": 2500, "cost_usd": 0.025},
+        "opencode/cheap": {"composite": 0.55, "pass_probability": 0.8, "tokens": 1000, "cost_usd": 0.004}
+      }
+    }
+  ]
+}

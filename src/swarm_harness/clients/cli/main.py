@@ -24,7 +24,7 @@ from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any, TextIO
 
-from swarm_harness.clients.launcher import run_swarmd_foreground, spawn_swarmd
+from swarm_harness.clients.launcher import run_bench, run_swarmd_foreground, spawn_swarmd
 from swarm_harness.sdk import RpcError, SwarmClient
 from swarm_harness.sdk.client import ConnectionClosedError
 from swarm_harness.sdk.surface import (
@@ -45,6 +45,8 @@ _STOP_WAIT_SECONDS = 10.0
 
 CONVENIENCE_COMMANDS = (
     "new",
+    "ledger",
+    "bench",
     "runs",
     "snapshot",
     "events",
@@ -56,6 +58,92 @@ CONVENIENCE_COMMANDS = (
     "replay",
     "fork",
 )
+
+
+# `swarm ledger <action>` -> (ledger table, columns shown in the text view).
+LEDGER_TABLE_ACTIONS: dict[str, tuple[str, tuple[str, ...]]] = {
+    "runs": (
+        "runs",
+        (
+            "run_id",
+            "task_category",
+            "outcome",
+            "final_best_score",
+            "constraints_ok",
+            "total_cost_usd",
+            "trajectory_signature",
+        ),
+    ),
+    "pairings": (
+        "agent_pairings",
+        (
+            "run_id",
+            "agent_name",
+            "harness_id",
+            "model_id",
+            "tokens_used",
+            "cost_usd",
+            "candidates_submitted",
+            "contributed_to_winner",
+        ),
+    ),
+    "phases": (
+        "phase_trajectories",
+        (
+            "run_id",
+            "phase_index",
+            "context_condition",
+            "topology",
+            "interaction_protocol",
+            "decision_protocol",
+            "score_before",
+            "score_after",
+            "score_delta",
+            "cost_delta_usd",
+        ),
+    ),
+    "evaluations": (
+        "evaluations",
+        ("eval_id", "run_id", "at_seq", "phase_index", "evaluator_id", "best_score"),
+    ),
+    "priors": (
+        "rsi_priors",
+        (
+            "prior_id",
+            "task_category",
+            "context_condition",
+            "recommended_transition",
+            "supporting_runs",
+            "mean_score_delta",
+            "confidence_interval",
+            "score_per_usd",
+            "promoted",
+        ),
+    ),
+    "lessons": (
+        "rsi_lessons",
+        ("lesson_id", "task_category", "scope", "times_retrieved", "empirical_lift", "promoted"),
+    ),
+    "competence": (
+        "competence",
+        (
+            "task_category",
+            "harness_id",
+            "model_id",
+            "runs",
+            "wins",
+            "win_rate",
+            "mean_score",
+            "total_cost_usd",
+        ),
+    ),
+    "adoptions": ("rsi_adoptions", ("run_id", "kind", "ref_id", "adopted_as", "explored")),
+    "promotions": (
+        "rsi_promotions",
+        ("bench_id", "kind", "ref_id", "metric", "baseline", "treatment", "delta"),
+    ),
+}
+LEDGER_OTHER_ACTIONS: tuple[str, ...] = ("status", "export", "rebuild", "distill", "advise")
 
 
 class CliError(Exception):
@@ -164,6 +252,30 @@ def build_parser(surface: RegistrySurface | None = None) -> argparse.ArgumentPar
     fork.add_argument("--child-run-id")
     fork.add_argument("--purpose", default="counterfactual")
     fork.add_argument("--justification")
+    ledger = sub.add_parser(
+        "ledger", help="run-history ledger: runs, priors, lessons, competence, exports"
+    )
+    ledger.add_argument("action", choices=sorted((*LEDGER_TABLE_ACTIONS, *LEDGER_OTHER_ACTIONS)))
+    ledger.add_argument("--category", help="filter by task category")
+    ledger.add_argument("--run-id", help="filter by run id")
+    ledger.add_argument("--limit", type=int)
+    ledger.add_argument("--out", help="export: output directory")
+    ledger.add_argument("--format", choices=("csv", "parquet"), default="csv")
+    ledger.add_argument("--tables", help="export: comma-separated table names (default: all)")
+    ledger.add_argument("--aim", help="advise: aim to preview intake advice for")
+    ledger.add_argument("--seed", type=int, default=0)
+    bench = sub.add_parser(
+        "bench",
+        help="run a bench suite: policy A vs B, or RSI vs cold start (no swarmd needed)",
+    )
+    bench.add_argument("suite", help="suite JSON file or shipped suite name")
+    bench.add_argument("--out", help="output directory (must be empty)")
+    bench.add_argument("--seeds", help="comma-separated seeds overriding the suite's")
+    bench.add_argument(
+        "--promote",
+        action="store_true",
+        help="also record promotions into swarmd's ledger (<state-dir>/ledger.db)",
+    )
     daemon = sub.add_parser("daemon", help="start or inspect swarmd")
     daemon.add_argument("action", choices=("start", "status", "stop"))
     daemon.add_argument("--foreground", action="store_true")
@@ -312,6 +424,8 @@ def run_command(args: argparse.Namespace, out: TextIO, surface: RegistrySurface)
         return EXIT_OK
     if cmd == "daemon":
         return _daemon(args, out)
+    if cmd == "bench":
+        return run_bench(bench_argv(args))
     if cmd == "tui":
         from swarm_harness.clients.tui import run_cockpit
 
@@ -361,6 +475,8 @@ def run_command(args: argparse.Namespace, out: TextIO, surface: RegistrySurface)
             return _events(client, args, out)
         if cmd == "replay":
             return _replay(client, args, out)
+        if cmd == "ledger":
+            return _ledger(client, args, out)
         if cmd == "fork":
             reply = client.submit(
                 args.run,
@@ -376,6 +492,80 @@ def run_command(args: argparse.Namespace, out: TextIO, surface: RegistrySurface)
         text, code = format_reply(reply)
         _emit(out, args, reply, text)
         return code
+
+
+def bench_argv(args: argparse.Namespace) -> list[str]:
+    argv = [str(args.suite)]
+    if args.out:
+        argv += ["--out", str(args.out)]
+    if args.seeds:
+        argv += ["--seeds", str(args.seeds)]
+    if args.promote:
+        argv += ["--promote-into", str(Path(args.state_dir).resolve() / "ledger.db")]
+    if args.json:
+        argv.append("--json")
+    return argv
+
+
+def format_table(columns: list[str], rows: list[dict[str, Any]], *, width: int = 28) -> str:
+    """Fixed-width text table; long cells are cut so a row stays on one line."""
+    if not rows:
+        return "(no rows)"
+
+    def cell(value: Any) -> str:
+        text = "" if value is None else str(value)
+        return text if len(text) <= width else text[: width - 1] + "…"
+
+    widths = {c: max(len(c), *(len(cell(r.get(c))) for r in rows)) for c in columns}
+    lines = ["  ".join(c.ljust(widths[c]) for c in columns)]
+    lines += ["  ".join(cell(r.get(c)).ljust(widths[c]) for c in columns) for r in rows]
+    return "\n".join(line.rstrip() for line in lines)
+
+
+def _ledger(client: SwarmClient, args: argparse.Namespace, out: TextIO) -> int:
+    action = args.action
+    if action in LEDGER_TABLE_ACTIONS:
+        table, columns = LEDGER_TABLE_ACTIONS[action]
+        params: dict[str, Any] = {"table": table}
+        if args.category:
+            params["task_category"] = args.category
+        if args.run_id:
+            params["run_id"] = args.run_id
+        if args.limit is not None:
+            params["limit"] = args.limit
+        result = client.call("ledger.query", params)
+        _emit(out, args, result, format_table(list(columns), list(result["rows"])))
+        return EXIT_OK
+    if action == "export":
+        if not args.out:
+            raise CliError("swarm ledger export needs --out DIR")
+        params = {"out_dir": str(Path(args.out).resolve()), "format": args.format}
+        if args.tables:
+            params["tables"] = [t.strip() for t in args.tables.split(",") if t.strip()]
+        result = client.call("ledger.export", params)
+        lines = [f"{t:<20} {path}" for t, path in sorted(result["files"].items())]
+        _emit(out, args, result, "\n".join(lines))
+        return EXIT_OK
+    if action == "advise":
+        if not args.aim:
+            raise CliError("swarm ledger advise needs --aim")
+        params = {"aim": args.aim, "seed": args.seed}
+        if args.category:
+            params["task_category"] = args.category
+        result = client.call("ledger.advise", params)
+        lines = [
+            f"category {result['task_category']}  explore={result['explore']} "
+            f"(draw {result['draw']:.3f} < {result['exploration_rate']})",
+            f"suggested: {result.get('suggested_transition') or '-'}",
+        ]
+        lines += [f"  [{it['kind']}/{it['mode']}] {it['summary']}" for it in result["items"]]
+        _emit(out, args, result, "\n".join(lines))
+        return EXIT_OK
+    method = {"status": "ledger.status", "rebuild": "ledger.rebuild", "distill": "ledger.distill"}
+    params = {"task_category": args.category} if args.category else {}
+    result = client.call(method[action], params)
+    out.write(json.dumps(result, indent=2, sort_keys=True) + "\n")
+    return EXIT_OK
 
 
 def _envelope_kwargs(args: argparse.Namespace, surface: RegistrySurface) -> dict[str, Any]:

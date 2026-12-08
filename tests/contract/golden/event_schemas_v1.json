@@ -1172,6 +1172,11 @@
         "name": "control_policy_config",
         "type": "object",
         "required": false
+      },
+      {
+        "name": "rsi_adoptions",
+        "type": "array",
+        "required": false
       }
     ]
   },
@@ -2597,6 +2602,27 @@
       {
         "name": "suggested_primitive",
         "type": "object",
+        "required": false
+      }
+    ]
+  },
+  "rsi.advice.recorded": {
+    "event_type": "rsi.advice.recorded",
+    "schema_version": 1,
+    "fields": [
+      {
+        "name": "task_category",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "advice",
+        "type": "object",
+        "required": false
+      },
+      {
+        "name": "error",
+        "type": "string",
         "required": false
       }
     ]

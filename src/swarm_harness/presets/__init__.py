@@ -12,6 +12,8 @@ from importlib import resources
 from typing import Any
 
 _PRESET_NAMES: tuple[str, ...] = ("swarm_debate",)
+# `swarm bench` suites (M10-T4): pure data, parsed by `core.learning.BenchSuite`.
+_BENCH_SUITES: tuple[str, ...] = ("bench_policy_ab", "bench_rsi_vs_cold")
 
 
 def available_presets() -> tuple[str, ...]:
@@ -34,4 +36,19 @@ def load_preset(name: str, *, workspace: str | None = None) -> dict[str, Any]:
     return copy.deepcopy(preset)
 
 
-__all__ = ["available_presets", "load_preset"]
+def available_bench_suites() -> tuple[str, ...]:
+    """Names of the bench suites shipped with the package."""
+    return _BENCH_SUITES
+
+
+def load_bench_suite(name: str) -> dict[str, Any]:
+    """Raw JSON of a shipped bench suite (e.g. `bench_rsi_vs_cold`)."""
+    if name not in _BENCH_SUITES:
+        msg = f"Unknown bench suite '{name}' (available: {list(_BENCH_SUITES)})"
+        raise KeyError(msg)
+    raw = resources.files(__name__).joinpath(f"{name}.json").read_text(encoding="utf-8")
+    suite: dict[str, Any] = json.loads(raw)
+    return suite
+
+
+__all__ = ["available_bench_suites", "available_presets", "load_bench_suite", "load_preset"]

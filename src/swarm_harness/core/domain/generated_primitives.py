@@ -165,6 +165,7 @@ class ConfigProposeParams(TypedDict, total=False):
     interaction_config: NotRequired[dict[str, Any]]
     decision_config: NotRequired[dict[str, Any]]
     control_policy_config: NotRequired[dict[str, Any]]
+    rsi_adoptions: NotRequired[list[dict[str, Any]]]
 
 
 class ConfigAmendParams(TypedDict, total=False):
