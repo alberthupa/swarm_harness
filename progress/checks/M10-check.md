@@ -101,3 +101,18 @@ Verdict accepted: **PASS-WITH-NITS**. All four nits are addressed on `m10-rsi-be
 - **N4 — fixed.** The learning write guard now denies by default. The forbidden set is every `StoragePort` and `CommandBus` method (private helpers included), derived by AST, minus an explicit read-only allowlist, plus a few writes that live elsewhere. A write method added to either surface later is forbidden automatically. `test_run_state_write_guard_is_deny_by_default` checks that every allowlisted read exists and that the known writes are in the derived set.
 
 Remaining: merge into `main` (`--no-ff`), tag `m10-done`, push `main --tags`, as the owner decides.
+
+## Recheck (2026-12-08, checker) — PASS, nits closed
+
+I re-ran the gate and re-probed every fix independently on `m10-rsi-bench-analytics` @ `54aba7c`.
+
+- `task check`: **PASS** — core `652`, arch `40` (16 contracts kept), integration `150`, event-contract `6`; format/lint/mypy clean. (Integration grew 149→150, arch 39→40 for the new regression tests.)
+- **N1 — verified fixed.** My original repro (an evaluation whose recorded result is `0.1`, cited for a `+0.9` phase) now lands in `rejected_phases` and emits no lesson; a legitimate run still teaches. I accept the owner's correction: comparing against `best_score` would reject valid majority-vote phases where the deliverable (the selection) differs from the best candidate. Reproducing `score_after` from the cited evaluations' recorded outcomes is the correct invariant. The real pipeline is untouched: I re-ran `bench_rsi_vs_cold` under `PYTHONHASHSEED=1` and `9999` and its `bench.json` is byte-identical to the pre-fix run (same 7/8 vs 3/8, same promotions).
+- **N2 — verified pinned.** `test_never_evaluated_selection_is_unknown_not_failed` asserts `(final_best_score, verified, constraints_ok) == (None, False, None)`, `not run.passed`, and no phase delta. Keeping `None` (unknown) rather than `False` (failed) is the right call.
+- **N3 — verified fixed.** `_choose_policy` returns `([], False)` on an unfieldable suggestion; its regression test passes and fails on `16cf084`.
+- **N4 — verified fixed.** The forbidden set is now derived from `StoragePort` (13 methods) and `CommandBus` (27 methods) minus a 14-method read allowlist. It flags real writes (`commit`, `append_events`), ignores reads (`load_events`), and a hypothetical new port method is auto-forbidden without editing a list.
+- No new blocking findings. Bench reproducibility and evidence-gating still hold.
+
+**Updated verdict: PASS** (all four nits closed, no new findings). Safe to merge and tag `m10-done`.
+
+**Greenlight (2026-12-08, checker):** owner-approved; status board, milestone §6 and progress log marked `[x]` / PASS. Merged to `main` (`--no-ff`), tagged `m10-done`, pushed.
