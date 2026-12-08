@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import Any
@@ -255,6 +255,8 @@ class SwarmDaemon:
         diagnostic_configs: Mapping[str, Mapping[str, Any]] | None = None,
         ledger: LedgerPort | None = None,
         learning_config: LearningConfig | None = None,
+        spawn_env_provider: Callable[[RunId, str], Mapping[str, str]] | None = None,
+        on_session_spawned: Callable[[RunId, str, str], None] | None = None,
     ) -> None:
         self._storage = storage
         # Preflight is on when the daemon is given health checkers, unless explicitly set.
@@ -294,6 +296,8 @@ class SwarmDaemon:
             drivers=self._drivers,
             attach_dispatcher=False,
             require_preflight=self._preflight,
+            spawn_env_provider=spawn_env_provider,
+            on_session_spawned=on_session_spawned,
         )
         self._health_monitor = HealthMonitor(
             self._bus,

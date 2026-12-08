@@ -235,6 +235,11 @@ class ControlGateway:
     def runtime_lock(self) -> threading.RLock:
         return self._runtime_lock
 
+    def register_principal(self, token: str, actor: Actor) -> None:
+        """Bind a new authentication token to an Actor (e.g. for spawned swarm agents)."""
+        with self._lock:
+            self._principals[token] = actor
+
     def close(self) -> None:
         self._unsubscribe_bus()
 
@@ -318,7 +323,8 @@ class ControlGateway:
             raise _MethodError(INVALID_PARAMS, str(exc), {"error": type(exc).__name__}) from exc
 
     def _hello(self, conn: GatewayConnection, params: Mapping[str, Any]) -> dict[str, Any]:
-        actor = self._principals.get(str(params.get("token", "")))
+        with self._lock:
+            actor = self._principals.get(str(params.get("token", "")))
         if actor is None:
             raise _MethodError(UNAUTHENTICATED, "unknown token")
         conn.actor = actor

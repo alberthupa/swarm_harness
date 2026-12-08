@@ -70,6 +70,7 @@ def _fold_run_state(state: RunStateProjection, event: Event) -> RunStateProjecti
     operator_denied = set(state.operator_denied_primitives)
     status = state.status
     aim = state.aim
+    working_dir = state.working_dir
     approval_mode = state.approval_mode
     current_phase_id = event.phase_id if event.phase_id is not None else state.current_phase_id
     interaction_protocol = state.interaction_protocol
@@ -86,6 +87,8 @@ def _fold_run_state(state: RunStateProjection, event: Event) -> RunStateProjecti
     if etype == "run.created":
         status = "draft"
         aim = str(payload["aim"])
+        if payload.get("working_dir") is not None:
+            working_dir = str(payload["working_dir"])
         approval_mode = ApprovalMode(
             str(payload.get("approval_mode", ApprovalMode.SUPERVISED.value))
         )
@@ -241,6 +244,7 @@ def _fold_run_state(state: RunStateProjection, event: Event) -> RunStateProjecti
         at_seq=event.seq,
         status=status,
         aim=aim,
+        working_dir=working_dir,
         approval_mode=approval_mode,
         current_phase_id=current_phase_id,
         interaction_protocol=interaction_protocol,

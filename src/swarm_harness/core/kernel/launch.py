@@ -9,8 +9,9 @@ the requested aliases.
 from __future__ import annotations
 
 import contextlib
+import dataclasses
 import json
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
 from swarm_harness.core.domain import (
@@ -265,9 +266,13 @@ class SessionSpawnEffectDispatcher:
         session_port: SessionPort,
         *,
         drivers: Mapping[str, HarnessDriverPort] | None = None,
+        spawn_env_provider: Callable[[RunId, str], Mapping[str, str]] | None = None,
+        on_spawned: Callable[[RunId, str, str], None] | None = None,
     ) -> None:
         self._session_port = session_port
         self._drivers: dict[str, HarnessDriverPort] = dict(drivers) if drivers is not None else {}
+        self._spawn_env_provider = spawn_env_provider
+        self._on_spawned = on_spawned
         self.spawned_sessions: dict[str, str] = {}
         self._sessions_by_agent: dict[tuple[RunId, str], str] = {}
         self._active_leases: dict[tuple[RunId, str], TrustLease] = {}
@@ -318,6 +323,11 @@ class SessionSpawnEffectDispatcher:
             msg = f"PendingEffect '{effect.effect_id}' missing 'spawn_spec' payload"
             raise HarnessDriverError(msg)
         spec = deserialize_spawn_spec(effect.run_id, raw_spec)
+        if self._spawn_env_provider is not None:
+            injected = dict(self._spawn_env_provider(effect.run_id, spec.agent_id))
+            if injected:
+                merged_env = {**injected, **dict(spec.env)}
+                spec = dataclasses.replace(spec, env=merged_env)
         key = (effect.run_id, spec.agent_id)
 
         driver = self._drivers.get(spec.harness)
@@ -347,6 +357,8 @@ class SessionSpawnEffectDispatcher:
 
         self.spawned_sessions[effect.effect_id] = session_id
         self._sessions_by_agent[key] = session_id
+        if self._on_spawned is not None:
+            self._on_spawned(effect.run_id, spec.agent_id, session_id)
 
     def _dispatch_stop(self, effect: PendingEffect) -> None:
         agent_id = str(effect.payload.get("agent_id", effect.target_id))

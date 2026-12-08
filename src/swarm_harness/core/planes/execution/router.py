@@ -253,7 +253,7 @@ class MessageRouter:
                     "agent_id": recipient,
                     "from_id": ctx.envelope.actor.id,
                     "text": wire_text,
-                    "wait_until_idle": True,
+                    "wait_until_idle": False,
                     "force": False,
                 },
                 supports_dedup=False,

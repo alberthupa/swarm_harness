@@ -29,11 +29,18 @@ def _active_agents(state: Mapping[str, Any]) -> tuple[str, ...]:
     return ()
 
 
+_NON_PHASE_TIMER_KINDS: frozenset[str] = frozenset(
+    {"health_watch", "limit_retry", "approval_timeout", "interaction_clock"}
+)
+
+
 def _is_deadline_event(event: Event) -> bool:
     if event.type == "deadline.reached":
-        return True
-    return event.type == "internal.signal.recorded" and event.payload.get("primitive") == (
-        "deadline.reached"
+        return str(event.payload.get("kind") or "") not in _NON_PHASE_TIMER_KINDS
+    return (
+        event.type == "internal.signal.recorded"
+        and event.payload.get("primitive") == "deadline.reached"
+        and str(event.payload.get("kind") or "") not in _NON_PHASE_TIMER_KINDS
     )
 
 

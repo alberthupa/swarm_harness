@@ -132,6 +132,7 @@ class _FakeSessionRecord:
     # a `symlink_live` harness re-resolves the (symlinked) cwd on every turn.
     cached_cwd: str | None = None
     cwd_at_delivery: list[str | None] = field(default_factory=list)
+    env: dict[str, str] = field(default_factory=dict)
 
     def effective_cwd(self) -> str | None:
         if self.cached_cwd is not None:
@@ -299,6 +300,7 @@ class FakeSessionAdapter:
                 argv=spec.argv,
                 cwd=spec.cwd,
                 labels=labels,
+                env=dict(spec.env),
                 no_parent=spec.no_parent,
                 outlive_parent=spec.outlive_parent,
                 state=script.initial_state,
@@ -777,6 +779,11 @@ class FakeSessionAdapter:
         with self._cond:
             rec = self._require_session_locked(session_id, allow_removed=True)
             return tuple(rec.received_messages)
+
+    def spawn_env(self, session_id: str) -> dict[str, str]:
+        with self._cond:
+            rec = self._require_session_locked(session_id, allow_removed=True)
+            return dict(rec.env)
 
     # -------------------------------------------------------------------------
     # ReconciliationProbe support (plugs directly into M2 RestartReconciler)

@@ -54,6 +54,7 @@ WEB_INFO_NAME = "web.json"
 
 CONVENIENCE_COMMANDS = (
     "new",
+    "start",
     "ledger",
     "bench",
     "runs",
@@ -212,7 +213,11 @@ def build_parser(surface: RegistrySurface | None = None) -> argparse.ArgumentPar
         default=os.environ.get("SWARM_STATE_DIR", ".swarm"),
         help="swarmd state directory (socket + tokens); env SWARM_STATE_DIR",
     )
-    parser.add_argument("--token", default="user.token", help="token file name in <state>/tokens")
+    parser.add_argument(
+        "--token",
+        default=os.environ.get("SWARM_TOKEN") or os.environ.get("SWARM_AUTH_FILE") or "user.token",
+        help="token file name in <state>/tokens; env SWARM_TOKEN or SWARM_AUTH_FILE",
+    )
     parser.add_argument("--json", action="store_true", help="print raw JSON replies")
     parser.add_argument(
         "--no-autostart", action="store_true", help="fail instead of starting swarmd"
@@ -224,6 +229,49 @@ def build_parser(surface: RegistrySurface | None = None) -> argparse.ArgumentPar
     new.add_argument("aim")
     new.add_argument("--run-id")
     new.add_argument("--approval-mode", choices=("autonomous", "supervised", "manual"))
+    new.add_argument(
+        "--working-dir",
+        help="workspace directory for the run (default: current working directory)",
+    )
+    start = sub.add_parser(
+        "start",
+        help="propose & approve objective + config to launch agents on a draft run",
+    )
+    start.add_argument("run", help="target run id")
+    start.add_argument(
+        "--agent",
+        action="append",
+        dest="agents",
+        default=[],
+        metavar="SPEC",
+        help=(
+            "agent spec: HARNESS, ID:HARNESS, ID:HARNESS:MODEL, or ID:HARNESS:MODEL:EFFORT "
+            "(repeatable; default: codex)"
+        ),
+    )
+    start.add_argument("--topology", help="topology graph (default: mesh for 2+ agents, else star)")
+    start.add_argument(
+        "--interaction",
+        default="independent_exploration",
+        help="interaction protocol (default: independent_exploration)",
+    )
+    start.add_argument(
+        "--decision",
+        default="best_of_n",
+        help="decision protocol (default: best_of_n)",
+    )
+    start.add_argument(
+        "--permission-profile",
+        default="auto_workspace",
+        choices=("default", "read_only", "workspace_write", "auto_workspace", "full_access"),
+        help="harness permission profile (default: auto_workspace)",
+    )
+    start.add_argument("--objective", help="override objective statement (default: the run's aim)")
+    start.add_argument(
+        "--propose-only",
+        action="store_true",
+        help="propose objective and config without approving/spawning yet",
+    )
     sub.add_parser("runs", help="list runs")
     snap = sub.add_parser("snapshot", help="print a run's projections")
     snap.add_argument("run")
@@ -470,13 +518,19 @@ def run_command(args: argparse.Namespace, out: TextIO, surface: RegistrySurface)
     with connect(args) as client:
         if cmd == "new":
             run_id = args.run_id or f"run_{time.strftime('%Y%m%d_%H%M%S')}_{uuid.uuid4().hex[:4]}"
-            params: dict[str, Any] = {"aim": args.aim}
+            working_dir = (
+                str(Path(args.working_dir).resolve()) if args.working_dir else str(Path.cwd())
+            )
+            params: dict[str, Any] = {"aim": args.aim, "working_dir": working_dir}
             if args.approval_mode:
                 params["approval_mode"] = args.approval_mode
             reply = client.submit(run_id, "run.create", params)
             text, code = format_reply(reply)
-            _emit(out, args, reply, f"{run_id}\n{text}")
+            hint = f"\nnext: swarm start {run_id} --agent codex" if code == EXIT_OK else ""
+            _emit(out, args, reply, f"{run_id}\n{text}{hint}")
             return code
+        if cmd == "start":
+            return _start_run(client, args, out)
         if cmd == "runs":
             runs = client.runs()
             lines = [
@@ -799,6 +853,168 @@ def _web(args: argparse.Namespace, out: TextIO) -> int:
     out.flush()
     if not args.no_open and not open_browser(url):
         out.write("(could not launch a browser; open the URL above)\n")
+    return EXIT_OK
+
+
+def _parse_agent_specs(raw_specs: Sequence[str]) -> list[dict[str, Any]]:
+    specs = list(raw_specs) if raw_specs else ["codex"]
+    counts: dict[str, int] = {}
+    parsed: list[dict[str, Any]] = []
+    for raw in specs:
+        parts = [p.strip() for p in raw.split(":", 3)]
+        if not parts[0]:
+            raise CliError(f"invalid --agent spec '{raw}'")
+        if len(parts) == 1:
+            harness = parts[0]
+            counts[harness] = counts.get(harness, 0) + 1
+            agent_id = f"{harness}-{counts[harness]}"
+            model = "default"
+            effort: str | None = None
+        elif len(parts) == 2:
+            agent_id, harness = parts
+            model = "default"
+            effort = None
+        elif len(parts) == 3:
+            agent_id, harness, model = parts
+            effort = None
+        else:
+            agent_id, harness, model, effort = parts
+        if not agent_id or not harness or not model:
+            raise CliError(
+                f"invalid --agent spec '{raw}' (use HARNESS or ID:HARNESS[:MODEL[:EFFORT]])"
+            )
+        entry: dict[str, Any] = {"agent_id": agent_id, "harness": harness, "model": model}
+        if effort:
+            entry["effort"] = effort
+        parsed.append(entry)
+    return parsed
+
+
+def _swarm_agent_system_prompt(
+    run_id: str,
+    agent_id: str,
+    peer_ids: Sequence[str],
+    working_dir: str | None,
+) -> str:
+    peers = ", ".join(p for p in peer_ids if p != agent_id) or "(none)"
+    cwd_line = f"Working directory: {working_dir}\n" if working_dir else ""
+    return (
+        f"You are swarm agent '{agent_id}' in Swarm Harness run '{run_id}'.\n"
+        f"{cwd_line}"
+        f"Peers in this run: {peers}\n"
+        "Your environment already provides SWARM_STATE_DIR, SWARM_AUTH_FILE, SWARM_RUN_ID, and "
+        "SWARM_AGENT_ID, so `swarm` CLI commands automatically authenticate as your agent.\n"
+        "Use `swarm` to share progress and results with the run:\n"
+        f"  swarm snapshot {run_id}\n"
+        f'  swarm blackboard.post --run {run_id} --topic progress --body "..."\n'
+        f"  swarm hypothesis.add --run {run_id} --hypothesis-id hyp-{agent_id}-1 "
+        '--statement "..."\n'
+        f"  swarm candidate.publish --run {run_id} --candidate-id cand-{agent_id}-1 "
+        '--summary "..."\n'
+        f'  swarm message.send --run {run_id} --to broadcast --body "..."\n'
+    )
+
+
+def _swarm_agent_task_prompt(run_id: str, agent_id: str, statement: str) -> str:
+    return (
+        f"Swarm run {run_id} (agent {agent_id}). Objective:\n\n"
+        f"{statement}\n\n"
+        "Start working on the objective now. When you form a concrete approach or result, "
+        f"record it via `swarm hypothesis.add` / `swarm candidate.publish` (or "
+        f"`swarm blackboard.post`) for run {run_id}."
+    )
+
+
+def _start_run(client: SwarmClient, args: argparse.Namespace, out: TextIO) -> int:
+    snap = client.snapshot(args.run)
+    projections = snap["projections"]
+    run_state = projections["run_state"]
+    control = projections["control"]
+
+    aim = str(run_state.get("aim") or "")
+    working_dir = run_state.get("working_dir")
+    statement = str(args.objective or aim).strip()
+    if not statement:
+        raise CliError(f"run '{args.run}' has no aim; pass --objective")
+
+    replies: dict[str, Any] = {}
+    objectives = control.get("objectives") or []
+    if not objectives:
+        obj_reply = client.submit(args.run, "objective.propose", {"statement": statement})
+        replies["objective.propose"] = obj_reply
+        if obj_reply["status"] != "accepted":
+            text, code = format_reply(obj_reply)
+            _emit(out, args, replies, text)
+            return code
+        obj_rev = int((obj_reply.get("result") or {}).get("revision", 1))
+    else:
+        obj_rev = int(objectives[-1]["revision"])
+
+    agents = _parse_agent_specs(args.agents)
+    peer_ids = [a["agent_id"] for a in agents]
+    for spec in agents:
+        opts: dict[str, Any] = {
+            "permission_profile": args.permission_profile,
+            "system_prompt": _swarm_agent_system_prompt(
+                args.run, spec["agent_id"], peer_ids, working_dir
+            ),
+            "task_prompt": _swarm_agent_task_prompt(args.run, spec["agent_id"], statement),
+        }
+        if working_dir:
+            opts["cwd"] = str(working_dir)
+        spec["options"] = opts
+
+    topology = args.topology or "mesh"
+    if topology == "star" and not any(a.get("role") == "hub" for a in agents):
+        agents[0]["role"] = "hub"
+    cfg_reply = client.submit(
+        args.run,
+        "config.propose",
+        {
+            "topology": topology,
+            "interaction": args.interaction,
+            "decision": args.decision,
+            "agents": agents,
+        },
+    )
+    replies["config.propose"] = cfg_reply
+    if cfg_reply["status"] != "accepted":
+        text, code = format_reply(cfg_reply)
+        _emit(out, args, replies, text)
+        return code
+    cfg_rev = int((cfg_reply.get("result") or {}).get("revision", 1))
+
+    if not args.propose_only:
+        after_propose = client.snapshot(args.run)["projections"]["control"]
+        if after_propose.get("approved_objective_revision") != obj_rev:
+            oa = client.submit(args.run, "objective.approve", {"revision": obj_rev})
+            replies["objective.approve"] = oa
+            if oa["status"] != "accepted":
+                text, code = format_reply(oa)
+                _emit(out, args, replies, text)
+                return code
+        if after_propose.get("approved_config_revision") != cfg_rev:
+            ca = client.submit(args.run, "config.approve", {"revision": cfg_rev})
+            replies["config.approve"] = ca
+            if ca["status"] != "accepted":
+                text, code = format_reply(ca)
+                _emit(out, args, replies, text)
+                return code
+
+    final_snap = client.snapshot(args.run)["projections"]
+    status = final_snap["run_state"]["status"]
+    roster = final_snap["roster"]["agents"]
+    summary_lines = [
+        f"{args.run}  status={status}  topology={topology}  interaction={args.interaction}"
+    ]
+    for aid, rec in sorted(roster.items()):
+        sid = rec.get("session_id") or "(binding...)"
+        summary_lines.append(
+            f"  {aid:<14} {rec['harness']}/{rec['model']}  state={rec['status']}  session={sid}"
+        )
+    summary_lines.append(f"observe: swarm web --run {args.run}   |   swarm tui {args.run}")
+    summary_lines.append(f"events:  swarm events {args.run} --follow")
+    _emit(out, args, {"replies": replies, "snapshot": final_snap}, "\n".join(summary_lines))
     return EXIT_OK
 
 

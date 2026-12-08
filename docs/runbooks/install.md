@@ -77,10 +77,26 @@ The same sequence runs in CI on Linux and macOS against the built wheel:
 
 ```bash
 hc --version                            # the prerequisite
-swarm daemon start                      # default session adapter is hc
-swarm new "fix the flaky test in tests/test_io.py"
-swarm web                               # or: swarm tui <run-id>
+swarm daemon start --web-port 0         # default session adapter is hc
+swarm new "fix the flaky test in tests/test_io.py" --run-id run_demo
+swarm start run_demo --agent codex --agent claude
+swarm web --run run_demo                # or: swarm tui run_demo
 ```
+
+`swarm start` proposes and approves the objective + swarm configuration over the control API,
+spawns each agent in `hc` inside the run's working directory, and injects per-agent `SWARM_TOKEN`
+credentials so agents can post progress, hypotheses, and candidates directly via `swarm`.
+
+Agent specs accept `HARNESS` (e.g. `codex`, `claude`, `agy`, `opencode`, `pi`) or
+`ID:HARNESS[:MODEL[:EFFORT]]` (e.g. `ada:claude:claude-opus-5-5:high`). To stop all sessions and
+close a run cleanly:
+
+```bash
+swarm run.terminate --run run_demo --outcome aborted --reason "done"
+```
+
+See [docs/plans/real-agent-runtime.md](../plans/real-agent-runtime.md) for the real-agent runtime
+aim and verification checklist.
 
 Approval mode defaults to `supervised`: structural changes wait in the cockpit's *Pending
 approvals* panel (`approve` / `deny`).
