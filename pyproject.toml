@@ -8,10 +8,34 @@ version = "0.1.0"
 description = "Hexagonal outer-loop runtime for heterogeneous coding-agent swarms"
 readme = "README.md"
 license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE"]
 requires-python = ">=3.11"
+authors = [{ name = "Swarm Harness contributors" }]
+keywords = ["agents", "coding-agents", "swarm", "orchestration", "event-sourcing", "llm"]
+classifiers = [
+  "Development Status :: 3 - Alpha",
+  "Environment :: Console",
+  "Environment :: Web Environment",
+  "Intended Audience :: Developers",
+  "Intended Audience :: Science/Research",
+  "Operating System :: MacOS",
+  "Operating System :: POSIX :: Linux",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3 :: Only",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Topic :: Software Development",
+  "Typing :: Typed",
+]
 dependencies = [
   "pyyaml==6.0.4",
 ]
+
+[project.urls]
+Homepage = "https://swarmharness.dev"
+Documentation = "https://swarmharness.dev/docs/"
+Source = "https://github.com/alberthupa/swarm_harness"
+Changelog = "https://github.com/alberthupa/swarm_harness/blob/main/CHANGELOG.md"
 
 [project.scripts]
 swarm = "swarm_harness.clients.cli.main:main"
@@ -38,6 +62,15 @@ packages = ["src/swarm_harness"]
 
 [tool.hatch.build.targets.wheel.force-include]
 "primitives.yaml" = "swarm_harness/primitives.yaml"
+
+[tool.hatch.build.targets.sdist]
+exclude = [
+  ".import_linter_cache",
+  ".mypy_cache",
+  ".pytest_cache",
+  ".ruff_cache",
+  "old_docs",
+]
 
 [tool.ruff]
 target-version = "py311"

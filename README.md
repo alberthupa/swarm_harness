@@ -6,7 +6,20 @@ It adds an outer loop around individual agent harnesses (`claude`, `codex`,
 `agy`, `opencode`, `pi`) so a swarm can communicate, collaborate, decide,
 evaluate, and adapt through a common set of primitives.
 
-Open source, cross-platform (Linux, macOS, Windows), free to use.
+Open source (Apache-2.0), free to use. Linux and macOS; Windows via WSL 2.
+
+## Install
+
+```bash
+uv tool install "git+https://github.com/alberthupa/swarm_harness@v0.1.0"
+swarm --session fake daemon start --web-port 0   # try it without any agent harness
+swarm new "try swarm harness"
+swarm web                                        # web cockpit; or `swarm tui <run-id>`
+```
+
+Real runs need [`hc`](docs/runbooks/install.md#prerequisites) and the agent harness CLIs you
+want in the swarm, each logged in natively. See the [install guide](docs/runbooks/install.md),
+[credentials](docs/runbooks/credentials.md) and the [changelog](CHANGELOG.md).
 
 ## Start here
 
@@ -22,7 +35,9 @@ Open source, cross-platform (Linux, macOS, Windows), free to use.
 - [docs/architecture/sessions-and-harnesses.md](docs/architecture/sessions-and-harnesses.md) — `SessionPort`, `FakeSessionAdapter`, `hc` framed JSON-RPC adapter, resolved launch settings recording, and `CodexHarnessDriver`.
 - [docs/architecture/execution-plane.md](docs/architecture/execution-plane.md) — `AgentManager`, `TopologyService` (9 topologies), `MessageRouter`, `SharedStateService`, `InteractionProtocolEngine` + plugins, and `SwarmExecutionDaemon` trust lifecycle.
 - [docs/architecture/control-and-evaluation-planes.md](docs/architecture/control-and-evaluation-planes.md) — `KernelScheduler`, `ObjectiveManager` (D6 intake), `ControlPolicyEngine` + plugins, `DecisionEngine` + plugins (`truth_wins` invariant), `EvaluationGateway` + fake/shell clean-room evaluators, `LifecycleManager`, and `SwarmDaemon`.
-- [docs/architecture/control-api.md](docs/architecture/control-api.md) — M8 control API (framed JSON-RPC over a local socket, reconnect), `swarm` CLI, cockpit TUI, operator agent, approval gates; generated [primitive reference](docs/reference/primitives.md).
+- [docs/architecture/control-api.md](docs/architecture/control-api.md) — control API (framed JSON-RPC over a local socket or a loopback WebSocket, reconnect), `swarm` CLI, cockpit TUI, web cockpit, operator agent, approval gates; generated [primitive reference](docs/reference/primitives.md).
+- [docs/architecture/learning-and-rsi.md](docs/architecture/learning-and-rsi.md) — run ledger, evidence-gated RSI, `swarm bench`.
+- [docs/runbooks/install.md](docs/runbooks/install.md) — install, verify, first run, web cockpit; [credentials.md](docs/runbooks/credentials.md).
 - [docs/adr/0001-record-architecture-decisions.md](docs/adr/0001-record-architecture-decisions.md) — Architecture Decision Records (`docs/adr/`).
 - [docs/runbooks/dev.md](docs/runbooks/dev.md) — local setup, `task check` usage, and contributor workflow.
 
@@ -42,8 +57,10 @@ It must be green before any milestone is closed. See [project.md](project.md) §
 
 ## Status
 
-Active development: M0–M5 complete and reviewed (`M5` reviewed `PASS-WITH-NITS` in [M5-check.md](progress/checks/M5-check.md), with all nits #1/#3/#4/#5 fixed and #2 decided in [ADR 0008](docs/adr/0008-supervised-mode-gating-and-lock-semantics.md)). Ready for M6.
+v0.1.0 release candidate: M0–M10 complete and reviewed; M11 (web sibling, packaging,
+release) implemented and awaiting its checker review. See the status board in
+[project.md](project.md) §2 and [docs/releases/v0.1.0.md](docs/releases/v0.1.0.md).
 
 ## License
 
-Apache-2.0.
+Apache-2.0 — see [LICENSE](LICENSE) and [NOTICE](NOTICE).

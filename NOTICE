@@ -1,0 +1,10 @@
+Swarm Harness
+Copyright 2026 The Swarm Harness contributors
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+Swarm Harness does not bundle third-party code. Its single runtime dependency
+(PyYAML, MIT license) and optional analytics dependency (pyarrow, Apache-2.0)
+are installed separately by your package manager. Agent harnesses (claude,
+codex, opencode, pi, agy) and the `hc` session daemon are separate products
+under their own licenses and terms; Swarm Harness only invokes them.
