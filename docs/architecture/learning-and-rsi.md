@@ -43,8 +43,9 @@ intake agent ─► config.propose(rsi_adoptions=[...]) ─► config.proposed �
     constraints).
   - Before that: the best verified candidate score.
 - **Phase deltas.** A phase gets a `score_delta` only from its own evaluations, or from the
-  evaluation that scored a selection accepted in it. The distiller re-checks those ids against
-  the run's evaluation rows and rejects phases that don't match.
+  evaluation that scored a selection accepted in it. The distiller re-checks each phase: the
+  cited ids must be this run's evaluation rows (from that phase or earlier), and `score_after`
+  must be reproducible from what they recorded. Phases that fail are rejected.
 - **Lessons** need a positive verified delta (≥ 0.05). Their text is generated from numbers
   and ids only.
 - **Competence wins** count only verified passes.

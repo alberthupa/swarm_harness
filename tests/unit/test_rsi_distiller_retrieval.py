@@ -27,11 +27,19 @@ from swarm_harness.core.learning import (
     TrajectoryDistiller,
     distill_entries,
     exploration_draw,
+    is_verified_phase,
     prior_id,
 )
 
 TRUTH = "isolated/independent_exploration/truth_wins"
 VOTE = "blackboard/independent_exploration/majority"
+
+
+def _result_json(score: float | None) -> str:
+    """What the registry stores for an evaluation that scored candidate c1 (passing)."""
+    scores = {"c1": {"composite": score}} if score is not None else {}
+    artifact = {"scores": scores, "constraints_satisfied": {"c1": True}}
+    return json.dumps({"artifact": artifact, "process": {}}, sort_keys=True)
 
 
 def _entry(
@@ -48,11 +56,15 @@ def _entry(
     adoptions: tuple[AdoptionRow, ...] = (),
     pairing: tuple[str, str] = ("codex", "m1"),
     t: int = 0,
+    recorded_score: float | None = None,
 ) -> RunLedgerEntry:
     topo, inter, dec = transition.split("/")
     eval_ids = evals if evals is not None else (f"{run_id}-e1",)
     rows = eval_rows if eval_rows is not None else eval_ids
-    score = delta if delta is not None else None
+    # A realistic transition: a negative delta drops from an earlier verified 1.0.
+    before = 1.0 if delta is not None and delta < 0 else None
+    score = round((before or 0.0) + delta, 10) if delta is not None else None
+    recorded = score if recorded_score is None else recorded_score
     run = RunRow(
         run_id=run_id,
         parent_run_id=None,
@@ -88,7 +100,7 @@ def _entry(
         decision_protocol=dec,
         context_condition="start",
         entry_trigger="intake_autonomous_approved",
-        score_before=None,
+        score_before=before,
         score_after=score,
         score_delta=delta,
         diversity_after=1.0,
@@ -126,8 +138,8 @@ def _entry(
                 phase_index=1,
                 evaluator_kind="artifact",
                 evaluator_id="eval:fake",
-                best_score=score,
-                result_json="{}",
+                best_score=recorded,
+                result_json=_result_json(recorded),
             )
             for e in rows
         ),
@@ -203,6 +215,39 @@ def test_lessons_only_from_verified_transitions() -> None:
     # Tampered / unbacked rows are rejected, not silently used.
     assert set(rep.rejected_phases) == {"unbacked#1", "no_evidence#1"}
     assert {json.loads(p.evidence_run_ids)[0] for p in rep.distillation.priors} == {"ok"}
+
+
+def test_evaluation_ids_must_justify_the_claimed_score() -> None:
+    """M10-check N1: existing eval ids are not enough; they must have recorded the score."""
+    # The checker's repro: e1 recorded 0.1, the phase claims +0.9 on its back.
+    tampered = _entry("t", delta=0.9, recorded_score=0.1)
+    assert not is_verified_phase(tampered, tampered.phases[0])
+    rep = distill_entries("bugfix", [tampered], DistillerConfig(min_support=1))
+    assert rep.distillation.lessons == () and rep.distillation.priors == ()
+    assert rep.rejected_phases == ("t#1",)
+
+    honest = _entry("h", delta=0.9)
+    phase = honest.phases[0]
+    assert is_verified_phase(honest, phase)
+    # A delta that does not match score_after - score_before is not evidence either.
+    assert not is_verified_phase(honest, replace(phase, score_delta=0.95))
+    # An evaluation from a later phase cannot justify an earlier phase.
+    later = replace(honest.evaluations[0], phase_index=2)
+    assert not is_verified_phase(replace(honest, evaluations=(later,)), phase)
+    # Unreadable recorded results are not evidence.
+    broken = replace(honest.evaluations[0], result_json="not json")
+    assert not is_verified_phase(replace(honest, evaluations=(broken,)), phase)
+
+
+def test_a_shipped_constraint_failure_is_justified_as_zero() -> None:
+    entry = _entry("f", delta=-1.0)  # 1.0 -> 0.0: the selection failed its constraints
+    failing = {"scores": {"c1": {"composite": 0.7}}, "constraints_satisfied": {"c1": False}}
+    row = replace(
+        entry.evaluations[0], result_json=json.dumps({"artifact": failing}), best_score=None
+    )
+    entry = replace(entry, evaluations=(row,))
+    assert entry.phases[0].score_after == 0.0
+    assert is_verified_phase(entry, entry.phases[0])
 
 
 def test_lesson_text_never_copies_agent_text() -> None:

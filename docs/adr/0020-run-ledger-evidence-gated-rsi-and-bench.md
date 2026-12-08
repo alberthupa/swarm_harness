@@ -51,7 +51,8 @@ Some choices were open:
   - `swarmd` ingests a run strictly after `run.terminated` is committed. A ledger error is
     recorded in `LearningService.last_error` and never reaches the bus.
   - A new architecture guard (`test_learning_never_writes_run_state`) forbids `core.learning`
-    from calling any event-store or bus write.
+    from calling any event-store or bus write. It denies by default: every `StoragePort` and
+    `CommandBus` method is forbidden unless it is listed as read-only (M10-check N4).
 - Exports go through `TableWriterPort` adapters (`adapters/export_tabular`):
   - CSV uses the standard library.
   - Parquet uses `pyarrow==22.0.0`. It is an optional runtime extra (`swarm-harness[analytics]`)
@@ -67,7 +68,9 @@ Some choices were open:
   constraints were met and no protected path was violated.
 - **Deliverable score.** This is the run's quality at a point in time:
   - After a decision accepted a candidate: the selection's verified score. It is 0.0 if the
-    selection failed its constraints, and `None` if the selection was never evaluated.
+    selection failed its constraints, and `None` if the selection was never evaluated. A
+    never-evaluated selection is "unknown", not "failed": `verified=False`,
+    `constraints_ok=None`, the run does not pass, and its phase has no delta (M10-check N2).
   - Before that: the best verified candidate score.
   - Why the selection: scoring only the best candidate would make a fooled majority vote look
     as good as `truth_wins`. RSI could then never learn that decision protocols differ.
@@ -75,8 +78,12 @@ Some choices were open:
   - A phase has a `score_delta` only if it has its own evidence (`verified_eval_ids`): the
     evaluations completed in it, plus the evaluation that scored a selection accepted in it.
   - The delta is measured against the deliverable score at phase start (0.0 if none).
-  - The distiller uses a phase only if those ids are evaluation rows of the same run. Rows that
-    fail this check are counted in `rejected_phases` and are never used.
+  - The distiller re-checks every phase before using it (defense in depth against a tampered or
+    desynchronised `ledger.db`, M10-check N1). The cited ids must be evaluation rows of the same
+    run, from that phase or an earlier one. `score_delta` must equal `score_after −
+    score_before`. `score_after` must be reproducible from what those rows recorded: one
+    candidate's composite, 0.0 for a constraint-failing one, or unchanged from
+    `score_before`. Rows that fail are counted in `rejected_phases` and never used.
   - Negative deltas are evidence too: they feed priors, never lessons.
 - **Lesson text.** Lessons are built from numbers and ids only. No agent-written text
   (summaries, posts, rationales, aims) is ever copied into a lesson.

@@ -8,9 +8,11 @@ agent opinion."
 How that is enforced here:
 - Inputs are ledger rows only, and the run registry puts a score in a row only when an
   independent `evaluation.completed` produced it (see `registry.py`).
-- A phase counts as evidence only if it has `score_delta` **and** every id in its
-  `verified_eval_ids` is an evaluation row of the same run. Rows that fail this are counted
-  in `DistillationReport.rejected_phases` and never reach a prior or a lesson.
+- A phase counts as evidence only if it has `score_delta`, every id in its `verified_eval_ids`
+  is an evaluation row of the same run from that phase or an earlier one, and its
+  `score_after` is reproducible from what those evaluations recorded (M10-check N1). Rows
+  that fail this are counted in `DistillationReport.rejected_phases` and never reach a prior
+  or a lesson.
 - Lesson text is generated from numbers and ids. No agent-written text (summaries, posts,
   messages, rationales) is ever copied into a lesson.
 - Competence "wins" count only verified passes: the pairing contributed to the selected
@@ -30,12 +32,14 @@ from dataclasses import dataclass, field
 from swarm_harness.core.domain import (
     CompetenceRow,
     Distillation,
+    EvaluationRow,
     LedgerPort,
     LessonRow,
     PhaseRow,
     PriorRow,
     RunLedgerEntry,
 )
+from swarm_harness.core.learning.registry import SCORE_KEY
 
 
 @dataclass(frozen=True, slots=True)
@@ -116,16 +120,74 @@ def lesson_id(run_id: str, phase_index: int, transition: str) -> str:
     return f"lesson:{_digest(run_id, phase_index, transition)}"
 
 
+_SCORE_TOLERANCE = 1e-9
+
+
+def evaluation_outcomes(row: EvaluationRow) -> tuple[float, ...] | None:
+    """The deliverable values one evaluation row can justify, or None if it is unreadable.
+
+    Mirrors the registry's scoring of a candidate: its composite when its constraints were met
+    and no protected path was violated, 0.0 when it shipped failing.
+    """
+    try:
+        data = json.loads(row.result_json)
+    except (TypeError, ValueError):
+        return None
+    artifact = data.get("artifact") if isinstance(data, dict) else None
+    if not isinstance(artifact, dict):
+        return None
+    scores = artifact.get("scores")
+    if not isinstance(scores, dict):
+        return None
+    constraints = artifact.get("constraints_satisfied")
+    violations = artifact.get("protected_path_violations")
+    values: list[float] = []
+    for cid, cand in scores.items():
+        if not isinstance(cand, dict) or not isinstance(cand.get(SCORE_KEY), int | float):
+            continue
+        ok = bool(constraints.get(cid, False)) if isinstance(constraints, dict) else False
+        if isinstance(violations, dict) and violations.get(cid):
+            ok = False
+        values.append(float(cand[SCORE_KEY]) if ok else 0.0)
+    return tuple(values)
+
+
 def is_verified_phase(entry: RunLedgerEntry, phase: PhaseRow) -> bool:
-    """A phase is evidence iff it has a delta backed by this run's own evaluation rows.
+    """A phase is evidence iff its delta is backed by, and consistent with, its own evaluations.
+
+    1. It has a delta and cites at least one evaluation (`verified_eval_ids`).
+    2. Every cited id is an evaluation row of this run, completed in this phase or an earlier
+       one (the evaluation that scored a selection accepted here may predate the phase).
+    3. `score_after` is reproducible from those rows: it equals a value one of them recorded
+       for a candidate (0.0 for a constraint-failing one), or is unchanged from `score_before`.
+       Ids that exist but recorded something else (a tampered or desynchronised row) fail
+       (M10-check N1).
 
     Negative evidence counts too: a phase whose decision shipped a constraint-failing artifact
     has a verified (negative) delta, and priors must learn from it.
     """
-    if phase.score_delta is None or phase.score_after is None:
+    after = phase.score_after
+    if phase.score_delta is None or after is None:
         return False
     eval_ids = set(phase.eval_ids())
-    return bool(eval_ids) and eval_ids <= {e.eval_id for e in entry.evaluations}
+    by_id = {e.eval_id: e for e in entry.evaluations}
+    if not eval_ids or not eval_ids <= by_id.keys():
+        return False
+    cited = [by_id[i] for i in sorted(eval_ids)]
+    if any(e.phase_index > phase.phase_index for e in cited):
+        return False
+    before = phase.score_before if phase.score_before is not None else 0.0
+    if abs(phase.score_delta - (after - before)) > _SCORE_TOLERANCE:
+        return False
+    if phase.score_before is not None and abs(after - phase.score_before) <= _SCORE_TOLERANCE:
+        return True
+    for row in cited:
+        values = evaluation_outcomes(row)
+        if values is None:
+            return False
+        if any(abs(after - v) <= _SCORE_TOLERANCE for v in values):
+            return True
+    return False
 
 
 def _r(value: float) -> float:
@@ -384,6 +446,7 @@ __all__ = [
     "PhaseMarginal",
     "TrajectoryDistiller",
     "distill_entries",
+    "evaluation_outcomes",
     "is_verified_phase",
     "lesson_id",
     "prior_id",

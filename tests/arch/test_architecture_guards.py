@@ -502,24 +502,54 @@ def test_filesystem_guard_catches_known_mutations(tmp_path: Path) -> None:
 
 # -- M10: learning is read-only on run state ------------------------------------------------------
 
-# Calls that would change a run's authoritative state (events, projections, effects, blobs) or
-# submit commands. The ledger is derived data (ADR 0020): `core.learning` may read events and
-# write only through `LedgerPort`, never through the event store or the bus.
-_RUN_STATE_WRITES = frozenset(
+# Deny by default (M10-check N4): every method of the storage port and the command bus is a
+# forbidden call from `core.learning` unless it is listed here as read-only. A write method added
+# to either surface later is therefore forbidden without anyone remembering to list it. The ledger
+# is derived data (ADR 0020): learning reads events and writes only through `LedgerPort`.
+_RUN_STATE_READS = frozenset(
     {
-        "append_events",
-        "commit",
-        "save_projection",
-        "delete_projections",
-        "put_blob",
-        "save_blob",
-        "enqueue_effect",
-        "record_command_outcome",
-        "dispatch",
-        "record_plugin_event",
-        "record_internal_signal",
+        # StoragePort
+        "load_events",
+        "last_seq",
+        "list_runs",
+        "load_projection",
+        "load_blob",
+        "load_pending_effects",
+        "load_command_outcome",
+        # CommandBus (read-only accessors)
+        "registry",
+        "event_log",
+        "state_store",
+        "storage",
+        "clock",
+        "effect_dispatcher",
+        "has_handler",
     }
 )
+# Writes that live outside those two classes (event log, plugin/internal recording helpers).
+_EXTRA_RUN_STATE_WRITES = frozenset(
+    {"put_blob", "enqueue_effect", "record_command_outcome", "record_internal_signal"}
+)
+
+
+def _class_methods(path: Path, class_name: str) -> frozenset[str]:
+    tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+    for node in tree.body:
+        if isinstance(node, ast.ClassDef) and node.name == class_name:
+            return frozenset(
+                m.name
+                for m in node.body
+                if isinstance(m, ast.FunctionDef | ast.AsyncFunctionDef)
+                and not m.name.startswith("__")
+            )
+    msg = f"{class_name} not found in {path}"
+    raise AssertionError(msg)
+
+
+_SRC = REPO_ROOT / "src" / "swarm_harness"
+_STORAGE_METHODS = _class_methods(_SRC / "core" / "domain" / "ports.py", "StoragePort")
+_BUS_METHODS = _class_methods(_SRC / "core" / "kernel" / "bus.py", "CommandBus")
+_RUN_STATE_WRITES = ((_STORAGE_METHODS | _BUS_METHODS) - _RUN_STATE_READS) | _EXTRA_RUN_STATE_WRITES
 
 
 def find_run_state_writes(root: Path) -> list[str]:
@@ -554,3 +584,21 @@ def test_run_state_write_guard_catches_violations(tmp_path: Path) -> None:
         "bad.py:2 calls '.commit()'",
         "bad.py:3 calls '.dispatch()'",
     ]
+
+
+@pytest.mark.arch
+def test_run_state_write_guard_is_deny_by_default() -> None:
+    """Every declared read really exists, and the known writes are derived, not hand-listed."""
+    assert _RUN_STATE_READS <= _STORAGE_METHODS | _BUS_METHODS
+    derived = (_STORAGE_METHODS | _BUS_METHODS) - _RUN_STATE_READS
+    for write in (
+        "append_events",
+        "commit",
+        "save_projection",
+        "update_pending_effect",
+        "dispatch",
+        "record_plugin_event",
+        "seed_forked_run",
+        "execute_approved",
+    ):
+        assert write in derived, write

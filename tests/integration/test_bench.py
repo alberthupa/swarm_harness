@@ -17,8 +17,15 @@ import pytest
 from swarm_harness.adapters.storage_sqlite import SqliteLedgerAdapter
 from swarm_harness.clients.cli.main import bench_argv, build_parser
 from swarm_harness.clients.launcher import bench_command
-from swarm_harness.core.daemon.bench import BenchError, format_summary, load_suite, run_bench
-from swarm_harness.core.learning import is_verified_phase
+from swarm_harness.core.daemon.bench import (
+    BenchError,
+    BenchRunner,
+    format_summary,
+    load_suite,
+    run_bench,
+)
+from swarm_harness.core.domain import AdviceItem, IntakeAdvice
+from swarm_harness.core.learning import is_verified_phase, plan_trials
 
 
 @pytest.mark.integration
@@ -102,6 +109,40 @@ def test_rsi_vs_cold_start_learns_and_promotes_only_verified_items(tmp_path: Pat
         assert {("prior", p.prior_id) for p in ledger.priors() if p.promoted} <= promoted
     finally:
         ledger.close()
+
+
+@pytest.mark.integration
+def test_unfieldable_suggestion_falls_back_without_claiming_exploration() -> None:
+    """M10-check N3: a suggestion outside the suite's policies runs the arm's own policy, and
+    the record must not say it explored or adopted anything."""
+    suite = load_suite("bench_rsi_vs_cold")
+    trial = next(t for t in plan_trials(suite) if t.arm.rsi)
+    runner = BenchRunner(suite)
+    try:
+        for explore in (True, False):
+            advice = IntakeAdvice(
+                task_category="bugfix",
+                seed=0,
+                exploration_rate=1.0 if explore else 0.0,
+                draw=0.5,
+                explore=explore,
+                items=(
+                    AdviceItem(
+                        kind="prior",
+                        ref_id="prior:x",
+                        mode="proposal",
+                        summary="prior",
+                        transition="hierarchy/delegation/weighted",
+                    ),
+                ),
+                suggested_transition="hierarchy/delegation/weighted",
+                suggested_ref="prior:x",
+            )
+            policy, adoptions, explored = runner._choose_policy(trial, advice)
+            assert policy == suite.policies[trial.arm.policy]
+            assert (adoptions, explored) == ([], False)
+    finally:
+        runner.close()
 
 
 @pytest.mark.integration

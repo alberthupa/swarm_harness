@@ -196,7 +196,9 @@ class BenchRunner:
             return base, [], bool(advice.explore) if advice is not None else False
         chosen = self._suite.policy_by_signature(advice.suggested_transition)
         if chosen is None:
-            return base, [], advice.explore
+            # The suggestion is not a policy this suite can field: the trial runs the arm's own
+            # policy, so it neither explored nor adopted anything (M10-check N3).
+            return base, [], False
         adoptions: list[dict[str, str]] = []
         if advice.suggested_ref is not None and not advice.explore:
             item = advice.item("prior", advice.suggested_ref)

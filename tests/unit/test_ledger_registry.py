@@ -307,6 +307,46 @@ def test_selecting_a_constraint_failing_candidate_scores_zero() -> None:
     assert (phase.score_after, phase.score_delta) == (0.0, 0.0)  # verified, and worthless
 
 
+def test_never_evaluated_selection_is_unknown_not_failed() -> None:
+    """M10-check N2, pinned: no evaluation of the selection means "unknown", not "failed".
+
+    `verified` is False and `constraints_ok` is None (nobody checked); the run does not pass,
+    and its phase carries no delta, so it teaches the distiller nothing either way.
+    """
+    log = Log()
+    _base(log)
+    log.add(
+        "phase.started",
+        {
+            "phase_id": "phase_1",
+            "index": 1,
+            "topology": "star",
+            "interaction": "deliberation",
+            "decision": "majority",
+        },
+    )
+    _spawn(log, "ada", "codex", "m")
+    for cid in ("c1", "c2"):
+        log.add(
+            "candidate.published",
+            {
+                "candidate_id": cid,
+                "revision": 1,
+                "summary": "x",
+                "author_id": "ada",
+                "author_kind": "swarm_agent",
+            },
+        )
+    log.evaluate("e1", {"c1": (0.9, True)})  # only c1 was ever evaluated
+    log.add("run.terminated", {"outcome": "accepted", "selected_candidate_id": "c2"})
+    entry = extract_run_entry(log.events)
+    run = entry.run
+    assert (run.final_best_score, run.verified, run.constraints_ok) == (None, False, None)
+    assert not run.passed
+    (phase,) = entry.phases
+    assert phase.score_after is None and phase.score_delta is None
+
+
 def test_opinion_is_never_a_score() -> None:
     """Posts, summaries, approvals and messages claiming quality produce no score at all."""
     log = Log()
