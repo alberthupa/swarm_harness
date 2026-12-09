@@ -146,6 +146,21 @@ class CockpitViewModel:
     def budget(self) -> dict[str, Any]:
         return self._p("budget")
 
+    def control_policy(self) -> str | None:
+        raw = self._p("control").get("control_policy")
+        return str(raw) if raw else None
+
+    def shared_counts(self) -> dict[str, int]:
+        shared = self._p("shared_state")
+        posts = shared.get("posts")
+        hypotheses = shared.get("hypotheses")
+        cands = self._p("candidates").get("candidates")
+        return {
+            "posts": len(posts) if isinstance(posts, (list, dict)) else 0,
+            "hypotheses": len(hypotheses) if isinstance(hypotheses, (list, dict)) else 0,
+            "candidates": len(cands) if isinstance(cands, dict) else 0,
+        }
+
     def phase(self) -> dict[str, Any]:
         rs = self.run_state
         return {
@@ -153,6 +168,7 @@ class CockpitViewModel:
             "topology": self._p("topology").get("graph"),
             "interaction": rs.get("interaction_protocol"),
             "decision": rs.get("decision_protocol"),
+            "policy": self.control_policy(),
             "locks": rs.get("locks") or [],
         }
 

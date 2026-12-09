@@ -70,12 +70,19 @@ The full closed loop (as implemented by `rule_table`'s `DEFAULT_ADAPTIVE_RULES` 
 
 ---
 
-## 3. Case A — Human-controlled run (no `control_policy`, default)
+## 3. Case A — Human-controlled run (`--control-policy none`)
 
-By default, `swarm start <run-id>` sets `control_policy = None`. With no control policy active,
-**the human is the control plane**: `swarmd` will not auto-switch phases, request evaluation, or
-terminate the run on its own (agents stay alive in `hc` until you stop them, and `StalenessMonitor`
-will eventually mark idle agents `stalled` after the idle threshold).
+To disable automatic policy proposals completely and act as the control plane yourself, opt out
+with `--control-policy none` (or `control_policy: null` in YAML/JSON):
+
+```bash
+swarm start <RUN_ID> --control-policy none
+```
+
+With no control policy active, `swarmd` will not propose phase transitions, evaluations, decisions,
+or termination on its own (`swarm approvals <RUN_ID>` will note that manual control is active, and
+`swarm run.status --run <RUN_ID>` reports `"control_policy": null` /
+`"control_mode": "manual (no control policy)"`).
 
 ### How to know when to stop
 
@@ -83,6 +90,7 @@ Watch progress with any of:
 
 ```bash
 swarm events <RUN_ID> --follow
+swarm run.status --run <RUN_ID>   # shows blackboard_post_count, hypothesis_count, candidate_count
 swarm web --run <RUN_ID>
 swarm snapshot <RUN_ID>
 ```
@@ -110,9 +118,18 @@ swarm run.terminate --run <RUN_ID> --outcome aborted --reason "cancelled by user
 
 ---
 
-## 4. Case B — Policy-controlled runs (`control_policy` active)
+## 4. Case B — Policy-controlled runs (`control_policy` active, default)
 
-When `control_policy` is set (`rule_table`, `static`, or `hybrid`), `ControlPolicyEngine`
+By default, `swarm start <run-id>` activates `control_policy: rule_table`:
+
+- **Without `evaluators` configured:** `swarm start` defaults `decision` to `majority` and loads
+  evaluator-free adaptive rules (`independent_exploration` → `blackboard` + `peer_review` →
+  `decision.request` → `run.terminate(outcome="accepted")`).
+- **With `evaluators` configured:** `swarm start` defaults `decision` to `best_of_n` and uses
+  `rule_table`'s full `DEFAULT_ADAPTIVE_RULES` (inserting `evaluation.request(category="artifact")`
+  before `decision.request`).
+
+When any `control_policy` (`rule_table`, `static`, or `hybrid`) is set, `ControlPolicyEngine`
 activates the plugin automatically on `phase.started` and drives transitions, evaluation, decision,
 and termination through `CommandBus`.
 
@@ -120,6 +137,8 @@ and termination through `CommandBus`.
 
 Run `swarm run.status --run <RUN_ID>` (or check `swarm web --run <RUN_ID>` / `swarm events <RUN_ID>`):
 
+- `control_policy` / `control_mode` — confirms which control policy is driving the run
+- `blackboard_post_count`, `hypothesis_count`, `candidate_count`, `pending_approval_count` — live progress counters
 - `latest_decision.accepted == true` — the decision protocol accepted a candidate
 - `latest_decision.selected_candidate_id` (and top-level `selected_candidate_id`) — **which** candidate won
 - `status == "terminated"` & `outcome == "accepted"` — the run has already finished and written `artifacts/final_report.json`
@@ -133,15 +152,15 @@ Run `swarm run.status --run <RUN_ID>` (or check `swarm web --run <RUN_ID>` / `sw
 *(Important: for `independent_exploration` to emit `phase.exit_condition_met`, agents must record
 both `hypothesis.add` and `candidate.publish` — or you can set `require_hypothesis: false` and
 `min_proposals: 1` in `interaction_config` if you want the phase to advance as soon as candidates
-appear.)*
+appear. Idle agents that have already published/approved for the current phase — or are waiting on
+pending human approvals — are exempted from idle-stall alerts by `StalenessMonitor`.)*
 
 ---
 
 ### Example 1 — `rule_table` (default adaptive rules) in `supervised` mode
 
-Transitions `independent_exploration` → `blackboard` + `peer_review` → `evaluation.request` →
-`decision.request` → `run.terminate(outcome="accepted")`, pausing for your approval at every
-structural step.
+Transitions `independent_exploration` → `blackboard` + `peer_review` → `decision.request` →
+`run.terminate(outcome="accepted")`, pausing for your approval at every structural step.
 
 Save as `policy-supervised.yaml`:
 
@@ -154,7 +173,7 @@ interaction: independent_exploration
 interaction_config:
   min_proposals: 3
   require_hypothesis: true
-decision: best_of_n
+decision: majority
 control_policy: rule_table
 permission_profile: auto_workspace
 ```
@@ -367,9 +386,10 @@ swarm approvals run_truth
 
 ### Quick CLI override without a config file
 
-You can also enable any built-in control policy directly from the CLI:
+You can switch control policies or opt into manual control directly from the CLI:
 
 ```bash
-swarm start <RUN_ID> --control-policy rule_table
+swarm start <RUN_ID>                                          # default: rule_table + majority
+swarm start <RUN_ID> --control-policy none                    # pure manual human control
 swarm start <RUN_ID> --control-policy hybrid --decision truth_wins
 ```

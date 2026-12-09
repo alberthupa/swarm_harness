@@ -2,8 +2,9 @@
 ─ objective ────────────────────────────────────────────────────────────────────────────────────────
  r2: parser >= 2.5x, API unchanged                                                                  
  PHASE topology=blackboard  interaction=peer_review  decision=unanimity  locks=topology             
+ WORK  posts=0  hypotheses=0  candidates=0  policy=manual                                           
 ─ swarm ────────────────────────────────────────────────────────────────────────────────────────────
- ROSTER (2)                                      │ APPROVALS (1)                                    
+ ROSTER (2)                                      │ APPROVALS (1)  policy=manual                     
  > al         claude/opus        working   health│  cmd_7 agents.expand by policy:rules             
    bo         codex/gpt-5        idle      stale │                                                  
  EVALUATION (1)                                  │ BUDGET                                           
@@ -13,7 +14,6 @@
 ─ events ───────────────────────────────────────────────────────────────────────────────────────────
     11 primitive.pending_approval policy:rules           agents.expand awaits approval (cmd_7)      
     12 blackboard.posted          swarm_agent:al         {"post_id": "p1", "text": "profiling shows 
-                                                                                                    
                                                                                                     
                                                                                                     
                                                                                                     

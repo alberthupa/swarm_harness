@@ -402,3 +402,161 @@ def test_phase_grace_suppresses_alerts_right_after_phase_start(tmp_path: Path) -
         assert r.health("ada")[0] == ("stalled", "idle_no_progress")
     finally:
         r.close()
+
+
+@pytest.mark.integration
+def test_phase_aware_staleness_exempts_agents_who_completed_phase_work(tmp_path: Path) -> None:
+    # 1. Peer review: an agent who approved the current revision is waiting on peers, not stalled.
+    #    An agent who has NOT approved still stalls normally; and if a new revision is published,
+    #    the previously exempt agent must re-review or stall.
+    r = _Run(tmp_path, run_id="run_phase_aware_pr")
+    try:
+        r.send("ada", "candidate.publish", {"candidate_id": "c1", "summary": "Draft 1"})
+        r.send("ada", "candidate.approve", {"candidate_id": "c1", "revision": 1})
+        r.session_state("ada", SessionState.IDLE)
+        r.session_state("bo", SessionState.IDLE)
+
+        r.advance(80.0)
+        assert r.health("ada") == []
+        assert r.health("bo")[0] == ("stalled", "idle_no_progress")
+
+        # Publishing revision 2 invalidates ada's rev-1 approval; if ada stays idle, it now stalls.
+        r.send(
+            "bo",
+            "candidate.publish",
+            {"candidate_id": "c1", "summary": "Draft 2"},
+        )
+        r.advance(80.0)
+        assert r.health("ada")[0] == ("stalled", "idle_no_progress")
+    finally:
+        r.close()
+
+    # 2. Independent exploration: an agent that already published its candidate is exempt while
+    #    waiting on slower peers, and once phase.exit_condition_met fires (or pending_approvals
+    #    exists in supervised mode), no idle agent is flagged stalled or unresponsive.
+    ws = tmp_path / "ws_ie"
+    ws.mkdir(exist_ok=True)
+    clock = ManualClock()
+    sessions = FakeSessionAdapter()
+    daemon = SwarmDaemon(
+        storage=None,
+        session_port=sessions,
+        drivers={"fake": FakeHarnessDriver("fake")},
+        clock=clock,
+        staleness=StalenessThresholds(
+            watch_interval_s=10.0,
+            idle_no_progress_s=60.0,
+            no_liveness_s=90.0,
+            phase_grace_s=20.0,
+        ),
+    )
+    run_id = RunId("run_phase_aware_ie")
+    seq = 0
+
+    def _submit(
+        actor_id: str,
+        primitive: str,
+        params: dict[str, Any],
+        *,
+        kind: ActorKind = ActorKind.SWARM_AGENT,
+        mode: PrimitiveMode = PrimitiveMode.COMMAND,
+    ) -> CommandReply:
+        nonlocal seq
+        seq += 1
+        return daemon.bus.dispatch(
+            Envelope(
+                envelope_id=EnvelopeId(f"env_pa_{seq}"),
+                command_id=CommandId(f"cmd_pa_{seq}"),
+                run_id=run_id,
+                actor=Actor(kind=kind, id=actor_id),
+                mode=mode,
+                primitive=primitive,
+                params=params,
+            )
+        )
+
+    try:
+        assert (
+            _submit(
+                "albert",
+                "run.create",
+                {"aim": "explore", "approval_mode": "supervised"},
+                kind=ActorKind.USER,
+            ).status
+            is CommandStatus.ACCEPTED
+        )
+        daemon.objective_manager.start_intake(run_id, actor=USER, spawn_agents=False)
+        _submit("intake-1", "objective.propose", {"statement": "s"}, mode=PrimitiveMode.PROPOSAL)
+        _submit(
+            "intake-1",
+            "config.propose",
+            {
+                "topology": "mesh",
+                "interaction": "independent_exploration",
+                "interaction_config": {"min_proposals": 2, "require_hypothesis": False},
+                "decision": "majority",
+                "control_policy": "rule_table",
+                "agents": [
+                    {"agent_id": "ada", "harness": "fake", "model": "default"},
+                    {"agent_id": "bo", "harness": "fake", "model": "default"},
+                ],
+            },
+            mode=PrimitiveMode.PROPOSAL,
+        )
+        assert (
+            _submit("albert", "objective.approve", {"revision": 1}, kind=ActorKind.USER).status
+            is CommandStatus.ACCEPTED
+        )
+        assert (
+            _submit("albert", "config.approve", {"revision": 1}, kind=ActorKind.USER).status
+            is CommandStatus.ACCEPTED
+        )
+
+        # ada publishes its candidate and goes idle; bo hasn't published yet.
+        _submit("ada", "candidate.publish", {"candidate_id": "c-ada", "summary": "done"})
+        for aid in ("ada", "bo"):
+            sid = daemon.agent_manager.session_id_for(run_id, aid)
+            assert sid is not None
+            seq += 1
+            daemon.agent_manager.ingest_session_event(
+                SessionEvent(
+                    seq=seq,
+                    kind=SessionEventKind.STATUS,
+                    session_id=sid,
+                    run_id=run_id,
+                    state=SessionState.IDLE,
+                ),
+                agent_id=aid,
+            )
+        for _ in range(10):
+            clock.advance(10.0)
+            daemon.scheduler.tick()
+        ada_health = [
+            e.payload["new_state"]
+            for e in daemon.bus.event_log.events(run_id)
+            if e.type == "agent.health.changed" and e.payload.get("agent_id") == "ada"
+        ]
+        bo_health = [
+            e.payload["new_state"]
+            for e in daemon.bus.event_log.events(run_id)
+            if e.type == "agent.health.changed" and e.payload.get("agent_id") == "bo"
+        ]
+        assert ada_health == []
+        assert bo_health != []
+
+        # Now bo publishes its candidate -> phase.exit_condition_met fires -> rule_table queues
+        # pending_approvals in supervised mode. Advancing another 200s must NOT raise any alerts.
+        _submit("bo", "candidate.publish", {"candidate_id": "c-bo", "summary": "done"})
+        assert daemon.bus.state_store.projections(run_id).run_state.pending_approvals
+        before = len(
+            [e for e in daemon.bus.event_log.events(run_id) if e.type == "agent.health.changed"]
+        )
+        for _ in range(20):
+            clock.advance(10.0)
+            daemon.scheduler.tick()
+        after = len(
+            [e for e in daemon.bus.event_log.events(run_id) if e.type == "agent.health.changed"]
+        )
+        assert after == before
+    finally:
+        daemon.close()

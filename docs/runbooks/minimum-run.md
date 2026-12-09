@@ -13,7 +13,8 @@ Running `swarm start <run-id>` with no roster flags launches:
 - **Count:** `3` agents (`opencode-1`, `opencode-2`, `opencode-3`)
 - **Harness:** `opencode`
 - **Model:** `openrouter/~deepseek/deepseek-flash-latest`
-- **Topology:** `mesh` · **Interaction:** `independent_exploration` · **Decision:** `best_of_n`
+- **Topology:** `mesh` · **Interaction:** `independent_exploration` · **Decision:** `majority` *(switches to `best_of_n` automatically when `evaluators` are configured)*
+- **Control policy:** `rule_table` *(evaluator-free adaptive transitions when no evaluators are configured; pass `--control-policy none` for pure manual control)*
 - **Permission profile:** `auto_workspace` (`--auto` on OpenCode)
 
 Every agent runs inside the directory where `swarm new` was called and receives per-agent
@@ -46,6 +47,8 @@ swarm start run_min
 swarm events run_min --follow
 swarm web --run run_min          # browser cockpit
 swarm tui run_min                # terminal cockpit (j attaches to selected agent via hc)
+swarm run.status --run run_min   # policy, post/hypothesis/candidate & pending-approval counts
+swarm approvals run_min          # pending policy proposals in supervised mode
 swarm snapshot run_min           # full JSON projections (roster, blackboard, candidates)
 
 # 5. Accept the run, stop all 3 hc sessions, and write the final report
@@ -56,7 +59,7 @@ swarm run.terminate --run run_min --outcome accepted --reason "done"
 Expected output from `swarm start run_min`:
 
 ```text
-run_min  status=running  agents=3  topology=mesh  interaction=independent_exploration
+run_min  status=running  agents=3  topology=mesh  interaction=independent_exploration  decision=majority  policy=rule_table
   opencode-1     opencode/openrouter/~deepseek/deepseek-flash-latest  state=idle  session=t15m
   opencode-2     opencode/openrouter/~deepseek/deepseek-flash-latest  state=idle  session=t15n
   opencode-3     opencode/openrouter/~deepseek/deepseek-flash-latest  state=idle  session=t15p

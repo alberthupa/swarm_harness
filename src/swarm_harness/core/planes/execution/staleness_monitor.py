@@ -26,8 +26,10 @@ from swarm_harness.core.domain import (
     EventId,
     PrimitiveMode,
     RunId,
+    RunProjectionSet,
     StalenessThresholds,
     parse_agent_state,
+    resolve_revision_stances,
 )
 from swarm_harness.core.kernel import CommandBus, KernelScheduler, internal_command_ids
 
@@ -67,6 +69,7 @@ class _Track:
 @dataclass
 class _RunTrack:
     phase_started_at: float
+    phase_exit_met: bool = False
     agents: dict[str, _Track] = field(default_factory=dict)
 
 
@@ -122,14 +125,19 @@ class StalenessMonitor:
         if proj.run_state.status in {"terminated", "completed"}:
             return False
         now = self._bus.clock.monotonic()
-        run = _RunTrack(phase_started_at=now)
         limited: set[str] = set()
+        phase_exit_met = False
         for ev in self._bus.event_log.events(run_id):
             aid = str(ev.payload.get("agent_id", ""))
             if ev.type == "limit.detected":
                 limited.add(aid)
             elif ev.type in {"agent.restarted", "pairing.replaced", "agent.killed"}:
                 limited.discard(aid)
+            elif ev.type in {"phase.started", "interaction.switched"}:
+                phase_exit_met = False
+            elif ev.type == "phase.exit_condition_met":
+                phase_exit_met = True
+        run = _RunTrack(phase_started_at=now, phase_exit_met=phase_exit_met)
         for aid, rec in sorted(proj.roster.agents.items()):
             if parse_agent_state(rec.status) not in ACTIVE_AGENT_STATES:
                 continue
@@ -245,7 +253,13 @@ class StalenessMonitor:
             self._runs.pop(run_id, None)
             return
         if etype == "phase.started":
-            self._runs.setdefault(run_id, _RunTrack(phase_started_at=now)).phase_started_at = now
+            phase_run = self._runs.setdefault(run_id, _RunTrack(phase_started_at=now))
+            phase_run.phase_started_at = now
+            phase_run.phase_exit_met = False
+            return
+        if etype == "interaction.switched":
+            if run_id in self._runs:
+                self._runs[run_id].phase_exit_met = False
             return
         if etype == "agent.spawned":
             spawn_run = self._runs.setdefault(run_id, _RunTrack(phase_started_at=now))
@@ -257,6 +271,16 @@ class StalenessMonitor:
 
         run = self._runs.get(run_id)
         if run is None:
+            return
+
+        if etype == "phase.exit_condition_met":
+            run.phase_exit_met = True
+            return
+        if etype in {"approval.granted", "approval.denied", "approval.executed"}:
+            for agent_track in run.agents.values():
+                if not agent_track.gone and agent_track.state in {"idle", "starting"}:
+                    agent_track.liveness_at = now
+                    agent_track.progress_at = now
             return
 
         if etype in {"agent.restarted", "pairing.replaced"}:
@@ -401,6 +425,28 @@ class StalenessMonitor:
 
     # --- detectors -------------------------------------------------------------------------
 
+    def _is_waiting_for_phase(
+        self,
+        proj: RunProjectionSet,
+        run: _RunTrack,
+        agent_id: str,
+    ) -> bool:
+        """True when an idle agent is legitimately waiting on approvals or phase advancement."""
+        if proj.run_state.pending_approvals:
+            return True
+        if run.phase_exit_met:
+            return True
+        protocol = proj.run_state.interaction_protocol
+        candidates = proj.candidates.candidates
+        if protocol == "independent_exploration":
+            return any(rec.author_id == agent_id for rec in candidates.values())
+        if protocol == "peer_review" and candidates:
+            for rec in candidates.values():
+                stances = resolve_revision_stances(rec.to_dict())
+                if agent_id in stances.approvers and agent_id not in stances.objectors:
+                    return True
+        return False
+
     def _evaluate(self, run_id: RunId, run: _RunTrack, event: Event, now: float) -> None:
         proj = self._bus.state_store.projections(run_id)
         protocol = proj.run_state.interaction_protocol
@@ -411,6 +457,9 @@ class StalenessMonitor:
             track = run.agents[agent_id]
             if track.gone or track.health == "blocked":
                 continue
+            waiting_idle = track.state in {"idle", "starting"} and self._is_waiting_for_phase(
+                proj, run, agent_id
+            )
             since_progress = now - track.progress_at
             since_live = now - track.liveness_at
             evidence = {
@@ -422,7 +471,7 @@ class StalenessMonitor:
                 "repeats": track.repeats,
             }
             verdict: tuple[str, str, float] | None = None
-            if since_live >= th.no_liveness_s:
+            if not waiting_idle and since_live >= th.no_liveness_s:
                 verdict = ("unresponsive", "no_liveness", th.no_liveness_s)
             elif track.repeats + 1 >= th.repeated_output_count and track.repeats > 0:
                 verdict = ("stalled", "repeated_output", th.idle_no_progress_s)
@@ -430,7 +479,11 @@ class StalenessMonitor:
                 verdict = ("stalled", "token_burn_no_progress", th.working_no_progress_s)
             elif track.state == "working" and since_progress >= th.working_no_progress_s:
                 verdict = ("stalled", "working_no_progress", th.working_no_progress_s)
-            elif track.state in {"idle", "starting"} and since_progress >= th.idle_no_progress_s:
+            elif (
+                not waiting_idle
+                and track.state in {"idle", "starting"}
+                and since_progress >= th.idle_no_progress_s
+            ):
                 verdict = ("stalled", "idle_no_progress", th.idle_no_progress_s)
             if verdict is None:
                 continue

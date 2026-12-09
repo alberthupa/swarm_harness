@@ -365,11 +365,21 @@
 
   function render() {
     const rs = proj("run_state");
+    const ctrl = proj("control");
+    const shared = proj("shared_state");
+    const cands = proj("candidates").candidates || {};
+    const postCount = Array.isArray(shared.posts) ? shared.posts.length : 0;
+    const hypCount =
+      shared.hypotheses && typeof shared.hypotheses === "object"
+        ? Object.keys(shared.hypotheses).length
+        : 0;
     $("run-aim").textContent = rs.aim || view.runId;
     $("run-meta").textContent = [
       view.runId, `status:${rs.status ?? "?"}`, `mode:${rs.approval_mode ?? "?"}`,
+      `policy:${ctrl.control_policy ?? "manual"}`,
       `phase:${rs.current_phase_id ?? "-"}`, `interaction:${rs.interaction_protocol ?? "-"}`,
       `decision:${rs.decision_protocol ?? "-"}`,
+      `posts:${postCount}`, `hypotheses:${hypCount}`, `candidates:${Object.keys(cands).length}`,
     ].join("  ");
     renderSeq();
     renderAgents();
@@ -404,7 +414,11 @@
     ul.replaceChildren();
     const pending = rs.pending_approvals || {};
     const ids = Object.keys(pending).sort();
-    if (!ids.length) ul.append(el("li", { class: "muted" }, "none"));
+    const policy = proj("control").control_policy;
+    if (!ids.length) {
+      const emptyText = policy ? "none" : "none (manual control — no control policy active)";
+      ul.append(el("li", { class: "muted" }, emptyText));
+    }
     for (const cmdId of ids) {
       const item = pending[cmdId];
       const live = view.scrubSeq === null;

@@ -287,3 +287,231 @@ def test_swarm_start_defaults_to_three_opencode_deepseek_and_supports_yaml_confi
         swarmd.stop()
         loop.join(timeout=3.0)
         swarmd.close()
+
+
+@pytest.mark.integration
+def test_default_rule_table_surfaces_supervised_approvals_and_status_counts(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    state_dir = tmp_path / "state"
+    work_dir = tmp_path / "work"
+    work_dir.mkdir()
+    sessions = FakeSessionAdapter()
+
+    swarmd = LocalSwarmd(state_dir, session="fake", session_port=sessions).start()
+    loop = threading.Thread(target=swarmd.run_until_stopped, daemon=True)
+    loop.start()
+    try:
+        assert (
+            cli_main(
+                [
+                    "--state-dir",
+                    str(state_dir),
+                    "--no-autostart",
+                    "new",
+                    "Test default rule_table supervised approvals",
+                    "--run-id",
+                    "run_sup_pol",
+                    "--working-dir",
+                    str(work_dir),
+                ],
+                out=io.StringIO(),
+            )
+            == EXIT_OK
+        )
+        # Default `swarm start` uses control_policy=rule_table and decision=majority.
+        assert (
+            cli_main(
+                [
+                    "--state-dir",
+                    str(state_dir),
+                    "--no-autostart",
+                    "start",
+                    "run_sup_pol",
+                    "--count",
+                    "2",
+                ],
+                out=io.StringIO(),
+            )
+            == EXIT_OK
+        )
+
+        # Each agent publishes a blackboard post, hypothesis, and candidate via its own token.
+        monkeypatch.setenv("SWARM_STATE_DIR", str(state_dir.resolve()))
+        monkeypatch.delenv("SWARM_TOKEN", raising=False)
+        for aid in ("opencode-1", "opencode-2"):
+            monkeypatch.setenv("SWARM_AUTH_FILE", f"agents/{aid}.token")
+            assert (
+                cli_main(
+                    [
+                        "--no-autostart",
+                        "blackboard.post",
+                        "--run",
+                        "run_sup_pol",
+                        "--topic",
+                        "answer",
+                        "--body",
+                        "186276",
+                    ],
+                    out=io.StringIO(),
+                )
+                == EXIT_OK
+            )
+            assert (
+                cli_main(
+                    [
+                        "--no-autostart",
+                        "hypothesis.add",
+                        "--run",
+                        "run_sup_pol",
+                        "--hypothesis-id",
+                        f"hyp-{aid}",
+                        "--statement",
+                        "Top 3 IDs multiply to 186276",
+                    ],
+                    out=io.StringIO(),
+                )
+                == EXIT_OK
+            )
+            assert (
+                cli_main(
+                    [
+                        "--no-autostart",
+                        "candidate.publish",
+                        "--run",
+                        "run_sup_pol",
+                        "--candidate-id",
+                        f"cand-{aid}",
+                        "--summary",
+                        "186276",
+                    ],
+                    out=io.StringIO(),
+                )
+                == EXIT_OK
+            )
+        monkeypatch.delenv("SWARM_AUTH_FILE", raising=False)
+
+        # In supervised mode, rule_table reacts to phase.exit_condition_met and surfaces
+        # pending approvals (`topology.reconfigure` and `interaction.switch`).
+        approvals_out = io.StringIO()
+        assert (
+            cli_main(
+                [
+                    "--state-dir",
+                    str(state_dir),
+                    "--no-autostart",
+                    "--json",
+                    "approvals",
+                    "run_sup_pol",
+                ],
+                out=approvals_out,
+            )
+            == EXIT_OK
+        )
+        pending = json.loads(approvals_out.getvalue())
+        pending_prims = {entry["primitive"] for entry in pending.values()}
+        assert "interaction.switch" in pending_prims
+        assert "topology.reconfigure" in pending_prims
+
+        # `run.status` exposes policy, shared-state counts, and pending approval count.
+        status_out = io.StringIO()
+        assert (
+            cli_main(
+                [
+                    "--state-dir",
+                    str(state_dir),
+                    "--no-autostart",
+                    "--json",
+                    "run.status",
+                    "--run",
+                    "run_sup_pol",
+                ],
+                out=status_out,
+            )
+            == EXIT_OK
+        )
+        status = json.loads(status_out.getvalue())["result"]
+        assert status["control_policy"] == "rule_table"
+        assert status["control_mode"] == "rule_table"
+        assert status["decision_protocol"] == "majority"
+        assert status["blackboard_post_count"] == 2
+        assert status["hypothesis_count"] == 2
+        assert status["candidate_count"] == 2
+        assert status["pending_approval_count"] == len(pending)
+
+        # Opting out via `--control-policy none` shows manual-control status & hint.
+        assert (
+            cli_main(
+                [
+                    "--state-dir",
+                    str(state_dir),
+                    "--no-autostart",
+                    "new",
+                    "Manual control test",
+                    "--run-id",
+                    "run_manual_pol",
+                    "--working-dir",
+                    str(work_dir),
+                ],
+                out=io.StringIO(),
+            )
+            == EXIT_OK
+        )
+        assert (
+            cli_main(
+                [
+                    "--state-dir",
+                    str(state_dir),
+                    "--no-autostart",
+                    "start",
+                    "run_manual_pol",
+                    "--count",
+                    "1",
+                    "--control-policy",
+                    "none",
+                ],
+                out=io.StringIO(),
+            )
+            == EXIT_OK
+        )
+        manual_approvals = io.StringIO()
+        assert (
+            cli_main(
+                [
+                    "--state-dir",
+                    str(state_dir),
+                    "--no-autostart",
+                    "approvals",
+                    "run_manual_pol",
+                ],
+                out=manual_approvals,
+            )
+            == EXIT_OK
+        )
+        assert "(no pending approvals)" in manual_approvals.getvalue()
+        assert "manual control" in manual_approvals.getvalue()
+
+        manual_status_out = io.StringIO()
+        assert (
+            cli_main(
+                [
+                    "--state-dir",
+                    str(state_dir),
+                    "--no-autostart",
+                    "--json",
+                    "run.status",
+                    "--run",
+                    "run_manual_pol",
+                ],
+                out=manual_status_out,
+            )
+            == EXIT_OK
+        )
+        manual_status = json.loads(manual_status_out.getvalue())["result"]
+        assert manual_status["control_policy"] is None
+        assert "manual" in manual_status["control_mode"]
+    finally:
+        swarmd.stop()
+        loop.join(timeout=3.0)
+        swarmd.close()

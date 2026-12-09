@@ -39,6 +39,7 @@ want in the swarm, each logged in natively. See the [install guide](docs/runbook
 - [docs/architecture/learning-and-rsi.md](docs/architecture/learning-and-rsi.md) — run ledger, evidence-gated RSI, `swarm bench`.
 - [docs/runbooks/install.md](docs/runbooks/install.md) — install, verify, first run, web cockpit; [minimum-run.md](docs/runbooks/minimum-run.md); [credentials.md](docs/runbooks/credentials.md).
 - [docs/guides/termination.md](docs/guides/termination.md) — when to stop a run, how acceptance works, stop options, and control-policy examples (`rule_table`, `static`, `hybrid`).
+- [docs/BACKLOG.md](docs/BACKLOG.md) — tracked follow-up improvements from real-agent runs.
 - [docs/adr/0001-record-architecture-decisions.md](docs/adr/0001-record-architecture-decisions.md) — Architecture Decision Records (`docs/adr/`).
 - [docs/runbooks/dev.md](docs/runbooks/dev.md) — local setup, `task check` usage, and contributor workflow.
 

@@ -9,6 +9,9 @@ import pytest
 
 from swarm_harness.clients.cli.config import (
     DEFAULT_AGENT_COUNT,
+    DEFAULT_CONTROL_POLICY,
+    DEFAULT_DECISION,
+    DEFAULT_EVALUATED_DECISION,
     DEFAULT_HARNESS,
     DEFAULT_OPENCODE_MODEL,
     RunConfigError,
@@ -23,13 +26,41 @@ def test_default_start_config_is_three_opencode_deepseek_agents() -> None:
     cfg = resolve_start_config()
     assert DEFAULT_AGENT_COUNT == 3
     assert DEFAULT_HARNESS == "opencode"
+    assert DEFAULT_CONTROL_POLICY == "rule_table"
+    assert DEFAULT_DECISION == "majority"
+    assert DEFAULT_EVALUATED_DECISION == "best_of_n"
     assert len(cfg.agents) == 3
     assert [a["agent_id"] for a in cfg.agents] == ["opencode-1", "opencode-2", "opencode-3"]
     assert all(a["harness"] == "opencode" for a in cfg.agents)
     assert all(a["model"] == DEFAULT_OPENCODE_MODEL for a in cfg.agents)
     assert cfg.topology == "mesh"
     assert cfg.interaction == "independent_exploration"
-    assert cfg.decision == "best_of_n"
+    assert cfg.decision == "majority"
+    assert cfg.control_policy == "rule_table"
+    assert cfg.control_policy_config is not None
+    rule_names = [r["name"] for r in cfg.control_policy_config["rules"]]
+    assert "explore_to_peer_review" in rule_names
+    assert "peer_review_to_decision" in rule_names
+    assert "accepted_decision_to_terminate" in rule_names
+
+
+@pytest.mark.unit
+def test_control_policy_opt_out_and_evaluator_aware_defaults() -> None:
+    manual_cli = resolve_start_config(cli_control_policy="none")
+    assert manual_cli.control_policy is None
+    assert manual_cli.control_policy_config is None
+
+    manual_yaml = resolve_start_config(file_config={"control_policy": None})
+    assert manual_yaml.control_policy is None
+    assert manual_yaml.control_policy_config is None
+
+    with_evals = resolve_start_config(
+        file_config={"evaluators": [{"evaluator_id": "eval:document", "category": "artifact"}]}
+    )
+    assert with_evals.control_policy == "rule_table"
+    assert with_evals.decision == "best_of_n"
+    # With evaluators present, rule_table uses its built-in DEFAULT_ADAPTIVE_RULES.
+    assert with_evals.control_policy_config is None
 
 
 @pytest.mark.unit

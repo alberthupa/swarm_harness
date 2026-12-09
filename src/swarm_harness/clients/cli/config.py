@@ -18,14 +18,84 @@ DEFAULT_AGENT_COUNT = 3
 DEFAULT_HARNESS = "opencode"
 DEFAULT_OPENCODE_MODEL = "openrouter/~deepseek/deepseek-flash-latest"
 DEFAULT_INTERACTION = "independent_exploration"
-DEFAULT_DECISION = "best_of_n"
+DEFAULT_DECISION = "majority"
+DEFAULT_EVALUATED_DECISION = "best_of_n"
+DEFAULT_CONTROL_POLICY = "rule_table"
 DEFAULT_PERMISSION_PROFILE = "auto_workspace"
+_MANUAL_POLICY_SENTINELS: frozenset[str] = frozenset({"none", "manual", "off", ""})
 VALID_PERMISSION_PROFILES: frozenset[str] = frozenset(
     {"default", "read_only", "workspace_write", "auto_workspace", "full_access"}
 )
 _KNOWN_EFFORTS: frozenset[str] = frozenset(
     {"off", "minimal", "low", "medium", "high", "xhigh", "max"}
 )
+
+
+def _default_no_eval_rules() -> list[dict[str, Any]]:
+    """Adaptive `rule_table` transitions when no independent evaluators are configured.
+
+    Skips `evaluation.request` (which requires a configured evaluator) and drives:
+    `independent_exploration` / `deliberation` -> `blackboard` + `peer_review`
+    -> `decision.request` -> `run.terminate(outcome="accepted")`.
+    """
+    return [
+        {
+            "name": "explore_to_peer_review",
+            "event_type": "phase.exit_condition_met",
+            "when": {"interaction_protocol": "independent_exploration"},
+            "actions": [
+                {"primitive": "topology.reconfigure", "params": {"graph": "blackboard"}},
+                {"primitive": "interaction.switch", "params": {"protocol": "peer_review"}},
+            ],
+            "once": True,
+            "justification": (
+                "Exploration exit condition met; transition to blackboard peer review"
+            ),
+        },
+        {
+            "name": "deliberation_to_peer_review",
+            "event_type": "phase.exit_condition_met",
+            "when": {"interaction_protocol": "deliberation"},
+            "actions": [
+                {"primitive": "topology.reconfigure", "params": {"graph": "blackboard"}},
+                {"primitive": "interaction.switch", "params": {"protocol": "peer_review"}},
+            ],
+            "once": True,
+            "justification": (
+                "Deliberation exit condition met; transition to blackboard peer review"
+            ),
+        },
+        {
+            "name": "peer_review_to_decision",
+            "event_type": "phase.exit_condition_met",
+            "when": {"interaction_protocol": "peer_review"},
+            "actions": [
+                {
+                    "primitive": "decision.request",
+                    "params": {"reason": "peer_review_completed"},
+                },
+            ],
+            "once": True,
+            "justification": "Peer review exit condition met; run decision protocol",
+        },
+        {
+            "name": "accepted_decision_to_terminate",
+            "event_type": "decision.completed",
+            "when": {"decision_accepted": True},
+            "actions": [
+                {
+                    "primitive": "run.terminate",
+                    "params": {
+                        "outcome": "accepted",
+                        "selected_candidate_id": "$selected_candidate_id",
+                        "reason": "Decision protocol accepted candidate",
+                    },
+                },
+            ],
+            "once": True,
+            "justification": "Decision protocol accepted a candidate; terminate run cleanly",
+        },
+    ]
 
 
 class RunConfigError(ValueError):
@@ -564,20 +634,6 @@ def resolve_start_config(
     if topology == "star" and not any(a.get("role") == "hub" for a in agents):
         agents[0]["role"] = "hub"
 
-    interaction = str(cli_interaction or cfg.get("interaction") or DEFAULT_INTERACTION).strip()
-    decision = str(cli_decision or cfg.get("decision") or DEFAULT_DECISION).strip()
-    objective_raw = cli_objective if cli_objective is not None else cfg.get("objective")
-    objective = str(objective_raw).strip() if objective_raw is not None else None
-    control_policy = (
-        str(cli_control_policy).strip()
-        if cli_control_policy is not None
-        else (str(cfg["control_policy"]).strip() if cfg.get("control_policy") is not None else None)
-    )
-    control_policy_config = (
-        dict(cfg["control_policy_config"])
-        if isinstance(cfg.get("control_policy_config"), Mapping)
-        else None
-    )
     raw_evaluators = cfg.get("evaluators")
     evaluators: tuple[dict[str, Any], ...] | None = None
     if raw_evaluators is not None:
@@ -589,6 +645,34 @@ def resolve_start_config(
                 raise RunConfigError("each entry in config 'evaluators' must be an object")
             parsed_evals.append(dict(item))
         evaluators = tuple(parsed_evals)
+
+    interaction = str(cli_interaction or cfg.get("interaction") or DEFAULT_INTERACTION).strip()
+    default_decision = DEFAULT_EVALUATED_DECISION if evaluators else DEFAULT_DECISION
+    decision = str(cli_decision or cfg.get("decision") or default_decision).strip()
+    objective_raw = cli_objective if cli_objective is not None else cfg.get("objective")
+    objective = str(objective_raw).strip() if objective_raw is not None else None
+
+    if cli_control_policy is not None:
+        raw_policy = str(cli_control_policy).strip()
+        control_policy: str | None = (
+            None if raw_policy.lower() in _MANUAL_POLICY_SENTINELS else raw_policy
+        )
+    elif "control_policy" in cfg:
+        cfg_policy = cfg["control_policy"]
+        if cfg_policy is None:
+            control_policy = None
+        else:
+            raw_policy = str(cfg_policy).strip()
+            control_policy = None if raw_policy.lower() in _MANUAL_POLICY_SENTINELS else raw_policy
+    else:
+        control_policy = DEFAULT_CONTROL_POLICY
+
+    if isinstance(cfg.get("control_policy_config"), Mapping):
+        control_policy_config: Mapping[str, Any] | None = dict(cfg["control_policy_config"])
+    elif control_policy == "rule_table" and not evaluators:
+        control_policy_config = {"rules": _default_no_eval_rules()}
+    else:
+        control_policy_config = None
     interaction_config = (
         dict(cfg["interaction_config"])
         if isinstance(cfg.get("interaction_config"), Mapping)
@@ -615,7 +699,9 @@ def resolve_start_config(
 
 __all__ = [
     "DEFAULT_AGENT_COUNT",
+    "DEFAULT_CONTROL_POLICY",
     "DEFAULT_DECISION",
+    "DEFAULT_EVALUATED_DECISION",
     "DEFAULT_HARNESS",
     "DEFAULT_INTERACTION",
     "DEFAULT_OPENCODE_MODEL",

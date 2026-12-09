@@ -291,11 +291,11 @@ def build_parser(surface: RegistrySurface | None = None) -> argparse.ArgumentPar
     )
     start.add_argument(
         "--decision",
-        help="decision protocol (default: best_of_n)",
+        help="decision protocol (default: majority without evaluators, best_of_n with evaluators)",
     )
     start.add_argument(
         "--control-policy",
-        help="control policy plugin (e.g. rule_table, static, hybrid; default: none)",
+        help="control policy plugin (default: rule_table; pass 'none' for manual control)",
     )
     start.add_argument(
         "--permission-profile",
@@ -586,13 +586,20 @@ def run_command(args: argparse.Namespace, out: TextIO, surface: RegistrySurface)
             out.write(json.dumps(snap, indent=2, sort_keys=True) + "\n")
             return EXIT_OK
         if cmd == "approvals":
-            pending = client.snapshot(args.run)["projections"]["run_state"]["pending_approvals"]
+            projs = client.snapshot(args.run)["projections"]
+            pending = projs["run_state"]["pending_approvals"]
+            policy = (projs.get("control") or {}).get("control_policy")
             lines = [
                 f"{cid}  {p.get('primitive')} by {p.get('actor', {}).get('kind')}:"
                 f"{p.get('actor', {}).get('id')}  {json.dumps(p.get('params', {}))}"
                 for cid, p in sorted(pending.items())
             ]
-            _emit(out, args, pending, "\n".join(lines) if lines else "(no pending approvals)")
+            empty_msg = (
+                "(no pending approvals)"
+                if policy
+                else "(no pending approvals)  [manual control: no control_policy active]"
+            )
+            _emit(out, args, pending, "\n".join(lines) if lines else empty_msg)
             return EXIT_OK
         if cmd == "events":
             return _events(client, args, out)
@@ -1038,9 +1045,11 @@ def _start_run(client: SwarmClient, args: argparse.Namespace, out: TextIO) -> in
     final_snap = client.snapshot(args.run)["projections"]
     status = final_snap["run_state"]["status"]
     roster = final_snap["roster"]["agents"]
+    policy_label = resolved.control_policy or "none(manual)"
     summary_lines = [
         f"{args.run}  status={status}  agents={len(roster)}  "
-        f"topology={resolved.topology}  interaction={resolved.interaction}"
+        f"topology={resolved.topology}  interaction={resolved.interaction}  "
+        f"decision={resolved.decision}  policy={policy_label}"
     ]
     for aid, rec in sorted(roster.items()):
         sid = rec.get("session_id") or "(binding...)"
