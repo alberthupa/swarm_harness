@@ -22,13 +22,20 @@ swarm replay run_9 --projection candidates | jq '.candidates | map_values({autho
 
 -------------
 swarm daemon stop && swarm daemon start --web-port 0
-swarm new "Solve advent of code described in input.txt" --run-id run_9 --approval-mode autonomous
-swarm start run_9 --config swarm.yaml
-swarm run.status --run run_9
-swarm events run_9 --follow
+swarm new "Solve advent of code described in input.txt" --run-id run_11 --approval-mode autonomous
+swarm start run_11 --config swarm.yaml
+swarm run.status --run run_11
+swarm web --run run_11 
 
-swarm web --run run_7 
+swarm daemon stop && swarm daemon start --web-port 0
+swarm new "find in openrouter a text to text llm model that will be fast and cheap, just like deepseek flash" --run-id run_12 --approval-mode autonomous
+swarm start run_12 --config swarm.yaml
+swarm run.status --run run_12
+swarm web --run run_12 
 
+
+
+swarm events run_10 --follow
 swarm replay run_7 --projection shared_state
 
 swarm start run_pol_auto --config policy-supervised.yaml
@@ -36,4 +43,14 @@ swarm start run_pol_auto --config policy-supervised.yaml
 # Wait / watch until `run.terminated` appears:
 swarm events run_pol_auto --follow
 swarm run.status --run run_7
+
+
+
+
+TOP PICK: nvidia/nemotron-3-nano-30b-a3b ($0.06/$0.24 per M, 262K ctx, ~220 tok/s measured on Nebius) — fastest+cheapest text->text model matching DeepSeek Flash (baseline $0.02/$0.20, 1M ctx). Runners-up: (1) inclusionai/ling-3.0-flash $0.021/$0.063 262K ctx ~117 tok/s stable; (2) openai/gpt-oss-20b $0.03/$0.13 131K ctx ~50-225 tok/s variable. Method: live OpenRouter /chat/completions benchmarks, 3 samples each. Trade-off: nemotron has 262K ctx vs DeepSeek's 1M; pick deepseek/deepseek-v4-flash-0731 ($0.046/$0.27 1M ctx) if full 1M context is required.
+
+✓
+ergo
+rev 1
+#74
 
