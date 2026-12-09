@@ -76,6 +76,57 @@ In `swarm events run_min`, each agent's callback appears authenticated under its
 
 ---
 
+## Reviewing output & approving phase transitions (supervised mode)
+
+With the default `approval_mode: supervised` and `control_policy: rule_table`, once all agents
+publish candidates in Phase 1 (`independent_exploration`), `phase.exit_condition_met` fires and
+`rule_table` queues structural transitions (such as `topology.reconfigure` → `blackboard` and
+`interaction.switch` → `peer_review`) for your approval.
+
+### 1. Read what the agents produced
+
+```bash
+# Full candidate summaries, authors, revisions, approvals/objections
+swarm replay run_min --projection candidates
+
+# Blackboard posts & hypotheses
+swarm replay run_min --projection shared_state
+
+# List pending policy proposals awaiting approval
+swarm approvals run_min
+```
+
+*(You can also inspect live in `swarm web --run run_min` or `swarm tui run_min`.)*
+
+### 2. Approve or deny pending proposals
+
+- **CLI — approve** (grant each pending command ID reported by `swarm approvals`):
+  ```bash
+  swarm approval.grant --run run_min --command-id <CMD_ID_1>
+  swarm approval.grant --run run_min --command-id <CMD_ID_2>
+  ```
+- **CLI — deny** a proposal:
+  ```bash
+  swarm approval.deny --run run_min --command-id <CMD_ID> --reason "skip peer review"
+  ```
+- **TUI (`swarm tui run_min`):** press `a` to approve the top pending item, or `d` to deny it.
+- **Web (`swarm web --run run_min`):** click **approve** / **deny** in the Approvals panel.
+
+### 3. What happens next
+
+- **If you approve the transition into `peer_review`:** the swarm switches topology to `blackboard`
+  and interaction to `peer_review`; agents cross-check each other's candidates via
+  `candidate.approve` / `candidate.object`. When peer review completes, `rule_table` next queues
+  `decision.request` and then `run.terminate(outcome="accepted", selected_candidate_id=...)` in
+  `swarm approvals run_min`.
+- **If you already see consensus in `candidates` and want to stop now** (skipping peer review):
+  ```bash
+  swarm run.terminate --run run_min --outcome accepted \
+    --selected-candidate-id cand-opencode-1-1 --reason "verified"
+  ```
+
+---
+
 ## Customizing count, harnesses, and models
 
 ### 1. Via CLI run parameters
