@@ -133,10 +133,20 @@ def test_events_mark_panels_stale_and_duplicates_are_ignored() -> None:
     assert [line.seq for line in vm.feed] == [11, 12]
     vm.apply({"seq": 13, "type": "agent.heartbeat", "actor": {}, "payload": {}})
     states.append(vm.stale)  # feed-only event
-    vm.apply({"seq": 14, "type": "topology.reconfigured", "actor": {}, "payload": {}})
+    vm.apply(
+        {
+            "seq": 14,
+            "type": "deadline.reached",
+            "actor": {"kind": "service", "id": "scheduler"},
+            "payload": {"kind": "health_watch", "timer_id": "health_watch"},
+        }
+    )
+    states.append(vm.stale)  # watchdog tick hidden from feed and does not mark panels stale
+    assert all(line.seq != 14 for line in vm.feed)
+    vm.apply({"seq": 15, "type": "topology.reconfigured", "actor": {}, "payload": {}})
     states.append(vm.stale)
-    assert states == [False, False, True]
-    assert vm.last_seq == 14
+    assert states == [False, False, False, True]
+    assert vm.last_seq == 15
 
 
 @pytest.mark.unit

@@ -39,12 +39,14 @@ swarm daemon start --web-port 0
 
 # 2. Create a draft run capturing the current working directory
 swarm new "Read input.txt, multiply the 3 most common integer IDs, and post the answer via: swarm blackboard.post --run run_min --topic answer --body <NUMBER>" --run-id run_min
+swarm new "Solve advent of code day 2 which is described in input.txt" --run-id run_4
+
 
 # 3. Launch the default 3x OpenCode + openrouter/~deepseek/deepseek-flash-latest swarm
 swarm start run_min
 
 # 4. Observe live (pick any)
-swarm events run_min --follow
+swarm events run_min --follow    # hides 30s health_watch ticks (pass --all to include them)
 swarm web --run run_min          # browser cockpit
 swarm tui run_min                # terminal cockpit (j attaches to selected agent via hc)
 swarm run.status --run run_min   # policy, post/hypothesis/candidate & pending-approval counts

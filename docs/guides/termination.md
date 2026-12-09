@@ -149,11 +149,13 @@ Run `swarm run.status --run <RUN_ID>` (or check `swarm web --run <RUN_ID>` / `sw
   # or press `a` in `swarm tui <RUN_ID>` / click Approve in `swarm web --run <RUN_ID>`
   ```
 
-*(Important: for `independent_exploration` to emit `phase.exit_condition_met`, agents must record
-both `hypothesis.add` and `candidate.publish` — or you can set `require_hypothesis: false` and
-`min_proposals: 1` in `interaction_config` if you want the phase to advance as soon as candidates
-appear. Idle agents that have already published/approved for the current phase — or are waiting on
-pending human approvals — are exempted from idle-stall alerts by `StalenessMonitor`.)*
+*(Note: `swarm start` defaults `interaction_config.require_hypothesis` to `false` for
+`independent_exploration` so the phase advances as soon as all `min_proposals` candidates are
+published — even if one agent skipped `hypothesis.add`. Set `require_hypothesis: true` in
+`interaction_config` to require both hypotheses and candidates. Idle agents that have satisfied
+their required phase contribution — or are waiting on pending human approvals — are exempted from
+idle-stall alerts by `StalenessMonitor`, and `swarm events` hides 30s `health_watch` ticks by
+default unless `--all` is passed.)*
 
 ---
 

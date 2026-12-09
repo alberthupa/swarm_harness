@@ -21,7 +21,7 @@ import socket
 import sys
 import time
 import uuid
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any, TextIO
 from urllib.parse import urlencode
@@ -315,6 +315,11 @@ def build_parser(surface: RegistrySurface | None = None) -> argparse.ArgumentPar
     events.add_argument("run")
     events.add_argument("--after", type=int, default=0)
     events.add_argument("--follow", action="store_true", help="keep streaming live events")
+    events.add_argument(
+        "--all",
+        action="store_true",
+        help="include internal watchdog ticks (health_watch deadline.reached)",
+    )
     approvals = sub.add_parser("approvals", help="list pending approvals of a run")
     approvals.add_argument("run")
     help_cmd = sub.add_parser("help", help="describe primitives")
@@ -798,7 +803,15 @@ def _replay(client: SwarmClient, args: argparse.Namespace, out: TextIO) -> int:
     return EXIT_OK
 
 
+def _is_watchdog_tick(event: Mapping[str, Any]) -> bool:
+    if event.get("type") != "deadline.reached":
+        return False
+    payload = event.get("payload")
+    return isinstance(payload, Mapping) and payload.get("kind") == "health_watch"
+
+
 def _events(client: SwarmClient, args: argparse.Namespace, out: TextIO) -> int:
+    show_all = bool(getattr(args, "all", False))
     if not args.follow:
         after = args.after
         while True:
@@ -806,12 +819,16 @@ def _events(client: SwarmClient, args: argparse.Namespace, out: TextIO) -> int:
             if not page:
                 return EXIT_OK
             for event in page:
+                if not show_all and _is_watchdog_tick(event):
+                    continue
                 out.write((json.dumps(event) if args.json else format_event(event)) + "\n")
             after = page[-1]["seq"]
     sub = client.subscribe(args.run, after_seq=args.after)
     try:
         while True:
             event = sub.events.get()
+            if not show_all and _is_watchdog_tick(event):
+                continue
             out.write((json.dumps(event) if args.json else format_event(event)) + "\n")
             out.flush()
     except KeyboardInterrupt:

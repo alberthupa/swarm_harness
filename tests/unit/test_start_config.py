@@ -35,6 +35,7 @@ def test_default_start_config_is_three_opencode_deepseek_agents() -> None:
     assert all(a["model"] == DEFAULT_OPENCODE_MODEL for a in cfg.agents)
     assert cfg.topology == "mesh"
     assert cfg.interaction == "independent_exploration"
+    assert cfg.interaction_config == {"require_hypothesis": False}
     assert cfg.decision == "majority"
     assert cfg.control_policy == "rule_table"
     assert cfg.control_policy_config is not None
@@ -42,6 +43,9 @@ def test_default_start_config_is_three_opencode_deepseek_agents() -> None:
     assert "explore_to_peer_review" in rule_names
     assert "peer_review_to_decision" in rule_names
     assert "accepted_decision_to_terminate" in rule_names
+
+    pr = resolve_start_config(cli_interaction="peer_review")
+    assert pr.interaction_config is None
 
 
 @pytest.mark.unit

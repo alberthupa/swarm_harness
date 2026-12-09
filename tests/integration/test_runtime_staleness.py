@@ -560,3 +560,105 @@ def test_phase_aware_staleness_exempts_agents_who_completed_phase_work(tmp_path:
         assert after == before
     finally:
         daemon.close()
+
+    # 3. When `require_hypothesis: True` is active in independent_exploration, publishing ONLY
+    #    a candidate (without an open hypothesis) does NOT exempt the agent from staleness — so
+    #    an agent that forgets `hypothesis.add` gets flagged instead of deadlocking the phase.
+    clock2 = ManualClock()
+    sessions2 = FakeSessionAdapter()
+    daemon2 = SwarmDaemon(
+        storage=None,
+        session_port=sessions2,
+        drivers={"fake": FakeHarnessDriver("fake")},
+        clock=clock2,
+        staleness=StalenessThresholds(
+            watch_interval_s=10.0,
+            idle_no_progress_s=60.0,
+            no_liveness_s=1000.0,
+            phase_grace_s=20.0,
+        ),
+    )
+    run_id2 = RunId("run_phase_aware_req_hyp")
+    seq2 = 0
+
+    def _submit2(
+        actor_id: str,
+        primitive: str,
+        params: dict[str, Any],
+        *,
+        kind: ActorKind = ActorKind.SWARM_AGENT,
+        mode: PrimitiveMode = PrimitiveMode.COMMAND,
+    ) -> CommandReply:
+        nonlocal seq2
+        seq2 += 1
+        return daemon2.bus.dispatch(
+            Envelope(
+                envelope_id=EnvelopeId(f"env_rh_{seq2}"),
+                command_id=CommandId(f"cmd_rh_{seq2}"),
+                run_id=run_id2,
+                actor=Actor(kind=kind, id=actor_id),
+                mode=mode,
+                primitive=primitive,
+                params=params,
+            )
+        )
+
+    try:
+        _submit2(
+            "albert",
+            "run.create",
+            {"aim": "strict explore", "approval_mode": "autonomous"},
+            kind=ActorKind.USER,
+        )
+        daemon2.objective_manager.start_intake(run_id2, actor=USER, spawn_agents=False)
+        _submit2("intake-1", "objective.propose", {"statement": "s"}, mode=PrimitiveMode.PROPOSAL)
+        _submit2(
+            "intake-1",
+            "config.propose",
+            {
+                "topology": "mesh",
+                "interaction": "independent_exploration",
+                "interaction_config": {"min_proposals": 2, "require_hypothesis": True},
+                "decision": "majority",
+                "agents": [
+                    {"agent_id": "ada", "harness": "fake", "model": "default"},
+                    {"agent_id": "bo", "harness": "fake", "model": "default"},
+                ],
+            },
+            mode=PrimitiveMode.PROPOSAL,
+        )
+        # ada submits BOTH hypothesis + candidate; bo submits ONLY candidate.
+        _submit2("ada", "hypothesis.add", {"hypothesis_id": "h-ada", "statement": "hyp"})
+        _submit2("ada", "candidate.publish", {"candidate_id": "c-ada", "summary": "done"})
+        _submit2("bo", "candidate.publish", {"candidate_id": "c-bo", "summary": "done"})
+        for aid in ("ada", "bo"):
+            sid = daemon2.agent_manager.session_id_for(run_id2, aid)
+            assert sid is not None
+            seq2 += 1
+            daemon2.agent_manager.ingest_session_event(
+                SessionEvent(
+                    seq=seq2,
+                    kind=SessionEventKind.STATUS,
+                    session_id=sid,
+                    run_id=run_id2,
+                    state=SessionState.IDLE,
+                ),
+                agent_id=aid,
+            )
+        for _ in range(8):
+            clock2.advance(10.0)
+            daemon2.scheduler.tick()
+        ada_h = [
+            e.payload["new_state"]
+            for e in daemon2.bus.event_log.events(run_id2)
+            if e.type == "agent.health.changed" and e.payload.get("agent_id") == "ada"
+        ]
+        bo_h = [
+            e.payload["new_state"]
+            for e in daemon2.bus.event_log.events(run_id2)
+            if e.type == "agent.health.changed" and e.payload.get("agent_id") == "bo"
+        ]
+        assert ada_h == []
+        assert bo_h == ["stalled"]
+    finally:
+        daemon2.close()

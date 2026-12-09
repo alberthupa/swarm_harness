@@ -100,6 +100,13 @@ class CockpitViewModel:
         if seq <= self.last_seq:
             return  # the stream is gap-free and ordered: anything older is already shown
         self.last_seq = max(self.last_seq, seq)
+        payload = event.get("payload")
+        if (
+            event.get("type") == "deadline.reached"
+            and isinstance(payload, Mapping)
+            and payload.get("kind") == "health_watch"
+        ):
+            return
         self.feed.append(summarize_event(event))
         if event.get("type") not in _FEED_ONLY_EVENTS:
             self.stale = True

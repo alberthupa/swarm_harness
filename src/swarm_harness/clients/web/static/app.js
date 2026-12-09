@@ -286,9 +286,15 @@
     refreshRuns();
   }
 
+  const isWatchdogTick = (ev) => Boolean(ev && ev.payload && ev.payload.kind === "health_watch");
+
   function onEvent({ subscription_id: subId, event }) {
     if (subId !== view.subId || event.seq <= view.lastSeq) return;
     view.lastSeq = event.seq;
+    if (isWatchdogTick(event)) {
+      renderSeq();
+      return;
+    }
     pushFeed(event);
     if (!FEED_ONLY.has(event.type)) scheduleSnapshot();
     renderFeed();
@@ -354,6 +360,7 @@
   }
 
   function pushFeed(ev) {
+    if (isWatchdogTick(ev)) return;
     view.feed.push(ev);
     if (view.feed.length > FEED_LIMIT) view.feed.splice(0, view.feed.length - FEED_LIMIT);
   }

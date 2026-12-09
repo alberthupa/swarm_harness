@@ -425,6 +425,21 @@ class StalenessMonitor:
 
     # --- detectors -------------------------------------------------------------------------
 
+    @staticmethod
+    def _require_hypothesis(proj: RunProjectionSet) -> bool:
+        approved_rev = proj.control.approved_config_revision
+        cfg = None
+        if approved_rev is not None:
+            for rec in proj.control.configs:
+                if rec.revision == approved_rev:
+                    cfg = rec
+                    break
+        if cfg is None:
+            cfg = proj.control.latest_config
+        if cfg is None:
+            return True
+        return bool(cfg.interaction_config.get("require_hypothesis", True))
+
     def _is_waiting_for_phase(
         self,
         proj: RunProjectionSet,
@@ -439,7 +454,14 @@ class StalenessMonitor:
         protocol = proj.run_state.interaction_protocol
         candidates = proj.candidates.candidates
         if protocol == "independent_exploration":
-            return any(rec.author_id == agent_id for rec in candidates.values())
+            if not any(rec.author_id == agent_id for rec in candidates.values()):
+                return False
+            if self._require_hypothesis(proj):
+                return any(
+                    h.author_id == agent_id and h.status == "open"
+                    for h in proj.shared_state.hypotheses.values()
+                )
+            return True
         if protocol == "peer_review" and candidates:
             for rec in candidates.values():
                 stances = resolve_revision_stances(rec.to_dict())

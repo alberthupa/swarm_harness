@@ -337,7 +337,9 @@ def test_default_rule_table_surfaces_supervised_approvals_and_status_counts(
             == EXIT_OK
         )
 
-        # Each agent publishes a blackboard post, hypothesis, and candidate via its own token.
+        # Agent 1 posts blackboard + hypothesis + candidate; agent 2 publishes ONLY a candidate
+        # (skipping hypothesis.add). Because `swarm start` defaults `require_hypothesis: false`,
+        # phase.exit_condition_met still fires instead of deadlocking.
         monkeypatch.setenv("SWARM_STATE_DIR", str(state_dir.resolve()))
         monkeypatch.delenv("SWARM_TOKEN", raising=False)
         for aid in ("opencode-1", "opencode-2"):
@@ -358,22 +360,23 @@ def test_default_rule_table_surfaces_supervised_approvals_and_status_counts(
                 )
                 == EXIT_OK
             )
-            assert (
-                cli_main(
-                    [
-                        "--no-autostart",
-                        "hypothesis.add",
-                        "--run",
-                        "run_sup_pol",
-                        "--hypothesis-id",
-                        f"hyp-{aid}",
-                        "--statement",
-                        "Top 3 IDs multiply to 186276",
-                    ],
-                    out=io.StringIO(),
+            if aid == "opencode-1":
+                assert (
+                    cli_main(
+                        [
+                            "--no-autostart",
+                            "hypothesis.add",
+                            "--run",
+                            "run_sup_pol",
+                            "--hypothesis-id",
+                            f"hyp-{aid}",
+                            "--statement",
+                            "Top 3 IDs multiply to 186276",
+                        ],
+                        out=io.StringIO(),
+                    )
+                    == EXIT_OK
                 )
-                == EXIT_OK
-            )
             assert (
                 cli_main(
                     [
@@ -436,9 +439,59 @@ def test_default_rule_table_surfaces_supervised_approvals_and_status_counts(
         assert status["control_mode"] == "rule_table"
         assert status["decision_protocol"] == "majority"
         assert status["blackboard_post_count"] == 2
-        assert status["hypothesis_count"] == 2
+        assert status["hypothesis_count"] == 1
         assert status["candidate_count"] == 2
         assert status["pending_approval_count"] == len(pending)
+
+        # Inject a health_watch deadline.reached tick and verify `swarm events` hides it by
+        # default while `swarm events --all` includes it.
+        from swarm_harness.core.domain import (
+            Actor,
+            ActorKind,
+            CommandId,
+            Envelope,
+            EnvelopeId,
+            PrimitiveMode,
+            RunId,
+        )
+
+        swarmd.daemon.bus.dispatch(
+            Envelope(
+                envelope_id=EnvelopeId("env_hw_tick"),
+                command_id=CommandId("cmd_hw_tick"),
+                run_id=RunId("run_sup_pol"),
+                actor=Actor(kind=ActorKind.SERVICE, id="scheduler"),
+                mode=PrimitiveMode.COMMAND,
+                primitive="deadline.reached",
+                params={"kind": "health_watch", "timer_id": "health_watch"},
+            )
+        )
+        ev_default = io.StringIO()
+        assert (
+            cli_main(
+                ["--state-dir", str(state_dir), "--no-autostart", "events", "run_sup_pol"],
+                out=ev_default,
+            )
+            == EXIT_OK
+        )
+        assert "health_watch" not in ev_default.getvalue()
+
+        ev_all = io.StringIO()
+        assert (
+            cli_main(
+                [
+                    "--state-dir",
+                    str(state_dir),
+                    "--no-autostart",
+                    "events",
+                    "run_sup_pol",
+                    "--all",
+                ],
+                out=ev_all,
+            )
+            == EXIT_OK
+        )
+        assert "health_watch" in ev_all.getvalue()
 
         # Opting out via `--control-policy none` shows manual-control status & hint.
         assert (

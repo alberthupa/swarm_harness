@@ -678,6 +678,11 @@ def resolve_start_config(
         if isinstance(cfg.get("interaction_config"), Mapping)
         else None
     )
+    if interaction == "independent_exploration":
+        if interaction_config is None:
+            interaction_config = {"require_hypothesis": False}
+        elif "require_hypothesis" not in interaction_config:
+            interaction_config["require_hypothesis"] = False
     decision_config = (
         dict(cfg["decision_config"]) if isinstance(cfg.get("decision_config"), Mapping) else None
     )
