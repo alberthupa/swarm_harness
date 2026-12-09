@@ -114,17 +114,21 @@ class DeliberationPlugin:
         cand_ids = sorted(str(cid) for cid in cand_map) if isinstance(cand_map, Mapping) else []
         cand_summary = ", ".join(cand_ids) if cand_ids else "(none yet)"
 
+        run = str(ctx.run_id)
         directives: list[Effect] = []
         for agent_id in _active_agents(ctx.state):
             synth_clause = (
-                " Then post a provisional synthesis on topic `synthesis`."
+                " Then post a provisional synthesis via bash: "
+                f'`swarm blackboard.post --run {run} --topic synthesis --body "..."`.'
                 if require_synthesis
                 else ""
             )
             text = (
                 f"[interaction: deliberation] Critique peer candidates ({cand_summary}) "
-                "using `blackboard.post` on topic `critique` referencing candidate ids "
-                f"(or `candidate.object`/`candidate.approve`).{synth_clause}"
+                "by running via your shell/bash tool (do NOT just print commands as text): "
+                f'`swarm blackboard.post --run {run} --topic critique --body "..."` referencing '
+                f"candidate ids (or `swarm candidate.object` / `swarm candidate.approve` with "
+                f"`--run {run}`).{synth_clause}"
             )
             directives.append(
                 AgentDirective(

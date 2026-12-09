@@ -6,7 +6,7 @@ import math
 from collections.abc import Mapping
 from typing import Any, ClassVar
 
-from swarm_harness.core.domain import Event, PluginContext
+from swarm_harness.core.domain import Event, PluginContext, RunId
 from swarm_harness.plugins.interaction._base import (
     InteractionProtocolBase,
     Outcome,
@@ -202,11 +202,19 @@ class SynthesisPlugin(InteractionProtocolBase):
         }
 
     def directive(self, agent_id: str, aim: str, cfg: Mapping[str, Any]) -> str:
-        _ = agent_id
+        return self.directive_for_run(RunId("<RUN_ID>"), agent_id, aim, cfg)
+
+    def directive_for_run(
+        self, run_id: RunId, agent_id: str, aim: str, cfg: Mapping[str, Any]
+    ) -> str:
+        run = str(run_id)
         need = cfg["required_parents"] or f"at least {cfg['min_parents']} peer candidates"
         return (
-            f"Synthesize a combined solution for '{aim}' from {need}. Publish it with "
-            "`candidate.publish parent_candidate_ids=[...]` citing every candidate you drew on."
+            f"Synthesize a combined solution for '{aim}' from {need}. "
+            "Execute via your shell/bash tool (do NOT just print commands as text): "
+            f"`swarm candidate.publish --run {run} --candidate-id cand-{agent_id}-synth "
+            '--parent-candidate-ids \'["<ID1>","<ID2>"]\' --summary "..."` '
+            "citing every candidate you drew on."
         )
 
     def evaluate(self, ctx: PluginContext, event: Event, cfg: Mapping[str, Any]) -> Outcome | None:

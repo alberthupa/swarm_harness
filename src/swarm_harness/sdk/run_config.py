@@ -798,13 +798,18 @@ def agent_system_prompt(
         f"Peers in this run: {peers}\n"
         "Your environment already provides SWARM_STATE_DIR, SWARM_AUTH_FILE, SWARM_RUN_ID, and "
         "SWARM_AGENT_ID, so `swarm` CLI commands automatically authenticate as your agent.\n"
-        "Use `swarm` to share progress and results with the run:\n"
+        "IMPORTANT: Always execute `swarm ...` commands using your shell/bash tool — never just "
+        "print a `swarm` or `candidate.*` command as plain chat text.\n"
+        "Use `swarm` (via bash) to share progress, publish results, and review peers:\n"
         f"  swarm snapshot {run_id}\n"
         f'  swarm blackboard.post --run {run_id} --topic progress --body "..."\n'
         f"  swarm hypothesis.add --run {run_id} --hypothesis-id hyp-{agent_id}-1 "
         '--statement "..."\n'
         f"  swarm candidate.publish --run {run_id} --candidate-id cand-{agent_id}-1 "
         '--summary "..."\n'
+        f"  swarm candidate.approve --run {run_id} --candidate-id <ID> --revision <REV>\n"
+        f"  swarm candidate.object --run {run_id} --candidate-id <ID> --revision <REV> "
+        '--reason "..."\n'
         f'  swarm message.send --run {run_id} --to broadcast --body "..."\n'
     )
 
@@ -814,8 +819,9 @@ def agent_task_prompt(run_id: str, agent_id: str, statement: str) -> str:
         f"Swarm run {run_id} (agent {agent_id}). Objective:\n\n"
         f"{statement}\n\n"
         "Start working on the objective now. When you form a concrete approach or result, "
-        f"record it via `swarm hypothesis.add` / `swarm candidate.publish` (or "
-        f"`swarm blackboard.post`) for run {run_id}."
+        "execute via your shell/bash tool (do not just print as text): "
+        f"`swarm hypothesis.add --run {run_id} ...` / `swarm candidate.publish --run {run_id} ...` "
+        f"(or `swarm blackboard.post --run {run_id} ...`)."
     )
 
 

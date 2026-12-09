@@ -122,7 +122,7 @@ class InteractionProtocolBase:
         cfg = self._configs[ctx.run_id]
         out: list[Effect] = []
         for agent_id in active_agents(ctx.state):
-            text = self.directive(agent_id, aim, cfg)
+            text = self.directive_for_run(ctx.run_id, agent_id, aim, cfg)
             out.append(
                 AgentDirective(
                     to=AgentId(agent_id),
@@ -131,6 +131,13 @@ class InteractionProtocolBase:
                 )
             )
         return tuple(out)
+
+    def directive_for_run(
+        self, run_id: RunId, agent_id: str, aim: str, cfg: Mapping[str, Any]
+    ) -> str:
+        """Render the activation directive for `run_id` (defaults to `directive(...)`)."""
+        _ = run_id
+        return self.directive(agent_id, aim, cfg)
 
     def on_event(self, ctx: PluginContext, event: Event) -> Effects:
         if self._exit_emitted.get(ctx.run_id, False):

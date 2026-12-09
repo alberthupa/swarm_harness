@@ -94,12 +94,16 @@ class IndependentExplorationPlugin:
         self._exit_emitted[ctx.run_id] = False
 
         aim = str(ctx.state.get("aim") or "the run objective")
+        run = str(ctx.run_id)
         directives: list[Effect] = []
         for agent_id in active:
             text = (
                 f"[interaction: independent_exploration] Work independently on: {aim}. "
-                "Record your core hypothesis via `hypothesis.add` and publish a distinct "
-                "candidate via `candidate.publish`."
+                "Execute via your shell/bash tool (do NOT just print commands as text): "
+                f"`swarm hypothesis.add --run {run} --hypothesis-id hyp-{agent_id}-1 "
+                '--statement "..."` and '
+                f"`swarm candidate.publish --run {run} --candidate-id cand-{agent_id}-1 "
+                '--summary "..."`.'
             )
             directives.append(
                 AgentDirective(

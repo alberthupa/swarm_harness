@@ -245,3 +245,40 @@ def test_plan_start_resolves_a_config_document_and_overrides_like_swarm_start() 
         plan_start(run_id="r", overrides={"colour": "red"})
     with pytest.raises(RunConfigError):
         plan_start(run_id="r", config_text="{not json")
+
+
+@pytest.mark.unit
+def test_agent_prompts_and_interaction_directives_include_runnable_swarm_bash_commands() -> None:
+    from swarm_harness.core.domain import AgentDirective, RunId
+    from swarm_harness.core.kernel import ManualClock, ReadOnlyPluginContext
+    from swarm_harness.plugins.interaction.argumentation import SynthesisPlugin
+    from swarm_harness.plugins.interaction.independent_exploration import (
+        IndependentExplorationPlugin,
+    )
+    from swarm_harness.plugins.interaction.peer_review import PeerReviewPlugin
+    from swarm_harness.sdk.run_config import agent_system_prompt, agent_task_prompt
+
+    sys_p = agent_system_prompt("run_abc", "nemotron", ["ds", "nemotron"], "/work")
+    task_p = agent_task_prompt("run_abc", "nemotron", "solve")
+    assert "shell/bash" in sys_p and "swarm candidate.approve --run run_abc" in sys_p
+    assert "shell/bash" in task_p and "swarm candidate.publish --run run_abc" in task_p
+
+    ctx = ReadOnlyPluginContext(
+        run_id=RunId("run_abc"),
+        phase_id=None,
+        clock=ManualClock(),
+        state={"aim": "solve", "active_agents": ["nemotron"], "candidates": {"c1": {}}},
+    )
+    ie = IndependentExplorationPlugin().on_activate(ctx, {})
+    pr = PeerReviewPlugin().on_activate(ctx, {})
+    sy = SynthesisPlugin().on_activate(ctx, {})
+    for effects, expected_snippet in (
+        (ie, "swarm candidate.publish --run run_abc"),
+        (pr, "swarm candidate.approve --run run_abc"),
+        (sy, "swarm candidate.publish --run run_abc"),
+    ):
+        assert len(effects) == 1 and isinstance(effects[0], AgentDirective)
+        assert "shell/bash" in effects[0].text
+        assert expected_snippet in effects[0].text
+    assert isinstance(sy[0], AgentDirective)
+    assert "--parent-candidate-ids" in sy[0].text

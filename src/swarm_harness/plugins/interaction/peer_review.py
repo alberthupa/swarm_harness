@@ -126,12 +126,15 @@ class PeerReviewPlugin:
         cand_map = raw_cands if isinstance(raw_cands, Mapping) else {}
         cand_ids = list(target_ids) if target_ids else sorted(str(cid) for cid in cand_map)
 
+        run = str(ctx.run_id)
         directives: list[Effect] = []
         for agent_id in _active_agents(ctx.state):
             text = (
                 f"[interaction: peer_review] Review latest candidate revisions ({cand_ids}). "
-                "Record structured objections with `candidate.object` or sign off on the "
-                "current revision with `candidate.approve`."
+                "Execute your review via your shell/bash tool (do NOT just print commands as "
+                f"text): `swarm candidate.approve --run {run} --candidate-id <ID> --revision "
+                f"<REV>` or `swarm candidate.object --run {run} --candidate-id <ID> "
+                '--revision <REV> --reason "..."`.'
             )
             directives.append(
                 AgentDirective(
@@ -189,6 +192,7 @@ class PeerReviewPlugin:
                 # Admit concurrent/replacement candidates published during this peer_review
                 # phase while keeping stale candidates from earlier phases excluded.
                 targets.add(cid)
+            run = str(ctx.run_id)
             directives: list[Effect] = []
             for agent_id in active:
                 if agent_id == author:
@@ -199,7 +203,10 @@ class PeerReviewPlugin:
                         text=(
                             f"[interaction: peer_review] New revision published: "
                             f"candidate='{cid}' rev={rev} by '{author}'. "
-                            "Please review and submit `candidate.approve` or `candidate.object`."
+                            "Review it and execute via your shell/bash tool (do NOT just print "
+                            f"text): `swarm candidate.approve --run {run} --candidate-id {cid} "
+                            f"--revision {rev}` or `swarm candidate.object --run {run} "
+                            f'--candidate-id {cid} --revision {rev} --reason "..."`.'
                         ),
                         metadata={"protocol": self.id, "candidate_id": cid, "revision": rev},
                     )
@@ -254,6 +261,7 @@ class PeerReviewPlugin:
                     objector = str(event.payload.get("objector_id") or event.actor.id)
                     reason = str(event.payload.get("reason", "")).strip()
                     if obj_author and obj_author in active and obj_author != objector:
+                        run = str(ctx.run_id)
                         objection_directives.append(
                             AgentDirective(
                                 to=AgentId(obj_author),
@@ -261,8 +269,11 @@ class PeerReviewPlugin:
                                     f"[interaction: peer_review] Agent '{objector}' objected to "
                                     f"your candidate '{obj_cid}' rev={obj_rev}: "
                                     f"{reason or '(no reason given)'}. "
-                                    "Address the feedback by publishing a new revision with "
-                                    "`candidate.publish` or reviewing peer revisions."
+                                    "Address the feedback by running via your shell/bash tool "
+                                    "(do NOT just print text): "
+                                    f"`swarm candidate.publish --run {run} "
+                                    f'--candidate-id {obj_cid} --summary "..."` '
+                                    "or reviewing peer revisions."
                                 ),
                                 metadata={
                                     "protocol": self.id,
