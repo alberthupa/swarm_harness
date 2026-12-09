@@ -70,7 +70,7 @@ class _Track:
 class _RunTrack:
     phase_started_at: float
     phase_exit_met: bool = False
-    peer_review_targets: tuple[str, ...] = ()
+    peer_review_targets: set[str] = field(default_factory=set)
     agents: dict[str, _Track] = field(default_factory=dict)
 
 
@@ -128,7 +128,7 @@ class StalenessMonitor:
         now = self._bus.clock.monotonic()
         limited: set[str] = set()
         phase_exit_met = False
-        peer_review_targets: tuple[str, ...] = ()
+        peer_review_targets: set[str] = set()
         for ev in self._bus.event_log.events(run_id):
             aid = str(ev.payload.get("agent_id", ""))
             if ev.type == "limit.detected":
@@ -140,6 +140,10 @@ class StalenessMonitor:
             elif ev.type == "interaction.switched":
                 phase_exit_met = False
                 peer_review_targets = self._extract_peer_review_targets(ev.payload)
+            elif ev.type == "candidate.published" and peer_review_targets:
+                cid = str(ev.payload.get("candidate_id", "")).strip()
+                if cid:
+                    peer_review_targets.add(cid)
             elif ev.type == "phase.exit_condition_met":
                 phase_exit_met = True
         run = _RunTrack(
@@ -326,6 +330,10 @@ class StalenessMonitor:
             self._evaluate(run_id, run, event, now)
             return
         if etype in PROGRESS_EVENT_TYPES:
+            if etype == "candidate.published" and run.peer_review_targets:
+                cid = str(payload.get("candidate_id", "")).strip()
+                if cid:
+                    run.peer_review_targets.add(cid)
             track = run.agents.get(event.actor.id)
             if track is not None:
                 self._progress(run_id, event.actor.id, track, now, event.event_id, etype)
@@ -436,16 +444,16 @@ class StalenessMonitor:
     # --- detectors -------------------------------------------------------------------------
 
     @staticmethod
-    def _extract_peer_review_targets(payload: Mapping[str, Any]) -> tuple[str, ...]:
+    def _extract_peer_review_targets(payload: Mapping[str, Any]) -> set[str]:
         if payload.get("protocol") != "peer_review":
-            return ()
+            return set()
         cfg = payload.get("config")
         if not isinstance(cfg, Mapping):
-            return ()
+            return set()
         raw = cfg.get("candidate_ids")
         if not isinstance(raw, (list, tuple)):
-            return ()
-        return tuple(str(cid) for cid in raw if str(cid).strip())
+            return set()
+        return {str(cid) for cid in raw if str(cid).strip()}
 
     @staticmethod
     def _require_hypothesis(proj: RunProjectionSet) -> bool:

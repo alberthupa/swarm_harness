@@ -84,6 +84,7 @@ class PeerReviewPlugin:
         )
         self._configs: dict[RunId, dict[str, Any]] = {}
         self._exits: dict[RunId, set[tuple[str, int]]] = {}
+        self._targets: dict[RunId, set[str]] = {}
 
     @property
     def id(self) -> str:
@@ -119,6 +120,7 @@ class PeerReviewPlugin:
             "clock_text": str(config.get("clock_text", _DEFAULT_CLOCK_TEXT)),
         }
         self._exits[ctx.run_id] = set()
+        self._targets[ctx.run_id] = set(target_ids)
 
         raw_cands = ctx.state.get("candidates", {})
         cand_map = raw_cands if isinstance(raw_cands, Mapping) else {}
@@ -182,6 +184,11 @@ class PeerReviewPlugin:
             cid = str(event.payload.get("candidate_id", ""))
             rev = event.payload.get("revision", 1)
             author = event.actor.id
+            targets = self._targets.get(ctx.run_id)
+            if cid and targets:
+                # Admit concurrent/replacement candidates published during this peer_review
+                # phase while keeping stale candidates from earlier phases excluded.
+                targets.add(cid)
             directives: list[Effect] = []
             for agent_id in active:
                 if agent_id == author:
@@ -216,8 +223,47 @@ class PeerReviewPlugin:
 
         raw_cands = ctx.state.get("candidates", {})
         cand_map = raw_cands if isinstance(raw_cands, Mapping) else {}
-        raw_targets = cfg.get("candidate_ids") or ()
-        target_set = set(raw_targets) if raw_targets else None
+        active_targets = self._targets.get(ctx.run_id)
+        if active_targets:
+            target_set: set[str] | None = set(active_targets)
+        else:
+            raw_targets = cfg.get("candidate_ids") or ()
+            target_set = set(raw_targets) if raw_targets else None
+
+        objection_directives: list[Effect] = []
+        if event.type == "candidate.objected":
+            obj_cid = str(event.payload.get("candidate_id", ""))
+            if obj_cid and (target_set is None or obj_cid in target_set):
+                obj_rec = cand_map.get(obj_cid)
+                if isinstance(obj_rec, Mapping):
+                    raw_rev = event.payload.get("revision")
+                    obj_rev = (
+                        int(raw_rev)
+                        if raw_rev is not None
+                        else int(obj_rec.get("current_revision", 1))
+                    )
+                    obj_author = _revision_author(obj_rec, obj_rev)
+                    objector = str(event.payload.get("objector_id") or event.actor.id)
+                    reason = str(event.payload.get("reason", "")).strip()
+                    if obj_author and obj_author in active and obj_author != objector:
+                        objection_directives.append(
+                            AgentDirective(
+                                to=AgentId(obj_author),
+                                text=(
+                                    f"[interaction: peer_review] Agent '{objector}' objected to "
+                                    f"your candidate '{obj_cid}' rev={obj_rev}: "
+                                    f"{reason or '(no reason given)'}. "
+                                    "Address the feedback by publishing a new revision with "
+                                    "`candidate.publish` or reviewing peer revisions."
+                                ),
+                                metadata={
+                                    "protocol": self.id,
+                                    "candidate_id": obj_cid,
+                                    "revision": obj_rev,
+                                    "objector_id": objector,
+                                },
+                            )
+                        )
 
         for cid, rec in sorted(cand_map.items()):
             if not isinstance(rec, Mapping):
@@ -244,6 +290,7 @@ class PeerReviewPlugin:
             if len(current_approvers) >= needed_quorum:
                 exits.add((str(cid), current_rev))
                 return (
+                    *objection_directives,
                     Emit(
                         event_type="phase.exit_condition_met",
                         payload={
@@ -269,11 +316,12 @@ class PeerReviewPlugin:
                         cause=event.event_id,
                     ),
                 )
-        return ()
+        return tuple(objection_directives)
 
     def on_deactivate(self, ctx: PluginContext) -> Effects:
         met = bool(self._exits.pop(ctx.run_id, set()))
         self._configs.pop(ctx.run_id, None)
+        self._targets.pop(ctx.run_id, None)
         return (Done(result={"protocol": self.id, "exit_condition_met": met}),)
 
 

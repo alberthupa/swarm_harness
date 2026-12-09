@@ -150,8 +150,9 @@ class IndependentExplorationPlugin:
             for cid, rec in cand_map.items()
             if isinstance(rec, Mapping)
         }
-        proposal_count = max(len(cand_map), len(distinct_authors))
-        if len(cand_map) < min_proposals or proposal_count < min_proposals:
+        active = _active_agents(ctx.state)
+        needed_authors = min(min_proposals, len(active)) if active else min_proposals
+        if len(cand_map) < min_proposals or len(distinct_authors) < needed_authors:
             return ()
         if require_hypothesis and len(open_hyps) < min_proposals:
             return ()

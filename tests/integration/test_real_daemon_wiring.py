@@ -909,3 +909,235 @@ def test_adaptive_tie_breaker_transforms_to_synthesis_unanimity_and_escalates_on
         swarmd.stop()
         loop.join(timeout=3.0)
         swarmd.close()
+
+
+@pytest.mark.integration
+def test_concurrent_synthesis_race_and_distinct_author_exploration_resolve_cleanly(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Reproduces the exact `run_10` autonomous multi-agent race end-to-end."""
+    state_dir = tmp_path / "state"
+    work_dir = tmp_path / "work"
+    work_dir.mkdir()
+    sessions = FakeSessionAdapter()
+
+    swarmd = LocalSwarmd(state_dir, session="fake", session_port=sessions).start()
+    loop = threading.Thread(target=swarmd.run_until_stopped, daemon=True)
+    loop.start()
+    try:
+        assert (
+            cli_main(
+                [
+                    "--state-dir",
+                    str(state_dir),
+                    "--no-autostart",
+                    "new",
+                    "Solve AoC Day 6",
+                    "--run-id",
+                    "run_10_repro",
+                    "--approval-mode",
+                    "autonomous",
+                    "--working-dir",
+                    str(work_dir),
+                ],
+                out=io.StringIO(),
+            )
+            == EXIT_OK
+        )
+        assert (
+            cli_main(
+                [
+                    "--state-dir",
+                    str(state_dir),
+                    "--no-autostart",
+                    "start",
+                    "run_10_repro",
+                    "--agent",
+                    "ds:opencode",
+                    "--agent",
+                    "ergo:opencode",
+                    "--agent",
+                    "inkling:opencode",
+                ],
+                out=io.StringIO(),
+            )
+            == EXIT_OK
+        )
+
+        monkeypatch.setenv("SWARM_STATE_DIR", str(state_dir.resolve()))
+        monkeypatch.delenv("SWARM_TOKEN", raising=False)
+
+        def _as_agent(aid: str, *argv: str) -> None:
+            monkeypatch.setenv("SWARM_AUTH_FILE", f"agents/{aid}.token")
+            assert cli_main(["--no-autostart", *argv], out=io.StringIO()) == EXIT_OK
+
+        def _status() -> dict[str, Any]:
+            monkeypatch.delenv("SWARM_AUTH_FILE", raising=False)
+            buf = io.StringIO()
+            assert (
+                cli_main(
+                    [
+                        "--state-dir",
+                        str(state_dir),
+                        "--no-autostart",
+                        "--json",
+                        "run.status",
+                        "--run",
+                        "run_10_repro",
+                    ],
+                    out=buf,
+                )
+                == EXIT_OK
+            )
+            res: dict[str, Any] = json.loads(buf.getvalue())["result"]
+            return res
+
+        # Phase 1: `inkling` publishes TWO drafts and `ds` publishes one (3 candidates total,
+        # only 2 distinct authors). Phase 1 must wait for `ergo` instead of exiting early!
+        _as_agent(
+            "ds",
+            "candidate.publish",
+            "--run",
+            "run_10_repro",
+            "--candidate-id",
+            "cand-ds-1",
+            "--summary",
+            "Part1+Part2",
+        )
+        _as_agent(
+            "inkling",
+            "candidate.publish",
+            "--run",
+            "run_10_repro",
+            "--candidate-id",
+            "cand-inkling-1",
+            "--summary",
+            "Part1 only",
+        )
+        _as_agent(
+            "inkling",
+            "candidate.publish",
+            "--run",
+            "run_10_repro",
+            "--candidate-id",
+            "cand-inkling-2",
+            "--summary",
+            "Part1 only v2",
+        )
+        assert _status()["interaction_protocol"] == "independent_exploration"
+
+        # Now `ergo` publishes -> 3 distinct authors -> auto-switches to Phase 2 (`peer_review`).
+        _as_agent(
+            "ergo",
+            "candidate.publish",
+            "--run",
+            "run_10_repro",
+            "--candidate-id",
+            "cand-ergo-1",
+            "--summary",
+            "Part1+Part2",
+        )
+        assert _status()["interaction_protocol"] == "peer_review"
+        assert _status()["phase_count"] == 2
+
+        # Phase 2: 3-way tie at 2 votes each (ds+inkling on cand-ds-1 & cand-inkling-1, then
+        # ds+inkling on cand-ergo-1 hits peer_review quorum -> majority ties -> Phase 3 synthesis).
+        for voter, target in (
+            ("ds", "cand-inkling-1"),
+            ("ds", "cand-ds-1"),
+            ("inkling", "cand-ds-1"),
+            ("inkling", "cand-inkling-1"),
+            ("ds", "cand-ergo-1"),
+            ("inkling", "cand-ergo-1"),
+        ):
+            _as_agent(
+                voter,
+                "candidate.approve",
+                "--run",
+                "run_10_repro",
+                "--candidate-id",
+                target,
+                "--revision",
+                "1",
+            )
+        assert _status()["interaction_protocol"] == "synthesis"
+        assert _status()["phase_count"] == 3
+
+        # Phase 3: `inkling` finishes first with incomplete synthesis -> auto-switches to Phase 4
+        # (`peer_review` + `unanimity`, initially targeted at `cand-inkling-synth`).
+        _as_agent(
+            "inkling",
+            "candidate.publish",
+            "--run",
+            "run_10_repro",
+            "--candidate-id",
+            "cand-inkling-synth",
+            "--summary",
+            "Part 1 only synthesis",
+            "--parent-candidate-ids",
+            '["cand-ds-1","cand-ergo-1","cand-inkling-1"]',
+        )
+        p4 = _status()
+        assert p4["interaction_protocol"] == "peer_review"
+        assert p4["decision_protocol"] == "unanimity"
+        assert p4["phase_count"] == 4
+
+        # Phase 4: `ds` objects to `cand-inkling-synth` -> author `inkling` receives a directive!
+        _as_agent(
+            "ds",
+            "candidate.object",
+            "--run",
+            "run_10_repro",
+            "--candidate-id",
+            "cand-inkling-synth",
+            "--revision",
+            "1",
+            "--reason",
+            "Missing Part 2 answer",
+        )
+        from swarm_harness.core.domain import RunId
+
+        obj_directives = [
+            ev
+            for ev in swarmd.daemon.bus.event_log.events(RunId("run_10_repro"))
+            if ev.type == "agent.directive.sent"
+            and ev.payload.get("agent_id") == "inkling"
+            and "Missing Part 2 answer" in str(ev.payload.get("text", ""))
+        ]
+        assert len(obj_directives) == 1
+
+        # Concurrently, `ergo` publishes its complete synthesis `cand-ergo-synth-1` during Phase 4.
+        _as_agent(
+            "ergo",
+            "candidate.publish",
+            "--run",
+            "run_10_repro",
+            "--candidate-id",
+            "cand-ergo-synth-1",
+            "--summary",
+            "Complete Part 1 + Part 2 synthesis",
+            "--parent-candidate-ids",
+            '["cand-ds-1","cand-ergo-1","cand-inkling-1"]',
+        )
+        # All 3 agents unanimously approve `cand-ergo-synth-1` -> admitted into Phase 4 targets,
+        # reaches unanimous quorum, passes unanimity, and auto-terminates cleanly!
+        for voter in ("inkling", "ergo", "ds"):
+            _as_agent(
+                voter,
+                "candidate.approve",
+                "--run",
+                "run_10_repro",
+                "--candidate-id",
+                "cand-ergo-synth-1",
+                "--revision",
+                "1",
+            )
+        final = _status()
+        assert final["status"] == "terminated"
+        assert final["outcome"] == "accepted"
+        assert final["selected_candidate_id"] == "cand-ergo-synth-1"
+    finally:
+        swarmd.stop()
+        loop.join(timeout=3.0)
+        swarmd.close()

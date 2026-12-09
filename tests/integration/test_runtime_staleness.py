@@ -662,3 +662,40 @@ def test_phase_aware_staleness_exempts_agents_who_completed_phase_work(tmp_path:
         assert bo_h == ["stalled"]
     finally:
         daemon2.close()
+
+
+@pytest.mark.integration
+def test_targeted_peer_review_staleness_admits_concurrently_published_candidates(
+    tmp_path: Path,
+) -> None:
+    r = _Run(tmp_path, agents=("ada", "bo", "cy"), run_id="run_targeted_pr_stale")
+    try:
+        # Phase 1 candidate approved by `ada` and `bo` (not `cy`, so no unanimity yet) before
+        # switching into a targeted peer_review.
+        r.send("ada", "candidate.publish", {"candidate_id": "old-cand", "summary": "old"})
+        r.send("ada", "candidate.approve", {"candidate_id": "old-cand", "revision": 1})
+        r.send("bo", "candidate.approve", {"candidate_id": "old-cand", "revision": 1})
+        r.send("ada", "candidate.publish", {"candidate_id": "synth-1", "summary": "synth 1"})
+
+        # Switch to targeted peer_review focused on `synth-1`.
+        r.send(
+            "albert",
+            "interaction.switch",
+            {
+                "protocol": "peer_review",
+                "config": {"candidate_ids": ["synth-1"], "count_author_approval": True},
+            },
+            kind=ActorKind.USER,
+        )
+        # Concurrently, `bo` publishes `synth-2` during targeted peer_review; `ada` approves
+        # `synth-2` (admitted target) while `bo` only approved stale `old-cand`.
+        r.send("bo", "candidate.publish", {"candidate_id": "synth-2", "summary": "synth 2"})
+        r.send("ada", "candidate.approve", {"candidate_id": "synth-2", "revision": 1})
+        r.session_state("ada", SessionState.IDLE)
+        r.session_state("bo", SessionState.IDLE)
+
+        r.advance(80.0)
+        assert r.health("ada") == []
+        assert r.health("bo")[0] == ("stalled", "idle_no_progress")
+    finally:
+        r.close()
