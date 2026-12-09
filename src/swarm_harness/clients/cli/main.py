@@ -31,6 +31,7 @@ from swarm_harness.clients.cli.config import (
     DEFAULT_HARNESS,
     DEFAULT_OPENCODE_MODEL,
     RunConfigError,
+    config_propose_params,
     load_config_file,
     resolve_start_config,
 )
@@ -921,41 +922,6 @@ def _web(args: argparse.Namespace, out: TextIO) -> int:
     return EXIT_OK
 
 
-def _swarm_agent_system_prompt(
-    run_id: str,
-    agent_id: str,
-    peer_ids: Sequence[str],
-    working_dir: str | None,
-) -> str:
-    peers = ", ".join(p for p in peer_ids if p != agent_id) or "(none)"
-    cwd_line = f"Working directory: {working_dir}\n" if working_dir else ""
-    return (
-        f"You are swarm agent '{agent_id}' in Swarm Harness run '{run_id}'.\n"
-        f"{cwd_line}"
-        f"Peers in this run: {peers}\n"
-        "Your environment already provides SWARM_STATE_DIR, SWARM_AUTH_FILE, SWARM_RUN_ID, and "
-        "SWARM_AGENT_ID, so `swarm` CLI commands automatically authenticate as your agent.\n"
-        "Use `swarm` to share progress and results with the run:\n"
-        f"  swarm snapshot {run_id}\n"
-        f'  swarm blackboard.post --run {run_id} --topic progress --body "..."\n'
-        f"  swarm hypothesis.add --run {run_id} --hypothesis-id hyp-{agent_id}-1 "
-        '--statement "..."\n'
-        f"  swarm candidate.publish --run {run_id} --candidate-id cand-{agent_id}-1 "
-        '--summary "..."\n'
-        f'  swarm message.send --run {run_id} --to broadcast --body "..."\n'
-    )
-
-
-def _swarm_agent_task_prompt(run_id: str, agent_id: str, statement: str) -> str:
-    return (
-        f"Swarm run {run_id} (agent {agent_id}). Objective:\n\n"
-        f"{statement}\n\n"
-        "Start working on the objective now. When you form a concrete approach or result, "
-        f"record it via `swarm hypothesis.add` / `swarm candidate.publish` (or "
-        f"`swarm blackboard.post`) for run {run_id}."
-    )
-
-
 def _start_run(client: SwarmClient, args: argparse.Namespace, out: TextIO) -> int:
     try:
         file_cfg = load_config_file(args.config_file) if args.config_file else None
@@ -1001,38 +967,12 @@ def _start_run(client: SwarmClient, args: argparse.Namespace, out: TextIO) -> in
     else:
         obj_rev = int(objectives[-1]["revision"])
 
-    agents = [dict(a) for a in resolved.agents]
-    peer_ids = [str(a["agent_id"]) for a in agents]
-    for spec in agents:
-        existing_opts = dict(spec["options"]) if isinstance(spec.get("options"), dict) else {}
-        opts: dict[str, Any] = {
-            "permission_profile": resolved.permission_profile,
-            "system_prompt": _swarm_agent_system_prompt(
-                args.run, str(spec["agent_id"]), peer_ids, working_dir
-            ),
-            "task_prompt": _swarm_agent_task_prompt(args.run, str(spec["agent_id"]), statement),
-        }
-        if working_dir:
-            opts["cwd"] = str(working_dir)
-        opts.update(existing_opts)
-        spec["options"] = opts
-
-    cfg_params: dict[str, Any] = {
-        "topology": resolved.topology,
-        "interaction": resolved.interaction,
-        "decision": resolved.decision,
-        "agents": agents,
-    }
-    if resolved.control_policy is not None:
-        cfg_params["control_policy"] = resolved.control_policy
-    if resolved.control_policy_config is not None:
-        cfg_params["control_policy_config"] = dict(resolved.control_policy_config)
-    if resolved.evaluators is not None:
-        cfg_params["evaluators"] = [dict(e) for e in resolved.evaluators]
-    if resolved.interaction_config is not None:
-        cfg_params["interaction_config"] = dict(resolved.interaction_config)
-    if resolved.decision_config is not None:
-        cfg_params["decision_config"] = dict(resolved.decision_config)
+    cfg_params = config_propose_params(
+        resolved,
+        run_id=args.run,
+        statement=statement,
+        working_dir=str(working_dir) if working_dir else None,
+    )
 
     cfg_reply = client.submit(args.run, "config.propose", cfg_params)
     replies["config.propose"] = cfg_reply

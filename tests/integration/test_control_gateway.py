@@ -170,6 +170,7 @@ def test_runs_and_event_paging_queries(swarmd: LocalSwarmd) -> None:
                 "run_id": RUN,
                 "status": "draft",
                 "aim": "query",
+                "working_dir": None,
                 "approval_mode": "supervised",
                 "last_seq": 4,
                 "pending_approvals": 0,

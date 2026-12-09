@@ -28,8 +28,9 @@ Every state change enters `CommandBus.dispatch(raw)` and executes in strict orde
 4. **Authority guard (`core/kernel/authority.py`, `M1-T3` & `M1-T7`):**
    - Evaluates against an immutable `AuthorityStateView` and optional `BudgetHook`:
      1. Internal-only primitives (`observe_session`, `agent.heartbeat`,
-        `agent.health.changed`, `agent.usage`, `limit.detected`,
-        `evaluation.completed`, `deadline.reached`) require `ActorKind.SERVICE`
+        `agent.health.changed`, `agent.usage`, `health.checked`, `run.recovered`,
+        `run.abandon`, `limit.detected`, `tree.recorded`, `evaluation.completed`,
+        `subrun.report`, `approval.expire`, `deadline.reached`) require `ActorKind.SERVICE`
         **and** the corresponding bound service principal declared in
         `primitives.yaml` (`allowed_service_principals`); all non-service
         actors are rejected with `internal_principal_required`, and unrelated

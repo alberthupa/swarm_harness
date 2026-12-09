@@ -195,3 +195,53 @@ def test_termination_guide_config_examples_all_parse_and_resolve() -> None:
         assert resolved.agents
         policies_seen.add(resolved.control_policy)
     assert {"rule_table", "static", "hybrid"} <= policies_seen
+
+
+@pytest.mark.unit
+def test_plan_start_resolves_a_config_document_and_overrides_like_swarm_start() -> None:
+    from swarm_harness.sdk.run_config import plan_start
+
+    plan = plan_start(run_id="run_x", aim="solve it", working_dir="/work")
+    cfg = plan["config"]
+    assert plan["statement"] == "solve it"
+    assert [a["agent_id"] for a in cfg["agents"]] == ["opencode-1", "opencode-2", "opencode-3"]
+    assert (cfg["topology"], cfg["interaction"], cfg["decision"]) == (
+        "mesh",
+        "independent_exploration",
+        "majority",
+    )
+    assert cfg["control_policy"] == "rule_table" and cfg["control_policy_config"]["rules"]
+    opts = cfg["agents"][0]["options"]
+    assert opts["cwd"] == "/work" and opts["permission_profile"] == "auto_workspace"
+    assert "run_x" in opts["system_prompt"] and "solve it" in opts["task_prompt"]
+
+    yaml_doc = "count: 2\nharness: codex\ndecision: best_of_n\ncontrol_policy: static\n"
+    plan = plan_start(
+        run_id="run_y",
+        aim="a",
+        config_text=yaml_doc,
+        overrides={"count": 4, "topology": "star", "control_policy": "none", "model": ""},
+    )
+    cfg = plan["config"]
+    assert [a["harness"] for a in cfg["agents"]] == ["codex"] * 4  # the override wins
+    assert cfg["topology"] == "star" and cfg["agents"][0]["role"] == "hub"
+    assert cfg["decision"] == "best_of_n" and "control_policy" not in cfg  # manual control
+
+    plan = plan_start(
+        run_id="run_z",
+        overrides={
+            "objective": "other aim",
+            "agents": [{"agent_id": "a", "harness": "claude", "model": "m", "effort": "low"}],
+        },
+    )
+    assert plan["statement"] == "other aim"
+    assert plan["config"]["agents"][0]["effort"] == "low"
+    assert (
+        plan_start(run_id="r", overrides={"agents": ["x:codex"]})["config"]["agents"][0]["agent_id"]
+        == "x"
+    )
+
+    with pytest.raises(RunConfigError, match="unknown override"):
+        plan_start(run_id="r", overrides={"colour": "red"})
+    with pytest.raises(RunConfigError):
+        plan_start(run_id="r", config_text="{not json")

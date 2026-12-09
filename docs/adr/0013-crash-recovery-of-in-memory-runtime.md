@@ -65,3 +65,21 @@ would then return the stored outcome instead of running the command.
   stopped. Deciding to stop them is an operator action.
 - The `HealthMonitor` verdict cache is not restored. A later check re-probes, which is acceptable
   for a read-only probe.
+
+## Amendment (2026-12-09): runs with no surviving session are ended
+
+Phase 2 gained one step between the session sync and the `lost` reports. When
+`SwarmDaemon(abandon_orphaned_runs=True)` — `LocalSwarmd`, i.e. the real `swarmd`, sets it; a bare
+`SwarmDaemon` keeps the behaviour above — and a run has a roster but no rebound session and no
+active agent with a bound session, `RunRecovery` dispatches the internal `run.abandon`
+(principal `recovery_service`; handled as `run.terminate` with outcome `aborted`) and stops
+recovering that run. The report lists it under `abandoned`.
+
+Why: reporting every agent as `lost` handed the run to the recovery ladder. In supervised mode
+that left restart proposals nobody was watching and a run shown as `running` forever; in
+autonomous mode it re-spawned the whole roster on every daemon start, long after the user had
+moved on. Runs left alone: no agents yet (drafts, unfinished preflight), already terminated, or
+with a pending approval of their own `run.terminate`.
+
+This narrows "Sessions are not respawned" above from a property of recovery to a property of the
+whole restart for such runs: nothing is respawned by the ladder either.

@@ -66,6 +66,8 @@ class LifecycleManager:
         self._bus.register_handler("run.pause", self._handle_pause)
         self._bus.register_handler("run.resume", self._handle_resume)
         self._bus.register_handler("run.terminate", self._handle_terminate)
+        # The recovery service's terminate (ADR 0013): same teardown, outcome fixed to aborted.
+        self._bus.register_handler("run.abandon", self._handle_terminate)
         self._bus.register_handler("run.status", self._handle_status)
         self._bus.register_handler("budget.set", self._handle_budget_set)
         self._bus.register_handler("budget.show", self._handle_budget_show)
@@ -226,7 +228,8 @@ class LifecycleManager:
             )
 
         params = ctx.envelope.params
-        outcome = str(params["outcome"])
+        abandoned = ctx.envelope.primitive == "run.abandon"
+        outcome = "aborted" if abandoned else str(params["outcome"])
         reason = str(params["reason"]) if params.get("reason") is not None else None
         selected = (
             str(params["selected_candidate_id"])

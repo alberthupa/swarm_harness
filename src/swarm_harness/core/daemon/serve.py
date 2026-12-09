@@ -53,6 +53,7 @@ from swarm_harness.core.domain import (
     Event,
     HarnessDriverPort,
     HealthCheckerPort,
+    PluginKind,
     RunId,
     SessionEvent,
     SessionEventKind,
@@ -60,6 +61,7 @@ from swarm_harness.core.domain import (
     SessionStatus,
     WorkspacePort,
 )
+from swarm_harness.sdk.run_config import VALID_PERMISSION_PROFILES, plan_start
 
 SOCKET_NAME = "swarmd.sock"
 #: Written while the loopback web endpoint is up (M11-T1): `{url, ws_url, port, pid}`.
@@ -349,6 +351,8 @@ class LocalSwarmd:
             else _build_health_checkers(effective_drivers, effective_session, session)
         )
 
+        self._harness_ids = tuple(effective_drivers)
+        self._evaluator_ids = tuple(effective_evaluators)
         self._gateway_ready: ControlGateway | None = None
         self._session_pump: _SessionEventPump | None = None
         self._pending_agent_principals: dict[str, Actor] = {}
@@ -363,6 +367,8 @@ class LocalSwarmd:
             health_checkers=effective_health,
             require_preflight=require_preflight,
             ledger=self.ledger,
+            # A run none of whose agent sessions outlived the restart is over (ADR 0013).
+            abandon_orphaned_runs=True,
             spawn_env_provider=self._agent_spawn_env,
             on_session_spawned=self._on_session_spawned,
         )
@@ -375,6 +381,9 @@ class LocalSwarmd:
             if learning is not None
             else {}
         )
+        # `run.plan`: the launch `swarm start` would submit, resolved for clients that cannot
+        # read a config file themselves (the web cockpit). Read-only: it touches no run.
+        extensions = {**extensions, "run.plan": ExtensionMethod(self._plan_run)}
         self.gateway = ControlGateway(
             self.daemon.bus,
             principals={
@@ -407,6 +416,29 @@ class LocalSwarmd:
             if web_port is not None
             else None
         )
+
+    def _plan_run(self, params: Mapping[str, Any]) -> dict[str, Any]:
+        """Resolve a run launch and list what this daemon can launch (plugins, harnesses)."""
+        registry = self.daemon.plugin_registry
+        plan = plan_start(
+            run_id=str(params.get("run_id") or "<run-id>"),
+            aim=str(params.get("aim") or ""),
+            working_dir=(str(params["working_dir"]) if params.get("working_dir") else None),
+            config_text=(str(params["config_text"]) if params.get("config_text") else None),
+            overrides=params.get("overrides") or {},
+        )
+        plan["choices"] = {
+            "harnesses": sorted(self._harness_ids),
+            "topologies": sorted(registry.ids_by_kind(PluginKind.TOPOLOGY)),
+            "interactions": sorted(registry.ids_by_kind(PluginKind.INTERACTION)),
+            "decisions": sorted(registry.ids_by_kind(PluginKind.DECISION)),
+            "control_policies": sorted(registry.ids_by_kind(PluginKind.CONTROL_POLICY)),
+            "evaluators": sorted(self._evaluator_ids),
+            "permission_profiles": sorted(VALID_PERMISSION_PROFILES),
+            # Where `swarm new` would run when called next to this daemon's state directory.
+            "default_working_dir": str(self.paths.state_dir.parent),
+        }
+        return plan
 
     def _agent_spawn_env(self, run_id: RunId, agent_id: str) -> dict[str, str]:
         """Mint/load a 0600 swarm_agent token and bind it on ControlGateway (ADR 0022)."""

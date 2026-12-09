@@ -1655,6 +1655,22 @@ primitives:
         type: object
         required: false
 
+  - name: run.abandon
+    category: internal
+    description: Terminate (outcome aborted) a run a restarted daemon found with no surviving agent session.
+    internal_only: true
+    allowed_service_principals: [recovery_service]
+    default_permissions:
+      user: deny
+      operator: deny
+      swarm_agent: deny
+      policy: deny
+      service: allow
+    params:
+      - name: reason
+        type: string
+        required: true
+
   - name: limit.detected
     category: internal
     description: Record a provider or harness limit classified by the session monitor.

@@ -76,6 +76,33 @@ In `swarm events run_min`, each agent's callback appears authenticated under its
 
 ---
 
+## The same from the browser
+
+`swarm web` (no `--run`) opens the cockpit on its **New run** form, which does what `swarm new` +
+`swarm start` do:
+
+- **Aim, run id, approval mode, working directory** — the `swarm new` arguments. The working
+  directory defaults to the directory holding the daemon's `.swarm` state.
+- **Agents** — a count with one harness / model / effort, or one row per agent (`--agent`).
+- **Protocols** — topology, interaction, decision, control policy (`none` = manual control) and
+  permission profile. An empty field keeps the default shown in grey.
+- **Config file** — paste or load a `swarm.yaml` / `swarm.json` exactly as for
+  `swarm start --config` (every example in [termination.md](../guides/termination.md) works);
+  fields filled in above override it, as CLI flags do.
+- **What will be launched** — the resolved roster, protocols and policy rules, updated as you
+  type. **Create & start** launches; **Create draft only** stops after `run.create`. A draft
+  (also one made by `swarm new`) shows **Configure & start** on its run page.
+
+A running run has **Pause** / **Resume** and **Stop run…** in its header. Stop asks for the
+outcome (`aborted`, `accepted`, `budget_exhausted`), the candidate to record and a reason, and
+submits `run.terminate`. In the Results view every candidate has **Accept & finish…**.
+
+**Clone run…** in the Overview view (Objective card) opens the New run form filled in with that
+run's aim, approval mode, working directory and configuration (roster, protocols, policy rules,
+evaluators) as a JSON config; give it a run id or leave it empty, adjust anything, and start.
+
+---
+
 ## Reviewing output & approving phase transitions (supervised mode)
 
 With the default `approval_mode: supervised` and `control_policy: rule_table`, once all agents
@@ -96,7 +123,9 @@ swarm replay run_min --projection shared_state
 swarm approvals run_min
 ```
 
-*(You can also inspect live in `swarm web --run run_min` or `swarm tui run_min`.)*
+*(In `swarm web --run run_min` the same is in the **Results** view — candidates with approvals,
+objections and reviewer notes, decisions, evaluations — and the **Blackboard** view; `swarm tui
+run_min` shows it in the terminal.)*
 
 ### 2. Approve or deny pending proposals
 
@@ -110,7 +139,8 @@ swarm approvals run_min
   swarm approval.deny --run run_min --command-id <CMD_ID> --reason "skip peer review"
   ```
 - **TUI (`swarm tui run_min`):** press `a` to approve the top pending item, or `d` to deny it.
-- **Web (`swarm web --run run_min`):** click **approve** / **deny** in the Approvals panel.
+- **Web (`swarm web --run run_min`):** click **Approve** / **Deny** under *Pending approvals* in
+  the **Overview** view (the run's tab shows a count while something waits).
 
 ### 3. What happens next
 
@@ -249,6 +279,12 @@ swarm start run_min -c swarm.json --permission-profile full_access
 | **Stop multiple agents** | `swarm agents.reduce` | `--run RUN_ID` *(req)*<br>`--agent-ids '["id1","id2"]'` *(req)*<br>`--reason STRING` *(opt)* | Batch version of `agent.kill`. |
 | **Stop `swarmd` daemon** | `swarm daemon stop` | *(none; uses `--state-dir`)* | Shuts down `swarmd`. Active `hc` sessions have `outlive_parent=True`, so stopping `swarmd` does **not** terminate runs or kill agents. |
 
+**After a `swarmd` restart:** `hc` sessions outlive the daemon, so a run whose sessions are still
+there is rebound and continues. A run with agents but **no** surviving session (a reboot, sessions
+killed by hand) is ended automatically with outcome `aborted` and reason
+`no agent session survived the swarmd restart`; it no longer stays `running`, and its agents are
+not re-spawned. Draft runs without agents are left as they are.
+
 *(For how `run.terminate`, decision acceptance, and control policies like `rule_table`, `static`,
 and `hybrid` work together — including full YAML/JSON examples — see
 [docs/guides/termination.md](../guides/termination.md).)*
@@ -287,7 +323,8 @@ swarm replay run_min --timeline
 # Cross-run summary ledger
 swarm ledger runs
 
-# Browser replay scrubber (even for terminated runs)
+# Browser: Results / Control plane / Blackboard / Events views and the replay scrubber
+# (also for terminated runs; every run is listed in the sidebar)
 swarm web --run run_min
 ```
 

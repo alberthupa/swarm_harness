@@ -327,6 +327,48 @@ def test_lost_sessions_after_restart_go_through_the_recovery_ladder(tmp_path: Pa
 
 
 @pytest.mark.integration
+@pytest.mark.parametrize("abandon", [True, False])
+def test_a_run_with_no_surviving_session_is_abandoned_only_when_the_daemon_opts_in(
+    tmp_path: Path, abandon: bool
+) -> None:
+    run_id = RunId("run_crash_orphan")
+    substrate = _Substrate()
+    clock = ManualClock()
+    client = _Client(run_id)
+    daemon_a, storage_a = _daemon(tmp_path, substrate, clock)
+    client.daemon = daemon_a
+    _start_debate(client, tmp_path)
+    for peer in PEERS:  # the machine rebooted: every session is gone
+        sid = daemon_a.agent_manager.session_id_for(run_id, peer)
+        assert sid is not None
+        substrate.inner.stop(sid, remove=True)
+
+    daemon_b, storage_b = _daemon(tmp_path, substrate, clock, abandon_orphaned_runs=abandon)
+    try:
+        report = daemon_b.last_startup_report
+        assert report is not None
+        rec = report.recovered_runs[run_id]
+        assert rec.lost_agents == PEERS
+        state = daemon_b.bus.state_store.projections(run_id).run_state
+        assert state.status == "terminated" and state.outcome == "aborted"
+        abandoned = [
+            e
+            for e in _events(storage_b, run_id, "run.terminated")
+            if e.actor.id == "recovery_service"
+        ]
+        if abandon:
+            # Either the debate's own ladder aborted first or recovery did: never both.
+            assert len(_events(storage_b, run_id, "run.terminated")) == 1
+            assert rec.abandoned == bool(abandoned)
+        else:
+            assert not rec.abandoned and abandoned == []
+    finally:
+        daemon_b.close()
+        storage_a.close()
+        storage_b.close()
+
+
+@pytest.mark.integration
 def test_unanswered_preflight_checks_are_executed_and_the_gate_completes_once(
     tmp_path: Path,
 ) -> None:

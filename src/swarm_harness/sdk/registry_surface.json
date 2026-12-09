@@ -2555,6 +2555,32 @@
     {
       "allow_additional_params": false,
       "allowed_service_principals": [
+        "recovery_service"
+      ],
+      "category": "internal",
+      "default_permissions": {
+        "operator": "deny",
+        "policy": "deny",
+        "service": "allow",
+        "swarm_agent": "deny",
+        "user": "deny"
+      },
+      "description": "Terminate (outcome aborted) a run a restarted daemon found with no surviving agent session.",
+      "internal_only": true,
+      "name": "run.abandon",
+      "params": [
+        {
+          "name": "reason",
+          "required": true,
+          "type": "string"
+        }
+      ],
+      "read_only": false,
+      "structural": false
+    },
+    {
+      "allow_additional_params": false,
+      "allowed_service_principals": [
         "limit_watcher"
       ],
       "category": "internal",

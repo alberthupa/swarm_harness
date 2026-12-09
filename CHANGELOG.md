@@ -26,4 +26,15 @@ First public release. Full notes: [docs/releases/v0.1.0.md](docs/releases/v0.1.0
 - Packaging: wheel + sdist with the web cockpit as package data, install smoke test, Linux +
   macOS CI, install/credentials runbooks, `swarmharness.dev` hub stub (M11).
 
+- Web cockpit: tabbed runs with results, control-plane, blackboard, foldable event log; a
+  **New run** form that launches like `swarm new` + `swarm start` (including pasted
+  `swarm.yaml` / `swarm.json`) through the read-only `run.plan` method; pause / resume / stop
+  buttons.
+
+### Changed
+- The `swarm start` launch resolver moved from `clients/cli/config.py` to `sdk/run_config.py`
+  (the old module re-exports it); `runs.list` entries carry `working_dir`.
+- After a restart `swarmd` terminates (outcome `aborted`) a run none of whose agent sessions
+  survived, instead of leaving it `running` or re-spawning its roster (`run.abandon`).
+
 [0.1.0]: https://github.com/alberthupa/swarm_harness/releases/tag/v0.1.0

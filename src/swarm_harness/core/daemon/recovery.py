@@ -14,6 +14,12 @@ activations and their bookkeeping, kernel timers, the preflight gate and per-run
    session states, report lost sessions, execute unanswered health checks, re-run tree
    operations that were requested but never recorded (M7), continue the gate, and re-run a
    decision whose result was lost.
+
+A run none of whose agents has a session left is over: recovery terminates it (`run.abandon`,
+outcome `aborted`) instead of leaving it "running" forever or letting the recovery ladder
+re-spawn its whole roster on every restart. A run that still has one live session, has no
+roster yet, or waits for the human to approve its own `run.terminate` is left alone. This is a
+policy of the daemon that owns real sessions (`abandon_orphaned`, which `swarmd` turns on).
 """
 
 from __future__ import annotations
@@ -65,6 +71,7 @@ from swarm_harness.core.planes.execution import (
 
 RECOVERY_PRINCIPAL = "recovery_service"
 LOST_AFTER_RESTART_REASON = "session not found after daemon restart"
+ABANDONED_REASON = "no agent session survived the swarmd restart"
 
 
 @dataclass(frozen=True, slots=True)
@@ -79,6 +86,7 @@ class RunRecoveryReport:
     rearmed_timers: tuple[str, ...] = ()
     restored_plugins: Mapping[str, Any] = field(default_factory=lambda: MappingProxyType({}))
     resumed: tuple[str, ...] = ()
+    abandoned: bool = False
 
 
 @dataclass
@@ -87,6 +95,7 @@ class _SessionPlan:
     lost: list[str] = field(default_factory=list)
     orphans: list[str] = field(default_factory=list)
     sync: list[SessionStatus] = field(default_factory=list)
+    had_agents: bool = False
 
 
 class RunRecovery:
@@ -108,6 +117,7 @@ class RunRecovery:
         staleness_monitor: StalenessMonitor | None,
         workspace_manager: WorkspaceManager | None = None,
         approval_gate: ApprovalGate | None = None,
+        abandon_orphaned: bool = False,
     ) -> None:
         self._bus = bus
         self._scheduler = scheduler
@@ -122,6 +132,7 @@ class RunRecovery:
         self._staleness = staleness_monitor
         self._approvals = approval_gate
         self._workspace = workspace_manager
+        self._abandon_orphaned = abandon_orphaned
         self._plans: dict[RunId, _SessionPlan] = {}
         bus.register_handler("run.recovered", self._handle_run_recovered)
 
@@ -144,6 +155,7 @@ class RunRecovery:
     def _plan_sessions(self, run_id: RunId) -> _SessionPlan:
         plan = _SessionPlan()
         proj = self._bus.state_store.projections(run_id)
+        plan.had_agents = bool(proj.roster.agents)
         by_agent: dict[str, SessionStatus] = {}
         for status in self._agents.session_port.list_sessions(run_id=run_id, include_finished=True):
             if status.agent_id is None:
@@ -249,6 +261,21 @@ class RunRecovery:
                 cause=cause,
             )
             resumed.append(f"session_state:{status.agent_id}")
+        # Every session is gone: end the run here, before reporting the losses makes the
+        # recovery ladder re-spawn the whole roster (an autonomous run would do so unasked).
+        if self._abandon_if_orphaned(run_id, plan, epoch, cause):
+            resumed.append("abandoned")
+            return RunRecoveryReport(
+                run_id=run_id,
+                epoch=epoch,
+                rebound_sessions=MappingProxyType(dict(plan.rebound)),
+                lost_agents=tuple(plan.lost),
+                orphan_sessions=tuple(plan.orphans),
+                rearmed_timers=tuple(sorted(timers)),
+                restored_plugins=MappingProxyType(restored),
+                resumed=tuple(resumed),
+                abandoned=True,
+            )
         proj = self._bus.state_store.projections(run_id)
         for aid in plan.lost:
             rec = proj.roster.agents.get(aid)
@@ -282,7 +309,6 @@ class RunRecovery:
         if pending_decision is not None:
             self._decision.resume_pending(pending_decision)
             resumed.append(f"decision:{pending_decision.event_id}")
-
         return RunRecoveryReport(
             run_id=run_id,
             epoch=epoch,
@@ -294,5 +320,45 @@ class RunRecovery:
             resumed=tuple(resumed),
         )
 
+    def _abandon_if_orphaned(
+        self, run_id: RunId, plan: _SessionPlan, epoch: int, cause: Any
+    ) -> bool:
+        """Terminate a run no agent of which has a live session left (see module docstring)."""
+        proj = self._bus.state_store.projections(run_id)
+        state = proj.run_state
+        if not self._abandon_orphaned or not plan.had_agents or plan.rebound:
+            return False
+        if state.status == "terminated":
+            return False
+        # A session bound since the plan was made (a spawn the reconciler re-dispatched) is live.
+        if any(
+            self._agents.session_id_for(run_id, aid) is not None
+            for aid, rec in proj.roster.agents.items()
+            if parse_agent_state(rec.status) in ACTIVE_AGENT_STATES and aid not in plan.lost
+        ):
+            return False
+        if any(p.get("primitive") == "run.terminate" for p in state.pending_approvals.values()):
+            return False
+        token = f"{run_id}_abandon_{epoch:04d}"
+        reply = self._bus.dispatch(
+            Envelope(
+                envelope_id=EnvelopeId(f"env_{token}"),
+                command_id=CommandId(f"cmd_{token}"),
+                run_id=run_id,
+                actor=Actor(kind=ActorKind.SERVICE, id=RECOVERY_PRINCIPAL),
+                mode=PrimitiveMode.COMMAND,
+                primitive="run.abandon",
+                params={"reason": ABANDONED_REASON},
+                cause=cause,
+            )
+        )
+        return bool(reply.events) and any(e.type == "run.terminated" for e in reply.events)
 
-__all__ = ["LOST_AFTER_RESTART_REASON", "RECOVERY_PRINCIPAL", "RunRecovery", "RunRecoveryReport"]
+
+__all__ = [
+    "ABANDONED_REASON",
+    "LOST_AFTER_RESTART_REASON",
+    "RECOVERY_PRINCIPAL",
+    "RunRecovery",
+    "RunRecoveryReport",
+]

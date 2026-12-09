@@ -45,6 +45,7 @@ swarmd*, not you to any vendor.
 | --- | --- | --- |
 | `$SWARM_STATE_DIR/tokens/user.token` | `user` | `swarm`, `swarm tui`, `swarm web` |
 | `$SWARM_STATE_DIR/tokens/operator.token` | `operator` | `swarm operator`, the operator MCP server |
+| `$SWARM_STATE_DIR/tokens/agents/<agent-id>.token` | `swarm_agent:<agent-id>` | the agent's own `swarm` calls; swarmd creates it at spawn and passes its path as `SWARM_AUTH_FILE` / `SWARM_TOKEN` |
 
 - Created on first start with 32 random bytes, file mode `0600`, directory `0700`.
 - swarmd derives the actor from the token (`session.hello`); a client can never claim an

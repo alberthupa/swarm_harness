@@ -27,7 +27,8 @@ Decisions: [ADR 0016](../adr/0016-approval-gates-execution-timeout-and-per-run-o
 | Module | Role |
 | --- | --- |
 | `sdk/wire.py` | Frame codec (4-byte length + JSON), JSON-RPC helpers, error codes. |
-| `sdk/client.py` | `SwarmClient`: `hello`, `submit`, `validate`, `snapshot`, `read_events`, `subscribe`. |
+| `sdk/client.py` | `SwarmClient`: `hello`, `describe_registry`, `submit`, `validate`, `runs`, `plan_start`, `snapshot`, `replay`, `timeline`, `read_events`, `subscribe`, `unsubscribe`. |
+| `sdk/run_config.py` | Launch resolver shared by `swarm start` and `run.plan`: defaults → config file text → overrides; builds the `config.propose` parameters and agent prompts. |
 | `sdk/surface.py` + `registry_surface.json` | Generated registry export; help text, value coercion. |
 | `core/api/gateway.py` | `ControlGateway`: methods, token -> actor binding, subscriptions. |
 | `core/api/mcp.py` | Registry -> MCP tools; `tools/call` -> `ControlGateway.submit`. |
@@ -38,7 +39,7 @@ Decisions: [ADR 0016](../adr/0016-approval-gates-execution-timeout-and-per-run-o
 | `clients/web/static/` | The web cockpit: `index.html`, `app.js`, `style.css` (static, no build). |
 | `core/daemon/serve.py` | `LocalSwarmd` composition + `python -m swarm_harness.core.daemon`. |
 | `core/kernel/approvals.py` | `ApprovalGate`: supervised auto-approve timers, resume after restart. |
-| `clients/cli/` | `swarm`: one subcommand per primitive + `new/runs/events/snapshot/approvals/help/tui/web/operator/daemon`. |
+| `clients/cli/` | `swarm`: one subcommand per primitive + `new/start/runs/events/snapshot/approvals/help/tui/web/operator/replay/fork/ledger/bench/daemon`. `clients/cli/config.py` re-exports `sdk/run_config.py`. |
 | `clients/tui/` | `CockpitViewModel`, pure `render`, `palette`, `Cockpit` controller + curses loop. |
 | `clients/operator/` | `RuleTranslator`, `OperatorAgent` (preview/execute), `OperatorMcpServer`. |
 | `clients/launcher.py` | The only client module that starts processes (swarmd, `hc attach`, the browser). |
@@ -51,7 +52,8 @@ Decisions: [ADR 0016](../adr/0016-approval-gates-execution-timeout-and-per-run-o
 | `registry.describe` | — | registry export (same as `registry_surface.json`) |
 | `command.validate {envelope}` | yes | `{valid, envelope?, error?, message?}` — no state touched |
 | `command.submit {envelope}` | yes | bus reply `{status, command_id, events, reason, error_code, result, replayed}` |
-| `runs.list` | yes | `{runs: [{run_id, status, aim, approval_mode, last_seq, pending_approvals}]}` |
+| `runs.list` | yes | `{runs: [{run_id, status, aim, working_dir, approval_mode, last_seq, pending_approvals}]}` |
+| `run.plan {run_id?, aim?, working_dir?, config_text?, overrides?}` | yes | `{run_id, statement, working_dir, permission_profile, config, choices}`: the launch `swarm start` would submit, resolved by `sdk/run_config.py` (defaults → `swarm.yaml`/`swarm.json` text → overrides named like the `swarm start` flags). `config` is the `config.propose` parameter set; `choices` lists this daemon's harnesses, plugins, evaluators and its default working directory. Read-only: no run is read or changed. Registered by the composition root as a gateway extension; the web cockpit's launch form uses it |
 | `run.snapshot {run_id}` | yes | `{run_id, snapshot_seq, projections}` |
 | `events.read {run_id, after_seq, limit<=1000}` | yes | `{events, last_seq}` |
 | `run.replay {run_id, at_seq?}` | yes | `{run_id, at_seq, last_seq, event, changed, projections}`: the run folded from its log up to `at_seq` (M9, arch §13.4); read-only, no LLM |
@@ -61,7 +63,8 @@ Decisions: [ADR 0016](../adr/0016-approval-gates-execution-timeout-and-per-run-o
 | `daemon.shutdown` | user | `{stopping: true}`, sent before the daemon stops; connections flush queued frames on close. `swarm daemon stop` then waits for the socket to go away and prints `swarmd stopped` |
 | `initialize`, `tools/list`, `tools/call` | `tools/*` yes | MCP shapes |
 
-Envelope bodies omit `actor` (ignored if present). Validation failures are JSON-RPC errors
+`run.plan` rejects an unknown override or an invalid config text with `-32602` (the resolver's
+message, as `swarm start` prints it). Envelope bodies omit `actor` (ignored if present). Validation failures are JSON-RPC errors
 (`-32002`, `data.error` = exception type) and are not logged; authority outcomes (`rejected`,
 `pending_approval`) are normal replies and are logged.
 
@@ -100,10 +103,17 @@ none is running (`swarmd --web-port N`; `0` picks a free port), then prints and 
 browser never sends to a server; the page moves it into `sessionStorage` and strips it from the
 address bar. A swarmd started without the endpoint is reported, with the restart hint.
 
-The page is the TUI's sibling over the same gateway: the same panels (run header, agents,
-pending approvals with approve/deny, objective and budget, evaluations, event feed), a replay
-scrubber (`run.timeline` / `run.replay`), and a palette generated from `registry.describe` with
-a `command.validate` preview. It coalesces snapshot refreshes (at most one per 250 ms) and on a
+The page is the TUI's sibling over the same gateway. The sidebar lists every run from `runs.list`.
+Each opened run is a tab with seven views
+over the same snapshot (overview with approve/deny, results, control plane, blackboard, foldable
+event log, agents, and a palette generated from `registry.describe` with a `command.validate`
+preview) and a replay scrubber (`run.timeline` / `run.replay`) that moves all of them. Without a
+run it shows the **New run** form, which resolves the launch with `run.plan` and then submits the
+`swarm new` + `swarm start` sequence (`run.create`, `objective.propose`, `config.propose`, the
+two approvals) through `command.submit`. Pause / resume / stop are `run.pause`, `run.resume` and
+`run.terminate` envelopes. The page names only those primitives, the two approval ones and
+`agent.heartbeat` (to hide health ticks); anything else goes through the palette. The arch guard
+`tests/arch/test_web_client.py` pins that list and the methods the page may call. It coalesces snapshot refreshes (at most one per 250 ms) and on a
 dropped connection reconnects with backoff and resubscribes with `after_seq=last_seq`.
 
 Security model (ADR 0021): IPv4 loopback bind only; `Host` must be the loopback port (DNS

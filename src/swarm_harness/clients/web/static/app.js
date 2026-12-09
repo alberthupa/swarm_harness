@@ -25,10 +25,20 @@
   const OPEN_KEY = "swarm.openRuns";
   const FEED_ONLY = new Set(["agent.heartbeat", "internal.signal.recorded"]);
   const TABS = ["overview", "results", "control", "blackboard", "events", "agents", "commands"];
-  // The two approval primitives, passed on as data exactly like the TUI's shortcuts.
+  // The primitives behind the page's own buttons, passed on as data exactly like the CLI's and
+  // the TUI's shortcuts: approve / deny, the `swarm new` + `swarm start` sequence, and the
+  // run's lifecycle. Everything else goes through the registry-driven palette.
   const GRANT = "approval.grant";
   const DENY = "approval.deny";
   const CREATE = "run.create";
+  const OBJECTIVE_PROPOSE = "objective.propose";
+  const OBJECTIVE_APPROVE = "objective.approve";
+  const CONFIG_PROPOSE = "config.propose";
+  const CONFIG_APPROVE = "config.approve";
+  const TERMINATE = "run.terminate";
+  const PAUSE = "run.pause";
+  const RESUME = "run.resume";
+  const PLAN_DEBOUNCE_MS = 350;
 
   const $ = (id) => document.getElementById(id);
   const el = (tag, attrs = {}, ...children) => {
@@ -109,6 +119,9 @@
     runs: [], // the last `runs.list`
     openRuns: [], // run ids shown as tabs
     runId: null,
+    screen: "launch", // "launch" (define a run) or "run" (the attached run)
+    launchFor: null, // an existing draft run the launch form will start, or null for a new run
+    choices: null, // what this swarmd can launch (plugins, harnesses), from `run.plan`
     tab: "overview",
     subId: null,
     attachGen: 0,
@@ -177,8 +190,9 @@
   // place) and never the token: the secret stays in this tab's session storage only.
   function syncLocation() {
     const params = new URLSearchParams();
-    if (view.runId) params.set("run", view.runId);
-    if (view.runId && view.tab !== "overview") params.set("tab", view.tab);
+    const onRun = view.runId && view.screen === "run";
+    if (onRun) params.set("run", view.runId);
+    if (onRun && view.tab !== "overview") params.set("tab", view.tab);
     const hash = params.toString();
     history.replaceState(null, "", location.pathname + location.search + (hash ? `#${hash}` : ""));
   }
@@ -193,7 +207,9 @@
       $("app").hidden = false;
       await loadRegistry();
       await refreshRuns();
+      loadChoices().catch(() => {});
       if (view.runId) await attach(view.runId, { resume: view.lastSeq > 0 });
+      else openLaunch();
     } catch (err) {
       if (err && err.code === -32001) {
         view.token = null;
@@ -476,13 +492,13 @@
     const shown = view.runs.filter((r) =>
       !needle || `${r.run_id} ${r.aim || ""} ${r.status}`.toLowerCase().includes(needle));
     $("runs").replaceChildren(...shown.map((run) => {
-      const li = el("li", { class: run.run_id === view.runId ? "sel" : "", title: run.aim || "" },
+      const li = el("li", { class: run.run_id === view.runId && view.screen === "run" ? "sel" : "", title: run.aim || "" },
         el("div", { class: "run-row" },
           el("span", { class: "rid" }, run.run_id), pill(run.status),
-          run.pending_approvals ? pill(`${run.pending_approvals} pending`, "wait") : null),
+          run.pending_approvals && run.status !== "terminated" ? pill(`${run.pending_approvals} pending`, "wait") : null),
         el("div", { class: "run-aim-short" }, run.aim || "(no aim)"),
         el("div", { class: "muted small" }, `${run.approval_mode} · seq ${run.last_seq}`));
-      li.addEventListener("click", () => attach(run.run_id).catch(showError));
+      li.addEventListener("click", () => openRun(run.run_id));
       return li;
     }));
     if (!shown.length) $("runs").append(el("li", { class: "muted none" }, view.runs.length ? "no match" : "no runs yet"));
@@ -493,19 +509,38 @@
     const byId = new Map(view.runs.map((r) => [r.run_id, r]));
     $("run-tabs").replaceChildren(...view.openRuns.map((runId) => {
       const run = byId.get(runId);
-      const tab = el("div", { class: `run-tab${runId === view.runId ? " sel" : ""}`, title: run ? run.aim || "" : "" },
+      const tab = el("div", { class: `run-tab${runId === view.runId && view.screen === "run" ? " sel" : ""}`, title: run ? run.aim || "" : "" },
         el("span", { class: `dot dot-${TONES[run ? run.status : ""] || "dim"}` }),
         el("span", { class: "mono" }, runId),
-        run && run.pending_approvals ? el("span", { class: "badge" }, run.pending_approvals) : null,
+        run && run.pending_approvals && run.status !== "terminated" ? el("span", { class: "badge" }, run.pending_approvals) : null,
         el("button", {
           type: "button", class: "close", title: "close this tab",
           onclick: (e) => { e.stopPropagation(); closeRun(runId).catch(showError); },
         }, "×"));
-      tab.addEventListener("click", () => {
-        if (runId !== view.runId) attach(runId).catch(showError);
-      });
+      tab.addEventListener("click", () => openRun(runId));
       return tab;
-    }));
+    }), el("button", {
+      type: "button", class: `run-tab run-tab-new${view.screen === "launch" ? " sel" : ""}`,
+      onclick: () => openLaunch(),
+    }, "+ New run"));
+  }
+
+  function showScreen(screen) {
+    view.screen = screen;
+    $("launch").hidden = screen !== "launch";
+    $("run").hidden = screen !== "run";
+    syncLocation();
+    renderRuns();
+  }
+
+  // Show a run: attach to it, or just come back to it when it is the attached one.
+  function openRun(runId) {
+    if (runId === view.runId && view.subId) {
+      showScreen("run");
+      render();
+      return;
+    }
+    attach(runId).catch(showError);
   }
 
   function rememberOpenRuns() {
@@ -536,10 +571,7 @@
     await unsubscribe();
     resetRunView();
     view.runId = null;
-    $("run").hidden = true;
-    $("no-run").hidden = false;
-    syncLocation();
-    renderRuns();
+    openLaunch();
   }
 
   function resetRunView() {
@@ -580,10 +612,8 @@
       rememberOpenRuns();
     }
     if (switching) resetRunView();
-    $("no-run").hidden = true;
-    $("run").hidden = false;
-    syncLocation();
-    renderRuns();
+    // A silent reconnect must not pull the reader away from the launch form.
+    if (switching || !resume) showScreen("run");
     if (resume && !switching && view.lastSeq > 0) {
       // Reconnect (arch §14): exact missed events after our cursor, then live push.
       const result = await rpc.call("events.subscribe", { run_id: runId, after_seq: view.lastSeq });
@@ -711,6 +741,23 @@
     render();
   }
 
+  // Open a view and bring one of its panels into sight, so the jump shows even from that view.
+  function showPanel(tab, panelId) {
+    setTab(tab);
+    const card = $(panelId)?.closest(".card") ?? $(panelId);
+    if (!card) return;
+    card.scrollIntoView({ block: "center", behavior: "smooth" });
+    card.classList.remove("flash");
+    void card.offsetWidth; // restart the highlight when it is already running
+    card.classList.add("flash");
+  }
+
+  // The panel each attention-banner button leads to.
+  const PANEL_OF = {
+    "Review": "ov-approvals", "See results": "rs-verdict", "See decisions": "rs-decisions",
+    "Show escalation": "cp-escalations", "Commands": "prim",
+  };
+
   function render() {
     if (!view.runId) return;
     for (const tab of TABS) $(`tab-${tab}`).hidden = tab !== view.tab;
@@ -740,7 +787,8 @@
       evaluations: Object.keys(dict(proj("evaluation").results)).length,
       diagnostics: list(proj("evaluation").diagnostics).length,
       agents: Object.keys(dict(proj("roster").agents)).length,
-      pending: Object.keys(dict(proj("run_state").pending_approvals)).length,
+      // Proposals nobody decided before the run ended no longer wait for anyone.
+      pending: proj("run_state").status === "terminated" ? 0 : Object.keys(dict(proj("run_state").pending_approvals)).length,
     };
   }
 
@@ -761,6 +809,7 @@
       chip("interaction", rs.interaction_protocol ?? "—"),
       chip("decision", rs.decision_protocol ?? "—"),
     ]);
+    renderRunActions(rs);
     $("count-overview").textContent = n.pending ? `${n.pending} pending` : "";
     $("count-overview").classList.toggle("hot", n.pending > 0);
     $("count-results").textContent = n.candidates || "";
@@ -768,6 +817,21 @@
     $("count-blackboard").textContent = n.posts || "";
     $("count-agents").textContent = n.agents || "";
     $("count-events").textContent = view.lastSeq || "";
+  }
+
+  // Pause / resume / stop, for a run that is still going (and only while looking at "now").
+  function renderRunActions(rs) {
+    paint("run-actions", [rs.status, isLive(), view.runId], () => {
+      if (!isLive() || !has(rs.status) || rs.status === "terminated") return [];
+      const act = (label, primitive, cls) => el("button", {
+        type: "button", class: `mini ${cls || ""}`,
+        onclick: () => submit(envelope(primitive, {})).catch(showError),
+      }, label);
+      return [
+        rs.status === "paused" ? act("Resume", RESUME) : rs.status === "running" ? act("Pause", PAUSE) : null,
+        el("button", { type: "button", class: "mini bad", onclick: () => openStop() }, "Stop run…"),
+      ];
+    });
   }
 
   function renderSeq() {
@@ -796,7 +860,8 @@
       const notes = [];
       const note = (tone, text, tab, action) => notes.push(el("div", { class: `note note-${tone}` },
         el("span", { class: "grow" }, text),
-        tab ? el("button", { type: "button", class: "mini", onclick: () => setTab(tab) }, action) : null));
+        typeof tab === "function" ? el("button", { type: "button", class: "mini", onclick: tab }, action)
+          : tab ? el("button", { type: "button", class: "mini", onclick: () => showPanel(tab, PANEL_OF[action] ?? `tab-${tab}`) }, action) : null));
       const terminated = rs.status === "terminated";
       if (!isLive()) note("info", `Viewing the run as of seq ${view.scrubSeq}. Actions are disabled until you go back to live.`);
       const ids = Object.keys(pending);
@@ -819,10 +884,13 @@
       }
       if (escalations.length && !terminated) {
         const last = escalations[escalations.length - 1];
-        note("off", `Escalated to a human (${last.severity ?? "warning"}): ${last.reason ?? ""}`, "control", "Open");
+        note("off", `Escalated to a human (${last.severity ?? "warning"}): ${last.reason ?? ""} ` +
+          "Nothing more is proposed automatically: accept a candidate in Results, or stop the run.",
+          "control", "Show escalation");
       }
       if (!terminated && agents === 0) {
-        note("info", `No agents yet. Launch them from the run's working directory: swarm start ${view.runId}`);
+        note("info", `This run is a draft with no agents yet. Configure and start it here, or run: swarm start ${view.runId}`,
+          isLive() ? () => openLaunch(view.runId) : null, "Configure & start");
       } else if (!terminated && !ctrl.control_policy) {
         note("info", "Manual control: no control policy is active, so nothing proposes phase changes, " +
           "decisions or termination. You finish the run from the command palette.", "commands", "Commands");
@@ -848,7 +916,7 @@
     const ctrl = proj("control");
     const live = isLive();
 
-    paint("ov-approvals", [rs.pending_approvals, live, ctrl.control_policy, rs.approval_mode], () => {
+    paint("ov-approvals", [rs.pending_approvals, live, ctrl.control_policy, rs.approval_mode, rs.status], () => {
       const pending = dict(rs.pending_approvals);
       const ids = Object.keys(pending).sort((a, b) => (pending[a].pending_seq || 0) - (pending[b].pending_seq || 0));
       if (!ids.length) {
@@ -856,11 +924,12 @@
           ? `Nothing waits for approval (approval mode: ${rs.approval_mode ?? "?"}).`
           : "Nothing waits for approval. Manual control — no control policy is active.");
       }
-      return ids.map((cmdId) => {
+      return [rs.status === "terminated"
+        ? el("p", { class: "muted" }, "The run ended before these proposals were decided.") : null, ids.map((cmdId) => {
         const item = pending[cmdId];
         const grant = el("button", { type: "button", class: "ok" }, "Approve");
         const deny = el("button", { type: "button", class: "bad" }, "Deny");
-        grant.disabled = deny.disabled = !live;
+        grant.disabled = deny.disabled = !live || rs.status === "terminated";
         grant.addEventListener("click", () => submit(envelope(GRANT, { command_id: cmdId })).catch(showError));
         deny.addEventListener("click", () => {
           const reason = prompt("Reason for denying?");
@@ -874,7 +943,7 @@
               item.reason ?? "", " · proposed by ", who(item.actor) || "?", " · ",
               seqLink(item.pending_seq), " ", clock(item.pending_at), " · ", el("span", { class: "mono" }, cmdId))),
           grant, deny);
-      });
+      })];
     });
 
     paint("ov-objective", [ctrl.objectives, rs.aim, rs.working_dir], () => {
@@ -888,6 +957,10 @@
         el("p", { class: "muted small" }, `revision ${obj.revision ?? 0}`,
           obj.approved ? ` · approved by ${obj.approved_by ?? "?"}` : obj.revision ? " · not approved yet" : "",
           rs.working_dir ? ` · ${rs.working_dir}` : ""),
+        el("p", {}, el("button", {
+          type: "button", class: "mini", onclick: cloneRun,
+          title: "Open the New run form filled in with this run's aim and configuration",
+        }, "Clone run…")),
       ];
     });
 
@@ -969,7 +1042,11 @@
         seqLink(current.at_seq),
         el("span", { class: "grow" }),
         el("span", { class: "vote vote-yes", title: "approvals" }, `✓ ${Object.keys(approvals).length}`),
-        el("span", { class: `vote ${objections.length ? "vote-no" : "muted"}`, title: "objections" }, `✗ ${objections.length}`)),
+        el("span", { class: `vote ${objections.length ? "vote-no" : "muted"}`, title: "objections" }, `✗ ${objections.length}`),
+        isLive() && proj("run_state").status !== "terminated" ? el("button", {
+          type: "button", class: "mini ok", title: "end the run with this candidate as the accepted result",
+          onclick: () => openStop("accepted", c.candidate_id),
+        }, "Accept & finish…") : null),
       el("p", { class: "body" }, c.summary ?? ""),
       kv([
         ["artifact", c.artifact_ref && el("code", {}, compact(c.artifact_ref))],
@@ -1015,7 +1092,7 @@
     const shared = proj("shared_state");
     const evaluation = proj("evaluation");
 
-    paint("rs-verdict", [rs.status, rs.outcome, rs.termination_reason, selectedId, decisions, cands[selectedId], view.runId], () => {
+    paint("rs-verdict", [rs.status, rs.outcome, rs.termination_reason, selectedId, decisions, cands[selectedId], view.runId, isLive()], () => {
       const latest = decisions[decisions.length - 1];
       const lines = [];
       if (rs.status === "terminated") {
@@ -1037,7 +1114,7 @@
       return lines;
     });
 
-    paint("rs-candidates", [cands, selectedId], () => {
+    paint("rs-candidates", [cands, selectedId, isLive(), rs.status], () => {
       const all = Object.values(cands).sort((a, b) =>
         ((list(a.revisions)[0] || {}).at_seq || 0) - ((list(b.revisions)[0] || {}).at_seq || 0));
       if (!all.length) return empty("No candidate published yet. Agents publish one with candidate.publish.");
@@ -1464,6 +1541,326 @@
     });
   }
 
+  // -- stop a run ---------------------------------------------------------------------------------
+
+  // The stop dialog: outcome (from the registry's enum), the candidate to record, a reason.
+  function openStop(outcome = "aborted", candidateId = null) {
+    const rs = proj("run_state");
+    const spec = view.registry.get(TERMINATE);
+    const param = spec ? spec.params.find((p) => p.name === "outcome") : null;
+    const outcomes = param && param.enum ? param.enum : [outcome];
+    const hints = { accepted: "finish and accept the result", aborted: "cancel or abandon the run" };
+    $("stop-outcome").replaceChildren(...outcomes.map((o) =>
+      el("option", { value: o }, hints[o] ? `${o} — ${hints[o]}` : o)));
+    $("stop-outcome").value = outcomes.includes(outcome) ? outcome : outcomes[0];
+    const decisions = list(proj("control").decisions);
+    const latest = decisions[decisions.length - 1];
+    const preferred = candidateId ?? rs.selected_candidate_id ?? (latest && latest.accepted ? latest.selected_candidate_id : null);
+    const cands = Object.values(dict(proj("candidates").candidates));
+    $("stop-candidate").replaceChildren(
+      el("option", { value: "" }, "none (let the latest accepted decision stand)"),
+      ...cands.map((c) => el("option", { value: c.candidate_id },
+        `${c.candidate_id} · ${c.author_id ?? "?"} · ✓ ${Object.keys(dict(c.approvals)).length}`)));
+    $("stop-candidate").value = preferred && cands.some((c) => c.candidate_id === preferred) ? preferred : "";
+    $("stop-run-id").textContent = view.runId;
+    $("stop-reason").value = "";
+    $("stop-error").textContent = "";
+    syncStopDialog();
+    $("stop-dialog").showModal();
+  }
+
+  function syncStopDialog() {
+    const accepted = $("stop-outcome").value === "accepted";
+    $("stop-candidate-box").hidden = !accepted;
+    $("stop-confirm").textContent = accepted ? "Accept & finish" : "Stop run";
+    $("stop-confirm").className = accepted ? "ok" : "bad";
+  }
+
+  async function confirmStop() {
+    const params = { outcome: $("stop-outcome").value };
+    const reason = $("stop-reason").value.trim();
+    if (reason) params.reason = reason;
+    if (params.outcome === "accepted" && $("stop-candidate").value) params.selected_candidate_id = $("stop-candidate").value;
+    try {
+      const reply = await submit(envelope(TERMINATE, params));
+      if (reply.status === "rejected") {
+        $("stop-error").textContent = reply.reason || "rejected";
+        return;
+      }
+      $("stop-dialog").close();
+      refreshRuns().catch(() => {});
+    } catch (err) {
+      $("stop-error").textContent = err.message || String(err);
+    }
+  }
+
+  // -- launch: define a run and start it ----------------------------------------------------------
+
+  const LAUNCH_FIELDS = ["l-aim", "l-id", "l-mode", "l-cwd", "l-count", "l-harness", "l-model", "l-effort",
+    "l-topology", "l-interaction", "l-decision", "l-policy", "l-permission", "l-config"];
+
+  // What this swarmd can launch, and the defaults an empty form resolves to.
+  async function loadChoices() {
+    const plan = await rpc.call("run.plan", {});
+    view.choices = plan.choices;
+    const fill = (id, values) => $(id).replaceChildren(...list(values).map((v) => el("option", { value: v })));
+    fill("l-harnesses", plan.choices.harnesses);
+    fill("l-topologies", plan.choices.topologies);
+    fill("l-interactions", plan.choices.interactions);
+    fill("l-decisions", plan.choices.decisions);
+    fill("l-policies", [...list(plan.choices.control_policies), "none"]);
+    fill("l-permissions", plan.choices.permission_profiles);
+    const cfg = plan.config;
+    $("l-topology").placeholder = cfg.topology;
+    $("l-interaction").placeholder = cfg.interaction;
+    $("l-decision").placeholder = cfg.decision;
+    $("l-policy").placeholder = cfg.control_policy ?? "none";
+    $("l-permission").placeholder = plan.permission_profile;
+    $("l-count").placeholder = String(cfg.agents.length);
+    $("l-harness").placeholder = cfg.agents[0].harness;
+    $("l-model").placeholder = cfg.agents[0].model;
+    if (!$("l-cwd").value && !view.launchFor) $("l-cwd").value = plan.choices.default_working_dir || "";
+    schedulePlan();
+  }
+
+  // Open the launch form: for a new run, or to configure and start an existing draft.
+  function openLaunch(runId = null) {
+    view.launchFor = runId;
+    const rs = runId ? proj("run_state") : {};
+    $("l-title").textContent = runId ? `Configure & start ${runId}` : "New run";
+    $("l-id").value = runId || "";
+    $("l-id").disabled = $("l-mode").disabled = $("l-cwd").disabled = Boolean(runId);
+    $("l-draft").hidden = Boolean(runId);
+    $("l-start").textContent = runId ? "Start run" : "Create & start";
+    if (runId) {
+      $("l-aim").value = rs.aim || "";
+      $("l-mode").value = rs.approval_mode || "";
+      $("l-cwd").value = rs.working_dir || "";
+    } else if (!$("l-cwd").value && view.choices) {
+      $("l-cwd").value = view.choices.default_working_dir || "";
+    }
+    $("l-steps").replaceChildren();
+    $("l-error").textContent = "";
+    showScreen("launch");
+    schedulePlan();
+  }
+
+  // The settings a run was launched with, as a config file `run.plan` resolves to the same launch.
+  // Per-run values (prompts, working directory) are left out so they are rebuilt for the new run.
+  function cloneConfig(config) {
+    const out = {};
+    for (const key of ["topology", "interaction", "decision", "control_policy", "control_policy_config",
+      "evaluators", "interaction_config", "decision_config"]) {
+      const value = config[key];
+      if (value == null || (typeof value === "object" && !Object.keys(value).length)) continue;
+      out[key] = value;
+    }
+    if (!config.control_policy) out.control_policy = null;
+    const perRun = new Set(["system_prompt", "task_prompt", "cwd", "permission_profile"]);
+    out.agents = list(config.agents).map((agent) => {
+      const spec = {};
+      for (const [key, value] of Object.entries(agent)) {
+        if (key === "options" || value == null || value === "") continue;
+        if (typeof value === "object" && !Object.keys(value).length) continue;
+        spec[key] = value;
+      }
+      const options = Object.fromEntries(Object.entries(dict(agent.options)).filter(([key]) => !perRun.has(key)));
+      if (Object.keys(options).length) spec.options = options;
+      return spec;
+    });
+    const profile = dict(list(config.agents)[0]?.options).permission_profile;
+    if (profile) out.permission_profile = profile;
+    return out;
+  }
+
+  // New run with the same aim, approval mode, working directory and configuration as this one.
+  function cloneRun() {
+    const rs = proj("run_state");
+    const ctrl = proj("control");
+    const configs = list(ctrl.configs);
+    const config = configs.find((c) => c.revision === ctrl.approved_config_revision) ?? configs[configs.length - 1];
+    const source = view.runId;
+    const statement = latestObjective(rs, ctrl).statement || rs.aim || "";
+    openLaunch(null);
+    $("l-title").textContent = `New run (clone of ${source})`;
+    for (const id of LAUNCH_FIELDS) $(id).value = "";
+    $("l-aim").value = statement;
+    $("l-mode").value = rs.approval_mode || "supervised";
+    $("l-cwd").value = rs.working_dir || view.choices?.default_working_dir || "";
+    $("l-agents").replaceChildren();
+    $("l-roster-count").checked = true;
+    $("l-roster-count").dispatchEvent(new Event("change", { bubbles: true }));
+    $("l-file").value = "";
+    $("l-config").value = config ? JSON.stringify(cloneConfig(config), null, 2) : "";
+    schedulePlan();
+  }
+
+  function agentRow(values = {}) {
+    const input = (name, placeholder, listId) => el("input", {
+      "data-k": name, placeholder, autocomplete: "off", list: listId, value: values[name] ?? "",
+    });
+    const row = el("div", { class: "agent-row" },
+      input("agent_id", "id (generated)"), input("harness", "harness", "l-harnesses"),
+      input("model", "model (harness default)"), input("effort", "effort", "l-efforts"),
+      input("role", "role"),
+      el("button", { type: "button", class: "mini", title: "remove", onclick: () => { row.remove(); schedulePlan(); } }, "×"));
+    return row;
+  }
+
+  function launchOverrides() {
+    const over = {};
+    const put = (key, id) => {
+      const v = $(id).value.trim();
+      if (v) over[key] = v;
+    };
+    if ($("l-roster-list").checked) {
+      const agents = [];
+      for (const row of $("l-agents").querySelectorAll(".agent-row")) {
+        const spec = {};
+        for (const input of row.querySelectorAll("input")) {
+          if (input.value.trim()) spec[input.dataset.k] = input.value.trim();
+        }
+        if (Object.keys(spec).length) agents.push(spec);
+      }
+      if (agents.length) over.agents = agents;
+    } else {
+      if ($("l-count").value.trim()) over.count = Number($("l-count").value);
+      put("harness", "l-harness");
+      put("model", "l-model");
+      put("effort", "l-effort");
+    }
+    put("topology", "l-topology");
+    put("interaction", "l-interaction");
+    put("decision", "l-decision");
+    put("control_policy", "l-policy");
+    put("permission_profile", "l-permission");
+    return over;
+  }
+
+  function launchRunId() {
+    if (view.launchFor) return view.launchFor;
+    return $("l-id").value.trim() || null;
+  }
+
+  const planRequest = (runId) => ({
+    run_id: runId || "<run-id>",
+    aim: $("l-aim").value.trim(),
+    working_dir: $("l-cwd").value.trim() || null,
+    config_text: $("l-config").value,
+    overrides: launchOverrides(),
+  });
+
+  let planTimer = null;
+  let planGen = 0;
+  function schedulePlan() {
+    clearTimeout(planTimer);
+    planTimer = setTimeout(() => previewPlan().catch(() => {}), PLAN_DEBOUNCE_MS);
+  }
+
+  // The resolved launch, as swarmd would receive it: what the buttons below will submit.
+  async function previewPlan() {
+    if (view.screen !== "launch" || !rpc.ready) return;
+    const gen = ++planGen;
+    let plan;
+    try {
+      plan = await rpc.call("run.plan", planRequest(launchRunId()));
+    } catch (err) {
+      if (gen !== planGen) return;
+      $("l-error").textContent = err.message || String(err);
+      $("l-preview").classList.add("stale");
+      return;
+    }
+    if (gen !== planGen) return;
+    $("l-error").textContent = "";
+    $("l-preview").classList.remove("stale");
+    const cfg = plan.config;
+    const rules = list(dict(cfg.control_policy_config).rules);
+    $("l-preview").replaceChildren(
+      el("div", { class: "chips" },
+        chip("agents", cfg.agents.length), chip("topology", cfg.topology), chip("interaction", cfg.interaction),
+        chip("decision", cfg.decision), chip("policy", cfg.control_policy ?? "none (manual)"),
+        chip("permissions", plan.permission_profile),
+        chip("approval", $("l-mode").value || "supervised"),
+        list(cfg.evaluators).length ? chip("evaluators", list(cfg.evaluators).map((e) => e.evaluator_id ?? "?").join(", ")) : null),
+      table(["agent", "harness", "model", "effort", "role"], cfg.agents.map((a) =>
+        [authorTag(a.agent_id, "swarm_agent"), a.harness ?? "", a.model ?? "", a.effort ?? "", a.role ?? ""])),
+      rules.length ? fold("launch:rules", `control policy rules (${rules.length})`, () =>
+        table(["rule", "on event", "when", "then"], rules.map((r) => [
+          r.name ?? "?", el("code", {}, r.event_type ?? ""),
+          Object.entries(dict(r.when)).map(([k, v]) => el("div", { class: "mono small" }, `${k} = ${compact(v)}`)),
+          list(r.actions).map((a) => el("div", { class: "mono small" }, actionText(a))),
+        ]), "rules")) : null,
+      fold("launch:config", "full configuration (config.propose parameters)", () => jsonBlock(cfg, 1)));
+  }
+
+  function launchStep(text, tone = "") {
+    $("l-steps").append(el("li", { class: tone }, text));
+  }
+
+  async function launchSubmit(runId, primitive, params) {
+    const reply = await rpc.call("command.submit", { envelope: envelope(primitive, params, "command", runId) });
+    const ok = reply.status === "accepted";
+    launchStep(`${primitive}: ${reply.status}${reply.reason ? ` — ${reply.reason}` : ""}`, ok ? "ok" : "bad");
+    if (!ok) throw new Error(`${primitive} was ${reply.status}${reply.reason ? `: ${reply.reason}` : ""}`);
+    return reply;
+  }
+
+  // The same sequence as `swarm new` + `swarm start`: create, propose objective and config,
+  // approve both (unless the run's approval mode already did).
+  async function launch(start) {
+    $("l-steps").replaceChildren();
+    $("l-error").textContent = "";
+    const existing = view.launchFor;
+    const aim = $("l-aim").value.trim();
+    if (!aim) throw new Error("the aim is empty");
+    const stamp = new Date().toISOString().replace(/[-:T]/g, "").slice(0, 14);
+    const runId = launchRunId() || `run_${stamp}_${crypto.getRandomValues(new Uint16Array(1))[0].toString(16)}`;
+    // Resolve first: a bad config must fail before anything is created.
+    const plan = await rpc.call("run.plan", planRequest(runId));
+    if (!existing) {
+      const params = { aim };
+      if ($("l-mode").value) params.approval_mode = $("l-mode").value;
+      if ($("l-cwd").value.trim()) params.working_dir = $("l-cwd").value.trim();
+      await launchSubmit(runId, CREATE, params);
+    }
+    if (start) {
+      let control = (await rpc.call("run.snapshot", { run_id: runId })).projections.control;
+      const objectives = list(control.objectives);
+      let objectiveRev;
+      if (objectives.length) {
+        objectiveRev = objectives[objectives.length - 1].revision;
+      } else {
+        const reply = await launchSubmit(runId, OBJECTIVE_PROPOSE, { statement: plan.statement });
+        objectiveRev = dict(reply.result).revision ?? 1;
+      }
+      const cfgReply = await launchSubmit(runId, CONFIG_PROPOSE, plan.config);
+      const configRev = dict(cfgReply.result).revision ?? 1;
+      control = (await rpc.call("run.snapshot", { run_id: runId })).projections.control;
+      if (control.approved_objective_revision !== objectiveRev) {
+        await launchSubmit(runId, OBJECTIVE_APPROVE, { revision: objectiveRev });
+      }
+      if (control.approved_config_revision !== configRev) {
+        await launchSubmit(runId, CONFIG_APPROVE, { revision: configRev });
+      }
+    }
+    toast(start ? `${runId} started` : `${runId} created as a draft`, "ok");
+    view.launchFor = null;
+    if (!existing) $("l-aim").value = "";
+    $("l-id").value = "";
+    await attach(runId);
+  }
+
+  function runLaunch(start) {
+    const buttons = [$("l-start"), $("l-draft")];
+    for (const b of buttons) b.disabled = true;
+    launch(start)
+      .catch((err) => {
+        $("l-error").textContent = err.message || String(err);
+        refreshRuns().catch(() => {});
+      })
+      .finally(() => { for (const b of buttons) b.disabled = false; });
+  }
+
   // -- wiring ------------------------------------------------------------------------------------
 
   $("login-form").addEventListener("submit", (e) => {
@@ -1474,21 +1871,45 @@
   });
   $("refresh-runs").addEventListener("click", () => refreshRuns().catch(showError));
   $("run-filter").addEventListener("input", renderRuns);
-  $("new-run").addEventListener("submit", async (e) => {
+  $("open-launch").addEventListener("click", () => openLaunch());
+  $("launch-form").addEventListener("submit", (e) => {
     e.preventDefault();
-    const stamp = new Date().toISOString().replace(/[-:T]/g, "").slice(0, 14);
-    const runId = `run_${stamp}_${crypto.getRandomValues(new Uint16Array(1))[0].toString(16)}`;
-    const params = { aim: $("new-aim").value.trim() };
-    if ($("new-mode").value) params.approval_mode = $("new-mode").value;
-    try {
-      const reply = await submit(envelope(CREATE, params, "command", runId));
-      if (reply.status !== "rejected") {
-        $("new-aim").value = "";
-        await attach(runId);
-      }
-    } catch (err) {
-      showError(err);
-    }
+    runLaunch(true);
+  });
+  $("l-draft").addEventListener("click", () => {
+    if ($("launch-form").reportValidity()) runLaunch(false);
+  });
+  for (const id of LAUNCH_FIELDS) $(id).addEventListener("input", schedulePlan);
+  for (const id of ["l-roster-count", "l-roster-list"]) {
+    $(id).addEventListener("change", () => {
+      const rows = $("l-roster-list").checked;
+      $("l-list-box").hidden = !rows;
+      $("l-count-box").hidden = rows;
+      if (rows && !$("l-agents").children.length) $("l-agents").append(agentRow(), agentRow());
+      schedulePlan();
+    });
+  }
+  $("l-agents").addEventListener("input", schedulePlan);
+  $("l-add-agent").addEventListener("click", () => {
+    $("l-agents").append(agentRow());
+    schedulePlan();
+  });
+  $("l-file").addEventListener("change", async (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    $("l-config").value = await file.text();
+    schedulePlan();
+  });
+  $("l-clear-config").addEventListener("click", () => {
+    $("l-config").value = "";
+    $("l-file").value = "";
+    schedulePlan();
+  });
+  $("stop-outcome").addEventListener("change", syncStopDialog);
+  $("stop-cancel").addEventListener("click", () => $("stop-dialog").close());
+  $("stop-form").addEventListener("submit", (e) => {
+    e.preventDefault();
+    confirmStop();
   });
   $("tabs").addEventListener("click", (e) => {
     const button = e.target.closest("button[data-tab]");
@@ -1543,6 +1964,7 @@
     view.openRuns = [];
   }
   if (view.runId && !view.openRuns.includes(view.runId)) view.openRuns.push(view.runId);
+  if (view.runId) view.screen = "run";
   // Drop the secret from the address bar and history; keep it only for this tab.
   syncLocation();
   if (view.token) connect();

@@ -61,14 +61,14 @@ export SWARM_STATE_DIR=~/.swarm-try     # where swarmd keeps its socket, tokens,
 swarm --session fake daemon start --web-port 0
 swarm new "try swarm harness" --run-id run_try
 swarm runs
-swarm web --run run_try                 # opens the web cockpit in your browser
+swarm web --run run_try                 # opens the web cockpit on that run (no --run: the New run form)
 swarm tui run_try                       # or the terminal cockpit (q to quit)
 swarm daemon stop
 ```
 
 Expected: `daemon start` prints `swarmd started (…/swarmd.sock)`, `new` prints the run id and
-`accepted`, `runs` lists `run_try`, and the web cockpit shows the run with a `run.created`
-event in its feed.
+`accepted`, `runs` lists `run_try`, and the web cockpit shows the run as a draft with a
+`run.created` event in its **Events** view.
 
 The same sequence runs in CI on Linux and macOS against the built wheel:
 `task package:smoke` ([scripts/smoke_install.py](../../scripts/smoke_install.py)).
@@ -100,14 +100,23 @@ To stop all sessions and close a run cleanly:
 swarm run.terminate --run run_demo --outcome accepted --reason "done"
 ```
 
-Approval mode defaults to `supervised`: structural changes wait in the cockpit's *Pending
-approvals* panel (`approve` / `deny`).
+The web cockpit does all of this without the CLI: its **New run** form replaces `swarm new` +
+`swarm start` (same options, same config files), and a running run has **Pause** / **Resume** /
+**Stop run…** buttons. See [minimum-run.md](minimum-run.md#the-same-from-the-browser).
+
+Approval mode defaults to `supervised`: structural changes wait as pending approvals (web:
+**Overview** view, Approve / Deny; TUI: `a` / `d`; CLI: `swarm approvals`, `approval.grant`).
 
 ## The web cockpit
 
 - `swarm web` starts swarmd with its loopback web endpoint if it is not running, then prints
   and opens `http://127.0.0.1:PORT/#token=…`. `--port N` fixes the port; `--no-open` only
-  prints the URL; `--run R` opens a run directly.
+  prints the URL; `--run R` opens a run directly, otherwise the page opens on the **New run**
+  form with every run of this state directory in the sidebar.
+- A run opens as a tab with the views Overview (approvals, objective, budget), Results
+  (candidates, decisions, evaluations, final report), Control plane (dimensions, phases, policy
+  rules), Blackboard, Events (full payloads, foldable), Agents and Commands (any primitive).
+  The replay scrubber shows all of them as of any event.
 - The endpoint binds `127.0.0.1` only and refuses other origins and host names. The token is in
   the URL *fragment*, which the browser never sends to a server; the page keeps it for that tab
   only. Treat the printed URL like a password.
@@ -123,6 +132,8 @@ approvals* panel (`approve` / `deny`).
 | --- | --- |
 | `swarmd.sock` | the control socket (mode 0600, directory 0700) |
 | `tokens/user.token`, `tokens/operator.token` | client tokens (0600) |
+| `tokens/agents/<agent-id>.token` | one token per swarm agent, bound to `swarm_agent:<agent-id>` (0600) |
+| `workspaces/` | per-run git forests, when a run uses the git workspace |
 | `web.json` | the web endpoint's URL and port while it is up (no secret) |
 | `store/` | the event store (SQLite + `events.jsonl`), the source of truth |
 | `ledger.db` | the derived run ledger (rebuildable: `swarm ledger rebuild`) |
@@ -144,5 +155,6 @@ Removing the state directory deletes run history; keep it if you want replay and
 | `'hc' not found on PATH` | Install `hc`, or try with `--session fake`. |
 | `swarmd did not come up` | Run `swarm daemon start --foreground` to see its output. |
 | `AF_UNIX path too long` | Use a shorter `SWARM_STATE_DIR` (macOS limits socket paths to ~104 bytes). |
+| A run still shows `running` after a reboot | Restart swarmd: a run none of whose agent sessions survived is ended as `aborted`. Otherwise stop it with **Stop run…** or `swarm run.terminate --outcome aborted`. |
 | Web page says *reconnecting…* | swarmd stopped; restart it, the page resumes where it left off. |
 | Web page asks for a token | Open the URL printed by `swarm web`, or paste `tokens/user.token`. |

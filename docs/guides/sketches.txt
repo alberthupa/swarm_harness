@@ -1,0 +1,39 @@
+Agents - don't touch it, these are my notes.
+
+swarm daemon stop && swarm daemon start --web-port 0
+swarm new "Solve advent of code day 9 which is described in input.txt" --run-id run_6
+swarm start run_6 --config swarm.yaml
+
+swarm events run_6 --follow
+
+observe: swarm web --run run_6   |   swarm tui run_6
+events:  swarm events run_6 --follow
+
+swarm run.terminate --run run_5 --outcome accepted --selected-candidate-id cand-opencode-1-1 --reason "verified"
+swarm run.terminate --run run_7 --outcome accepted --reason "verified"
+
+
+swarm replay run_7 --projection control
+swarm replay run_7 --projection candidates
+swarm replay run_9 --projection candidates | jq '.candidates | map_values({author: .author_id, summary: .summary, approvals: (.approvals | keys)})'
+
+# answers
+
+
+-------------
+swarm daemon stop && swarm daemon start --web-port 0
+swarm new "Solve advent of code described in input.txt" --run-id run_9 --approval-mode autonomous
+swarm start run_9 --config swarm.yaml
+swarm run.status --run run_9
+swarm events run_9 --follow
+
+swarm web --run run_7 
+
+swarm replay run_7 --projection shared_state
+
+swarm start run_pol_auto --config policy-supervised.yaml
+
+# Wait / watch until `run.terminated` appears:
+swarm events run_pol_auto --follow
+swarm run.status --run run_7
+

@@ -266,6 +266,10 @@ class SwarmClient:
     def runs(self) -> list[dict[str, Any]]:
         return [dict(r) for r in self.call("runs.list")["runs"]]
 
+    def plan_start(self, **params: Any) -> dict[str, Any]:
+        """The launch `swarm start` would submit for these settings (resolved by swarmd)."""
+        return dict(self.call("run.plan", params))
+
     def snapshot(self, run_id: str) -> dict[str, Any]:
         return dict(self.call("run.snapshot", {"run_id": run_id}))
 

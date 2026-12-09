@@ -43,7 +43,7 @@ uv run task check
 | `task test:bench` | Optional tagged benchmark suite (`-m bench`). |
 | `task test:cross` | Optional tagged cross-platform suite (`-m cross`). |
 
-## Running swarmd and the clients (M8–M10)
+## Running swarmd and the clients
 
 ```bash
 # swarmd: SQLite store + socket + tokens under the state dir (default .swarm, env SWARM_STATE_DIR)
@@ -51,6 +51,8 @@ uv run python -m swarm_harness.core.daemon --state-dir .swarm --session fake   #
 
 # CLI (auto-starts swarmd when it is not running; --no-autostart to refuse)
 uv run python -m swarm_harness.clients.cli --session fake new "speed up the parser"
+uv run python -m swarm_harness.clients.cli --session fake start RUN --count 2   # objective + config + agents
+uv run python -m swarm_harness.clients.cli web --no-open       # web cockpit URL (New run form, run tabs)
 uv run python -m swarm_harness.clients.cli help topology.reconfigure
 uv run python -m swarm_harness.clients.cli topology.reconfigure --run RUN --graph mesh
 uv run python -m swarm_harness.clients.cli approvals RUN
@@ -102,6 +104,12 @@ Parquet export needs `pyarrow`. The dev environment includes it. A plain install
 After editing `primitives.yaml`, run `task primitives:gen`: it regenerates the typed domain
 module, `src/swarm_harness/sdk/registry_surface.json`, and `docs/reference/primitives.md`. The
 registry/surface parity guard fails until you do.
+
+The web cockpit (`clients/web/static/`) has no build step. Edit the three files and reload; a
+running swarmd serves them from the source tree in an editable install. `tests/arch/test_web_client.py`
+pins which gateway methods and primitive names `app.js` may use, and the page's CSP forbids inline
+script, style and handlers. A new read-only gateway method for a client goes in
+`core/daemon/serve.py` as an `ExtensionMethod` plus a `SwarmClient` method.
 
 ## Progress logging
 

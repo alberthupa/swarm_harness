@@ -33,10 +33,17 @@ def web_methods(js: str) -> frozenset[str]:
 
 
 def gateway_methods() -> frozenset[str]:
-    """Method names the gateway dispatches on (`method == "x"` / `method in {...}`)."""
+    """Method names the gateway dispatches on (`method == "x"` / `method in {...}`).
+
+    Plus the read-only extension swarmd's composition root registers for every client
+    (`run.plan`, the launch resolution `swarm start` runs locally).
+    """
     source = (SRC / "core" / "api" / "gateway.py").read_text(encoding="utf-8")
     body = source.split("def _call_locked", 1)[1].split("def _extension", 1)[0]
-    return frozenset(re.findall(r'"([A-Za-z_./]+)"', body))
+    serve = (SRC / "core" / "daemon" / "serve.py").read_text(encoding="utf-8")
+    extensions = re.findall(r'"([a-z_.]+)": ExtensionMethod\(', serve)
+    assert extensions == ["run.plan"], extensions
+    return frozenset(re.findall(r'"([A-Za-z_./]+)"', body)) | frozenset(extensions)
 
 
 def sdk_methods() -> frozenset[str]:
@@ -71,9 +78,22 @@ def test_web_client_names_only_the_primitives_the_cli_and_tui_shortcuts_name() -
             for py in (SRC / "clients").rglob("*.py")
         )
     )
-    # Envelopes: the `new` / `approve` / `deny` shortcuts. `agent.heartbeat` is the event type
-    # both cockpits keep out of the panels' refresh (it shares its name with a primitive).
-    assert in_web == {"run.create", "approval.grant", "approval.deny", "agent.heartbeat"}
+    # Envelopes: the `new` / `approve` / `deny` shortcuts, the `swarm start` sequence, and the
+    # run lifecycle buttons (pause / resume / stop). `agent.heartbeat` is the event type both
+    # cockpits keep out of the panels' refresh (it shares its name with a primitive).
+    assert in_web == {
+        "run.create",
+        "approval.grant",
+        "approval.deny",
+        "objective.propose",
+        "objective.approve",
+        "config.propose",
+        "config.approve",
+        "run.terminate",
+        "run.pause",
+        "run.resume",
+        "agent.heartbeat",
+    }
     assert in_web <= in_py_clients
 
 

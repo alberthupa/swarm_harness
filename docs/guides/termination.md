@@ -70,6 +70,18 @@ The full closed loop (as implemented by `rule_table`'s `DEFAULT_ADAPTIVE_RULES` 
 
 ---
 
+**From the web cockpit:** the run header has **Pause** / **Resume** and **Stop run…** (outcome,
+selected candidate, reason → `run.terminate`), and each candidate in the Results view has
+**Accept & finish…**. Every configuration in this guide can also be launched from the cockpit's
+**New run** form by pasting the YAML/JSON into its config box (see
+[minimum-run.md](../runbooks/minimum-run.md#the-same-from-the-browser)).
+
+**After a `swarmd` restart:** a run that has agents but no surviving `hc` session is terminated
+by the daemon itself (`outcome: aborted`, reason `no agent session survived the swarmd restart`).
+Runs whose sessions survived are rebound and continue.
+
+---
+
 ## 3. Case A — Human-controlled run (`--control-policy none`)
 
 To disable automatic policy proposals completely and act as the control plane yourself, opt out
@@ -137,7 +149,9 @@ and termination through `CommandBus`.
 
 ### How to know if and which result was accepted
 
-Run `swarm run.status --run <RUN_ID>` (or check `swarm web --run <RUN_ID>` / `swarm events <RUN_ID>`):
+Run `swarm run.status --run <RUN_ID>` (or `swarm events <RUN_ID>`; in `swarm web --run <RUN_ID>`
+the banner under the run header names the outcome and selected candidate, **Results** shows the
+decisions and **Control plane** the phases and policy rules):
 
 - `control_policy` / `control_mode` — confirms which control policy is driving the run
 - `blackboard_post_count`, `hypothesis_count`, `candidate_count`, `pending_approval_count` — live progress counters

@@ -221,6 +221,86 @@ def test_web_endpoint_binds_ipv4_loopback_only(swarmd: LocalSwarmd) -> None:
             LoopbackWebServer(swarmd.gateway, host=host)
 
 
+@pytest.mark.integration
+def test_run_plan_resolves_a_launch_like_swarm_start_and_a_web_client_can_run_it(
+    swarmd: LocalSwarmd,
+) -> None:
+    """The browser launches a run with the plan swarmd resolves: the CLI's primitives, in order."""
+    yaml_doc = "count: 2\nharness: codex\ncontrol_policy: none\n"
+    with _web(swarmd, token=_token(swarmd)) as web:
+        plan = web.plan_start(run_id=RUN, aim="plan me", working_dir="/w", config_text=yaml_doc)
+        assert plan["statement"] == "plan me"
+        assert [a["agent_id"] for a in plan["config"]["agents"]] == ["codex-1", "codex-2"]
+        choices = plan["choices"]
+        assert {"codex", "opencode"} <= set(choices["harnesses"])
+        assert "mesh" in choices["topologies"] and "majority" in choices["decisions"]
+        assert "peer_review" in choices["interactions"]
+        assert "rule_table" in choices["control_policies"]
+        assert choices["default_working_dir"] == str(swarmd.paths.state_dir.parent)
+        assert web.runs() == [], "planning creates and changes nothing"
+        with pytest.raises(RpcError) as exc:
+            web.plan_start(run_id=RUN, overrides={"count": 0})
+        assert exc.value.code == -32602
+
+        mode = {"approval_mode": "autonomous"}
+        assert web.submit(RUN, "run.create", {"aim": "plan me", **mode})["status"] == "accepted"
+        statement = {"statement": plan["statement"]}
+        assert web.submit(RUN, "objective.propose", statement)["status"] == "accepted"
+        assert web.submit(RUN, "config.propose", plan["config"])["status"] == "accepted"
+        control = web.snapshot(RUN)["projections"]["control"]
+        if control["approved_objective_revision"] != 1:
+            web.submit(RUN, "objective.approve", {"revision": 1})
+        if control["approved_config_revision"] != 1:
+            web.submit(RUN, "config.approve", {"revision": 1})
+        snap = web.snapshot(RUN)["projections"]
+        assert sorted(snap["roster"]["agents"]) == ["codex-1", "codex-2"]
+        assert snap["control"]["control_policy"] is None
+        assert web.runs()[0]["working_dir"] is None  # run.create named none
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("mode", ["supervised", "autonomous"])
+def test_restarted_swarmd_ends_runs_whose_agent_sessions_are_all_gone(
+    tmp_path: Path, mode: str
+) -> None:
+    """Fake sessions die with the daemon: after a restart the run is aborted, not "running"."""
+    state = tmp_path / "state"
+    first = LocalSwarmd(state, session="fake").start()
+    try:
+        with SwarmClient.connect_unix(
+            str(first.paths.socket), token=_token(first), timeout=10
+        ) as user:
+            plan = user.plan_start(run_id=RUN, aim="orphan me", overrides={"count": 2})
+            # In either mode: an autonomous run must not get its whole roster re-spawned.
+            user.submit(RUN, "run.create", {"aim": "orphan me", "approval_mode": mode})
+            user.submit(RUN, "objective.propose", {"statement": plan["statement"]})
+            user.submit(RUN, "config.propose", plan["config"])
+            control = user.snapshot(RUN)["projections"]["control"]
+            if control["approved_objective_revision"] != 1:
+                user.submit(RUN, "objective.approve", {"revision": 1})
+            if control["approved_config_revision"] != 1:
+                user.submit(RUN, "config.approve", {"revision": 1})
+            user.submit("run_draft", "run.create", {"aim": "never started"})
+            assert user.snapshot(RUN)["projections"]["run_state"]["status"] == "running"
+    finally:
+        first.close()
+
+    second = LocalSwarmd(state, session="fake").start()
+    try:
+        with SwarmClient.connect_unix(
+            str(second.paths.socket), token=_token(second), timeout=10
+        ) as user:
+            state_now = user.snapshot(RUN)["projections"]["run_state"]
+            assert (state_now["status"], state_now["outcome"]) == ("terminated", "aborted")
+            assert "restart" in state_now["termination_reason"]
+            events = [e["type"] for e in user.read_events(RUN)]
+            assert "agent.restarted" not in events
+            draft = user.snapshot("run_draft")["projections"]["run_state"]
+            assert draft["status"] != "terminated", "a run with no agents yet is left alone"
+    finally:
+        second.close()
+
+
 # -- T2: static web cockpit --------------------------------------------------------------------
 
 

@@ -111,3 +111,22 @@ secret.
   must add their own authenticated tunnel; the endpoint refuses to bind elsewhere.
 - Windows users need WSL until the named-pipe transport lands.
 - The hand-written WebSocket codec is ours to maintain; it is small, pure and unit-tested.
+
+## Amendment (2026-12-09): the cockpit as a full front end
+
+§3 still holds (static, no build step, same gateway, disposable view); the page is no longer a
+mirror of the TUI panels:
+
+- Opened runs are tabs; each has the views Overview, Results, Control plane, Blackboard, Events
+  (one foldable row per event with the whole payload), Agents and Commands. The replay scrubber
+  moves every view.
+- Without a run the page shows a **New run** form. The launch is resolved by the daemon — the
+  read-only gateway extension `run.plan`, backed by `sdk/run_config.py`, the same resolver
+  `swarm start` uses — so the page carries no copy of the defaults or of the config-file parser.
+  It then submits `run.create`, `objective.propose`, `config.propose` and the two approvals.
+- Run header buttons submit `run.pause`, `run.resume` and `run.terminate`.
+- The arch guard changed accordingly: gateway methods now include the composition root's
+  extensions, and the primitive names the page may contain are an explicit list (the launch and
+  lifecycle primitives above, `approval.grant` / `approval.deny`, `agent.heartbeat`), each of which
+  a Python client also names. The other guards (no inline script/style/handler, no injection
+  sink, never an `actor`) are unchanged.

@@ -155,11 +155,17 @@ That bumps `run_state.recoveries`, and internal command ids become `{run}_r{epoc
 (`kernel/ids.py`), so they cannot collide with stored pre-crash outcomes. Then it:
 
 1. syncs sessions whose state changed while the daemon was down;
-2. reports active agents with no session as `lost`, which the staleness ladder then handles;
-3. executes unanswered `health.check.requested` events;
-4. resumes the gate;
-5. re-runs a lost decision.
+2. with `abandon_orphaned_runs=True` (set by `swarmd`, off for a bare `SwarmDaemon`): a run that
+   has a roster but not one live session left is terminated with the internal `run.abandon`
+   primitive (outcome `aborted`, reason "no agent session survived the swarmd restart") and
+   recovery of that run stops here. Without this the run stayed `running` forever in supervised
+   mode, and in autonomous mode the ladder re-spawned its whole roster on every restart. A run
+   with no agents yet, or one waiting for approval of its own `run.terminate`, is left alone;
+3. reports active agents with no session as `lost`, which the staleness ladder then handles;
+4. executes unanswered `health.check.requested` events;
+5. resumes the gate;
+6. re-runs a lost decision.
 
 `StartupReconciliationReport.recovered_runs[run_id]` gives `epoch`, `rebound_sessions`,
-`lost_agents`, `orphan_sessions` (reported, not stopped), `rearmed_timers`, `restored_plugins`
-and `resumed`. Pass `recover_runs=False` to turn recovery off.
+`lost_agents`, `orphan_sessions` (reported, not stopped), `rearmed_timers`, `restored_plugins`,
+`resumed` and `abandoned`. Pass `recover_runs=False` to turn recovery off.

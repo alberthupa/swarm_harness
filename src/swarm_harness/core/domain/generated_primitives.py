@@ -89,6 +89,7 @@ class PrimitiveName(StrEnum):
     AGENT_USAGE = "agent.usage"
     HEALTH_CHECKED = "health.checked"
     RUN_RECOVERED = "run.recovered"
+    RUN_ABANDON = "run.abandon"
     LIMIT_DETECTED = "limit.detected"
     TREE_RECORDED = "tree.recorded"
     EVALUATION_COMPLETED = "evaluation.completed"
@@ -537,6 +538,10 @@ class RunRecoveredParams(TypedDict, total=False):
     pending_effects: NotRequired[dict[str, Any]]
 
 
+class RunAbandonParams(TypedDict, total=False):
+    reason: Required[str]
+
+
 class LimitDetectedParams(TypedDict, total=False):
     agent_id: Required[str]
     limit_kind: Required[str]
@@ -655,6 +660,7 @@ ALL_PRIMITIVE_NAMES: frozenset[str] = frozenset(
         "agent.usage",
         "health.checked",
         "run.recovered",
+        "run.abandon",
         "limit.detected",
         "tree.recorded",
         "evaluation.completed",
@@ -676,6 +682,7 @@ INTERNAL_PRIMITIVE_NAMES: frozenset[str] = frozenset(
         "health.checked",
         "limit.detected",
         "observe_session",
+        "run.abandon",
         "run.recovered",
         "subrun.report",
         "tree.recorded",
@@ -758,6 +765,7 @@ PRIMITIVE_PARAM_TYPES: Mapping[str, type[Any]] = MappingProxyType(
         "agent.usage": AgentUsageParams,
         "health.checked": HealthCheckedParams,
         "run.recovered": RunRecoveredParams,
+        "run.abandon": RunAbandonParams,
         "limit.detected": LimitDetectedParams,
         "tree.recorded": TreeRecordedParams,
         "evaluation.completed": EvaluationCompletedParams,
@@ -828,6 +836,7 @@ __all__ = [
     "ObserveSessionParams",
     "PairingReplaceParams",
     "PrimitiveName",
+    "RunAbandonParams",
     "RunCreateParams",
     "RunForkParams",
     "RunPauseParams",

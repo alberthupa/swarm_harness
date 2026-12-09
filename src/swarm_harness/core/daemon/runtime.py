@@ -251,6 +251,7 @@ class SwarmDaemon:
         monitor_staleness: bool = True,
         budget_reserve: BudgetReserve | None = None,
         recover_runs: bool = True,
+        abandon_orphaned_runs: bool = False,
         workspace: WorkspacePort | None = None,
         diagnostic_configs: Mapping[str, Mapping[str, Any]] | None = None,
         ledger: LedgerPort | None = None,
@@ -411,6 +412,7 @@ class SwarmDaemon:
                 staleness_monitor=self._staleness_monitor,
                 workspace_manager=self._workspace_manager,
                 approval_gate=self._approval_gate,
+                abandon_orphaned=abandon_orphaned_runs,
             )
             if storage is not None
             else None

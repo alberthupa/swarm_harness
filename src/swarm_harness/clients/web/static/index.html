@@ -34,26 +34,113 @@
       </div>
       <input id="run-filter" type="search" placeholder="filter runs" autocomplete="off">
       <ul id="runs" class="runs"></ul>
-      <details class="new-run">
-        <summary>New run</summary>
-        <form id="new-run">
-          <textarea id="new-aim" rows="3" placeholder="aim" required></textarea>
-          <select id="new-mode">
-            <option value="">approval: default</option>
-            <option value="supervised">supervised</option>
-            <option value="autonomous">autonomous</option>
-            <option value="manual">manual</option>
-          </select>
-          <button type="submit">Create draft</button>
-          <p class="muted small">Creates a draft. Launch its agents from the project directory
-            with <code>swarm start &lt;run-id&gt;</code>.</p>
-        </form>
-      </details>
+      <button id="open-launch" type="button" class="primary">+ New run</button>
     </aside>
 
     <section class="main">
       <nav id="run-tabs" class="run-tabs" aria-label="Open runs"></nav>
-      <div id="no-run" class="muted center">Select a run on the left. Each run opens in its own tab.</div>
+
+      <!-- Launch: define a run and start it (what `swarm new` + `swarm start` do) -->
+      <section id="launch" hidden>
+        <form id="launch-form" class="launch">
+          <div class="card">
+            <h2 id="l-title">New run</h2>
+            <p id="l-sub" class="muted">Define the aim and how the swarm is organised. Empty fields
+              keep the default shown in grey; a pasted config file sits between the two.</p>
+            <label class="field wide"><span>Aim</span>
+              <textarea id="l-aim" rows="3" required
+                placeholder="what the swarm should achieve"></textarea></label>
+            <div class="fields">
+              <label class="field"><span>Run id</span>
+                <input id="l-id" autocomplete="off" placeholder="generated" pattern="[A-Za-z0-9_.\-]+"></label>
+              <label class="field"><span>Approval mode</span>
+                <select id="l-mode">
+                  <option value="">default (supervised)</option>
+                  <option value="supervised">supervised — you approve structural steps</option>
+                  <option value="autonomous">autonomous — the policy runs to the end</option>
+                  <option value="manual">manual — nothing happens without you</option>
+                </select></label>
+              <label class="field grow2"><span>Working directory</span>
+                <input id="l-cwd" autocomplete="off" placeholder="directory the agents work in"></label>
+            </div>
+          </div>
+
+          <div class="card">
+            <h3>Agents</h3>
+            <div class="toolbar">
+              <label class="check"><input type="radio" name="l-roster" id="l-roster-count" value="count" checked> identical agents</label>
+              <label class="check"><input type="radio" name="l-roster" id="l-roster-list" value="list"> one row per agent</label>
+            </div>
+            <div id="l-count-box" class="fields">
+              <label class="field"><span>Count</span>
+                <input id="l-count" type="number" min="1" max="32" placeholder="3"></label>
+              <label class="field"><span>Harness</span>
+                <input id="l-harness" list="l-harnesses" autocomplete="off" placeholder="opencode"></label>
+              <label class="field grow2"><span>Model</span>
+                <input id="l-model" autocomplete="off" placeholder="harness default"></label>
+              <label class="field"><span>Effort</span>
+                <input id="l-effort" list="l-efforts" autocomplete="off" placeholder="—"></label>
+            </div>
+            <div id="l-list-box" hidden>
+              <div id="l-agents"></div>
+              <button id="l-add-agent" type="button" class="mini">+ agent</button>
+            </div>
+            <datalist id="l-harnesses"></datalist>
+            <datalist id="l-efforts">
+              <option value="low"></option><option value="medium"></option>
+              <option value="high"></option><option value="max"></option>
+            </datalist>
+          </div>
+
+          <div class="card">
+            <h3>Protocols</h3>
+            <div class="fields">
+              <label class="field"><span>Topology</span>
+                <input id="l-topology" list="l-topologies" autocomplete="off"></label>
+              <label class="field"><span>Interaction</span>
+                <input id="l-interaction" list="l-interactions" autocomplete="off"></label>
+              <label class="field"><span>Decision</span>
+                <input id="l-decision" list="l-decisions" autocomplete="off"></label>
+              <label class="field"><span>Control policy</span>
+                <input id="l-policy" list="l-policies" autocomplete="off"></label>
+              <label class="field"><span>Permission profile</span>
+                <input id="l-permission" list="l-permissions" autocomplete="off"></label>
+            </div>
+            <datalist id="l-topologies"></datalist>
+            <datalist id="l-interactions"></datalist>
+            <datalist id="l-decisions"></datalist>
+            <datalist id="l-policies"></datalist>
+            <datalist id="l-permissions"></datalist>
+            <p class="muted small">Control policy <code>none</code> means manual control: nothing
+              proposes phase changes, decisions or termination.</p>
+          </div>
+
+          <div class="card">
+            <h3>Config file (optional)</h3>
+            <p class="muted small">Paste or load a <code>swarm.yaml</code> / <code>swarm.json</code>
+              (as for <code>swarm start --config</code>): agents, evaluators,
+              <code>interaction_config</code>, <code>control_policy_config</code>, … Fields filled in
+              above override it.</p>
+            <div class="toolbar">
+              <input id="l-file" type="file" accept=".yaml,.yml,.json,text/plain,application/json">
+              <button id="l-clear-config" type="button" class="mini">Clear</button>
+            </div>
+            <textarea id="l-config" rows="8" spellcheck="false" class="mono"
+              placeholder="count: 3&#10;harness: opencode&#10;decision: majority&#10;control_policy: rule_table"></textarea>
+          </div>
+
+          <div class="card">
+            <h3>What will be launched</h3>
+            <div id="l-preview"></div>
+            <p id="l-error" class="error"></p>
+            <div class="row">
+              <button id="l-start" type="submit" class="primary">Create &amp; start</button>
+              <button id="l-draft" type="button">Create draft only</button>
+            </div>
+            <ol id="l-steps" class="steps"></ol>
+          </div>
+        </form>
+      </section>
 
       <div id="run" hidden>
         <div class="run-head card">
@@ -61,7 +148,10 @@
             <div id="run-aim" class="aim"></div>
             <div id="run-chips" class="chips"></div>
           </div>
-          <div id="run-seq" class="mono muted"></div>
+          <div class="run-side">
+            <div id="run-seq" class="mono muted"></div>
+            <div id="run-actions" class="run-actions"></div>
+          </div>
         </div>
 
         <div id="attention" class="attention"></div>
@@ -188,6 +278,24 @@
       </div>
     </section>
   </main>
+
+  <dialog id="stop-dialog">
+    <form id="stop-form" method="dialog">
+      <h2>Stop run <span id="stop-run-id" class="mono"></span></h2>
+      <p class="muted">Ends the run, stops and removes every agent session, and writes the final
+        report. This cannot be undone.</p>
+      <label class="field wide"><span>Outcome</span><select id="stop-outcome"></select></label>
+      <label class="field wide" id="stop-candidate-box"><span>Selected candidate</span>
+        <select id="stop-candidate"></select></label>
+      <label class="field wide"><span>Reason</span>
+        <input id="stop-reason" autocomplete="off" placeholder="optional"></label>
+      <p id="stop-error" class="error"></p>
+      <div class="row">
+        <button id="stop-confirm" type="submit" class="bad">Stop run</button>
+        <button id="stop-cancel" type="button">Cancel</button>
+      </div>
+    </form>
+  </dialog>
 
   <script src="app.js"></script>
 </body>

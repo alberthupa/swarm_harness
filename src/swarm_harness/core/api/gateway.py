@@ -374,6 +374,7 @@ class ControlGateway:
                     "run_id": str(run_id),
                     "status": rs.status,
                     "aim": rs.aim,
+                    "working_dir": rs.working_dir,
                     "approval_mode": rs.approval_mode.value,
                     "last_seq": self._bus.event_log.last_seq(run_id),
                     "pending_approvals": len(rs.pending_approvals),
