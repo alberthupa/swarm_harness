@@ -8,6 +8,7 @@ import os
 import threading
 import time
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -564,6 +565,346 @@ def test_default_rule_table_surfaces_supervised_approvals_and_status_counts(
         manual_status = json.loads(manual_status_out.getvalue())["result"]
         assert manual_status["control_policy"] is None
         assert "manual" in manual_status["control_mode"]
+    finally:
+        swarmd.stop()
+        loop.join(timeout=3.0)
+        swarmd.close()
+
+
+@pytest.mark.integration
+def test_adaptive_tie_breaker_transforms_to_synthesis_unanimity_and_escalates_on_second_failure(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    state_dir = tmp_path / "state"
+    work_dir = tmp_path / "work"
+    work_dir.mkdir()
+    sessions = FakeSessionAdapter()
+
+    swarmd = LocalSwarmd(state_dir, session="fake", session_port=sessions).start()
+    loop = threading.Thread(target=swarmd.run_until_stopped, daemon=True)
+    loop.start()
+    try:
+        # --- Scenario A (supervised, matching real runs): majority tie -> synthesis
+        #     -> targeted unanimity peer_review -> accepted termination.
+        assert (
+            cli_main(
+                [
+                    "--state-dir",
+                    str(state_dir),
+                    "--no-autostart",
+                    "new",
+                    "Solve AoC Day 9",
+                    "--run-id",
+                    "run_tie_heal",
+                    "--approval-mode",
+                    "supervised",
+                    "--working-dir",
+                    str(work_dir),
+                ],
+                out=io.StringIO(),
+            )
+            == EXIT_OK
+        )
+        assert (
+            cli_main(
+                [
+                    "--state-dir",
+                    str(state_dir),
+                    "--no-autostart",
+                    "start",
+                    "run_tie_heal",
+                    "--count",
+                    "3",
+                ],
+                out=io.StringIO(),
+            )
+            == EXIT_OK
+        )
+
+        monkeypatch.setenv("SWARM_STATE_DIR", str(state_dir.resolve()))
+        monkeypatch.delenv("SWARM_TOKEN", raising=False)
+
+        def _as_agent(aid: str, *argv: str) -> None:
+            monkeypatch.setenv("SWARM_AUTH_FILE", f"agents/{aid}.token")
+            assert cli_main(["--no-autostart", *argv], out=io.StringIO()) == EXIT_OK
+
+        def _pending(run_id: str) -> dict[str, dict[str, Any]]:
+            monkeypatch.delenv("SWARM_AUTH_FILE", raising=False)
+            buf = io.StringIO()
+            assert (
+                cli_main(
+                    [
+                        "--state-dir",
+                        str(state_dir),
+                        "--no-autostart",
+                        "--json",
+                        "approvals",
+                        run_id,
+                    ],
+                    out=buf,
+                )
+                == EXIT_OK
+            )
+            result: dict[str, dict[str, Any]] = json.loads(buf.getvalue())
+            return result
+
+        def _grant_all(run_id: str, *, only_primitives: set[str] | None = None) -> list[str]:
+            monkeypatch.delenv("SWARM_AUTH_FILE", raising=False)
+            granted: list[str] = []
+            for cid, item in sorted(_pending(run_id).items()):
+                prim = str(item.get("primitive", ""))
+                if only_primitives is not None and prim not in only_primitives:
+                    continue
+                assert (
+                    cli_main(
+                        [
+                            "--state-dir",
+                            str(state_dir),
+                            "--no-autostart",
+                            "approval.grant",
+                            "--run",
+                            run_id,
+                            "--command-id",
+                            cid,
+                        ],
+                        out=io.StringIO(),
+                    )
+                    == EXIT_OK
+                )
+                granted.append(prim)
+            return granted
+
+        def _status(run_id: str) -> dict[str, Any]:
+            monkeypatch.delenv("SWARM_AUTH_FILE", raising=False)
+            buf = io.StringIO()
+            assert (
+                cli_main(
+                    [
+                        "--state-dir",
+                        str(state_dir),
+                        "--no-autostart",
+                        "--json",
+                        "run.status",
+                        "--run",
+                        run_id,
+                    ],
+                    out=buf,
+                )
+                == EXIT_OK
+            )
+            res: dict[str, Any] = json.loads(buf.getvalue())["result"]
+            return res
+
+        # Phase 1: all 3 agents publish candidates -> rule_table queues blackboard + peer_review.
+        for aid in ("opencode-1", "opencode-2", "opencode-3"):
+            _as_agent(
+                aid,
+                "candidate.publish",
+                "--run",
+                "run_tie_heal",
+                "--candidate-id",
+                f"cand-{aid}",
+                "--summary",
+                "42",
+            )
+        granted_p2 = _grant_all("run_tie_heal")
+        assert {"topology.reconfigure", "interaction.switch"} <= set(granted_p2)
+        assert _status("run_tie_heal")["interaction_protocol"] == "peer_review"
+        assert _status("run_tie_heal")["phase_count"] == 2
+
+        # Phase 2: create an exact 2-way tie at quorum (matching real supervised runs):
+        # - cand-opencode-2 gets 2 votes (opencode-1 + author opencode-2 -> 1 peer vote, no quorum)
+        # - cand-opencode-1 gets 2 peer votes (opencode-2 + opencode-3 -> quorum met!)
+        # PeerReviewPlugin emits phase.exit_condition_met; rule_table auto-runs decision.request
+        # (non-structural), majority hits a 2-way tie (accepted=False), and rule_table queues
+        # adaptive transformation into Phase 3 (`synthesis`) in pending approvals!
+        for voter, target in (
+            ("opencode-1", "cand-opencode-2"),
+            ("opencode-2", "cand-opencode-2"),
+            ("opencode-2", "cand-opencode-1"),
+            ("opencode-3", "cand-opencode-1"),
+        ):
+            _as_agent(
+                voter,
+                "candidate.approve",
+                "--run",
+                "run_tie_heal",
+                "--candidate-id",
+                target,
+                "--revision",
+                "1",
+            )
+
+        # Tie -> rule_table queued adaptive transformation into Phase 3 (`synthesis`).
+        pending_synth = _pending("run_tie_heal")
+        synth_switches = [
+            cid
+            for cid, item in pending_synth.items()
+            if item.get("primitive") == "interaction.switch"
+            and (item.get("params") or {}).get("protocol") == "synthesis"
+        ]
+        assert len(synth_switches) == 1
+        _grant_all("run_tie_heal", only_primitives={"topology.reconfigure", "interaction.switch"})
+
+        p3 = _status("run_tie_heal")
+        assert p3["interaction_protocol"] == "synthesis"
+        assert p3["phase_count"] == 3
+
+        # Phase 3: opencode-1 publishes a synthesized candidate citing both tied parents.
+        _as_agent(
+            "opencode-1",
+            "candidate.publish",
+            "--run",
+            "run_tie_heal",
+            "--candidate-id",
+            "cand-synth",
+            "--summary",
+            "Synthesized canonical answer: 42",
+            "--parent-candidate-ids",
+            '["cand-opencode-1","cand-opencode-2"]',
+        )
+
+        # rule_table queues decision.switch(unanimity) + targeted peer_review on ["cand-synth"].
+        _grant_all("run_tie_heal", only_primitives={"decision.switch", "interaction.switch"})
+        p4 = _status("run_tie_heal")
+        assert p4["interaction_protocol"] == "peer_review"
+        assert p4["decision_protocol"] == "unanimity"
+        assert p4["phase_count"] == 4
+
+        # Phase 4: partial approval (1/3) must NOT prematurely trigger on old Phase-2 candidates.
+        before_pending = set(_pending("run_tie_heal"))
+        _as_agent(
+            "opencode-1",
+            "candidate.approve",
+            "--run",
+            "run_tie_heal",
+            "--candidate-id",
+            "cand-synth",
+            "--revision",
+            "1",
+        )
+        assert set(_pending("run_tie_heal")) == before_pending
+
+        # Remaining two agents approve cand-synth -> peer_review_quorum_met -> decision.request
+        # auto-runs -> unanimity accepts cand-synth -> rule_table queues run.terminate(accepted)!
+        for aid in ("opencode-2", "opencode-3"):
+            _as_agent(
+                aid,
+                "candidate.approve",
+                "--run",
+                "run_tie_heal",
+                "--candidate-id",
+                "cand-synth",
+                "--revision",
+                "1",
+            )
+        granted_term = _grant_all("run_tie_heal", only_primitives={"run.terminate"})
+        assert granted_term == ["run.terminate"]
+        res = _status("run_tie_heal")
+        assert res["status"] == "terminated"
+        assert res["outcome"] == "accepted"
+        assert res["selected_candidate_id"] == "cand-synth"
+
+        # --- Scenario B: if consensus STILL fails during/after synthesis, rule_table escalates.
+        assert (
+            cli_main(
+                [
+                    "--state-dir",
+                    str(state_dir),
+                    "--no-autostart",
+                    "new",
+                    "Escalation test",
+                    "--run-id",
+                    "run_tie_esc",
+                    "--approval-mode",
+                    "autonomous",
+                    "--working-dir",
+                    str(work_dir),
+                ],
+                out=io.StringIO(),
+            )
+            == EXIT_OK
+        )
+        assert (
+            cli_main(
+                [
+                    "--state-dir",
+                    str(state_dir),
+                    "--no-autostart",
+                    "start",
+                    "run_tie_esc",
+                    "--count",
+                    "2",
+                ],
+                out=io.StringIO(),
+            )
+            == EXIT_OK
+        )
+        for aid in ("opencode-1", "opencode-2"):
+            _as_agent(
+                aid,
+                "candidate.publish",
+                "--run",
+                "run_tie_esc",
+                "--candidate-id",
+                f"c-{aid}",
+                "--summary",
+                "x",
+            )
+        monkeypatch.delenv("SWARM_AUTH_FILE", raising=False)
+        # First failed decision (phase 2) -> switches to synthesis.
+        assert (
+            cli_main(
+                [
+                    "--state-dir",
+                    str(state_dir),
+                    "--no-autostart",
+                    "decision.request",
+                    "--run",
+                    "run_tie_esc",
+                    "--reason",
+                    "no_votes_yet",
+                ],
+                out=io.StringIO(),
+            )
+            == EXIT_OK
+        )
+        assert _status("run_tie_esc")["interaction_protocol"] == "synthesis"
+        # Second failed decision during synthesis -> run.escalated!
+        assert (
+            cli_main(
+                [
+                    "--state-dir",
+                    str(state_dir),
+                    "--no-autostart",
+                    "decision.request",
+                    "--run",
+                    "run_tie_esc",
+                    "--reason",
+                    "still_no_consensus",
+                ],
+                out=io.StringIO(),
+            )
+            == EXIT_OK
+        )
+        esc_snap = io.StringIO()
+        assert (
+            cli_main(
+                [
+                    "--state-dir",
+                    str(state_dir),
+                    "--no-autostart",
+                    "snapshot",
+                    "run_tie_esc",
+                ],
+                out=esc_snap,
+            )
+            == EXIT_OK
+        )
+        escalations = json.loads(esc_snap.getvalue())["projections"]["control"]["escalations"]
+        assert len(escalations) == 1
+        assert "adaptive synthesis" in escalations[0]["reason"]
     finally:
         swarmd.stop()
         loop.join(timeout=3.0)

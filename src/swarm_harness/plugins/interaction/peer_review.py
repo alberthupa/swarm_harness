@@ -76,6 +76,7 @@ class PeerReviewPlugin:
                     "quorum": {"type": "integer", "minimum": 1},
                     "require_zero_unresolved_objections": {"type": "boolean"},
                     "count_author_approval": {"type": "boolean"},
+                    "candidate_ids": {"type": "array"},
                     "clock_interval_seconds": {"type": "number", "exclusiveMinimum": 0},
                     "clock_text": {"type": "string"},
                 },
@@ -104,17 +105,24 @@ class PeerReviewPlugin:
         raw_quorum = config.get("quorum")
         quorum = max(1, int(raw_quorum)) if raw_quorum is not None else None
         require_zero_obj = bool(config.get("require_zero_unresolved_objections", True))
+        raw_targets = config.get("candidate_ids")
+        target_ids = (
+            tuple(sorted({str(cid) for cid in raw_targets if str(cid).strip()}))
+            if isinstance(raw_targets, (list, tuple)) and raw_targets
+            else ()
+        )
         self._configs[ctx.run_id] = {
             "quorum": quorum,
             "require_zero_unresolved_objections": require_zero_obj,
             "count_author_approval": bool(config.get("count_author_approval", False)),
+            "candidate_ids": target_ids,
             "clock_text": str(config.get("clock_text", _DEFAULT_CLOCK_TEXT)),
         }
         self._exits[ctx.run_id] = set()
 
         raw_cands = ctx.state.get("candidates", {})
         cand_map = raw_cands if isinstance(raw_cands, Mapping) else {}
-        cand_ids = sorted(str(cid) for cid in cand_map)
+        cand_ids = list(target_ids) if target_ids else sorted(str(cid) for cid in cand_map)
 
         directives: list[Effect] = []
         for agent_id in _active_agents(ctx.state):
@@ -139,6 +147,7 @@ class PeerReviewPlugin:
                 "quorum": None,
                 "require_zero_unresolved_objections": True,
                 "count_author_approval": False,
+                "candidate_ids": (),
                 "clock_text": _DEFAULT_CLOCK_TEXT,
             },
         )
@@ -207,9 +216,13 @@ class PeerReviewPlugin:
 
         raw_cands = ctx.state.get("candidates", {})
         cand_map = raw_cands if isinstance(raw_cands, Mapping) else {}
+        raw_targets = cfg.get("candidate_ids") or ()
+        target_set = set(raw_targets) if raw_targets else None
 
         for cid, rec in sorted(cand_map.items()):
             if not isinstance(rec, Mapping):
+                continue
+            if target_set is not None and str(cid) not in target_set:
                 continue
             current_rev = int(rec.get("current_revision", 0))
             author = _revision_author(rec, current_rev)

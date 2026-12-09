@@ -34,9 +34,11 @@ _KNOWN_EFFORTS: frozenset[str] = frozenset(
 def _default_no_eval_rules() -> list[dict[str, Any]]:
     """Adaptive `rule_table` transitions when no independent evaluators are configured.
 
-    Skips `evaluation.request` (which requires a configured evaluator) and drives:
-    `independent_exploration` / `deliberation` -> `blackboard` + `peer_review`
-    -> `decision.request` -> `run.terminate(outcome="accepted")`.
+    Drives `independent_exploration` / `deliberation` -> `blackboard` + `peer_review`
+    -> `decision.request` -> `run.terminate(outcome="accepted")`. If the decision does not
+    accept a winner (e.g. a tie or unmet quorum), adaptively transforms the swarm into a
+    `synthesis` phase to merge tied candidates into one canonical candidate, followed by a
+    targeted `unanimity` peer review, and escalates to the human if consensus still fails.
     """
     return [
         {
@@ -75,8 +77,81 @@ def _default_no_eval_rules() -> list[dict[str, Any]]:
                     "params": {"reason": "peer_review_completed"},
                 },
             ],
-            "once": True,
+            "once": False,
             "justification": "Peer review exit condition met; run decision protocol",
+        },
+        {
+            "name": "decision_failed_to_synthesis",
+            "event_type": "decision.completed",
+            "when": {"decision_accepted": False, "phase_count_lte": 2},
+            "actions": [
+                {"primitive": "topology.reconfigure", "params": {"graph": "blackboard"}},
+                {"primitive": "interaction.switch", "params": {"protocol": "synthesis"}},
+            ],
+            "once": True,
+            "justification": (
+                "Decision did not accept a single winner; switch to synthesis to merge candidates"
+            ),
+        },
+        {
+            "name": "synthesis_to_peer_review",
+            "event_type": "phase.exit_condition_met",
+            "when": {"interaction_protocol": "synthesis"},
+            "actions": [
+                {"primitive": "decision.switch", "params": {"protocol": "unanimity"}},
+                {
+                    "primitive": "interaction.switch",
+                    "params": {
+                        "protocol": "peer_review",
+                        "config": {
+                            "candidate_ids": ["$candidate_id"],
+                            "count_author_approval": True,
+                        },
+                    },
+                },
+            ],
+            "once": True,
+            "justification": (
+                "Synthesis candidate published; switch to unanimous peer review on the synthesis"
+            ),
+        },
+        {
+            "name": "decision_failed_to_escalate",
+            "event_type": "decision.completed",
+            "when": {"decision_accepted": False, "phase_count_gte": 3},
+            "actions": [
+                {
+                    "primitive": "escalate",
+                    "params": {
+                        "reason": (
+                            "Decision protocol did not reach consensus after adaptive synthesis; "
+                            "human intervention required"
+                        ),
+                        "severity": "warning",
+                    },
+                },
+            ],
+            "once": True,
+            "justification": "Consensus still not reached after adaptive synthesis; escalate",
+        },
+        {
+            "name": "synthesis_decision_failed_to_escalate",
+            "event_type": "decision.completed",
+            "when": {"decision_accepted": False, "interaction_protocol": "synthesis"},
+            "actions": [
+                {
+                    "primitive": "escalate",
+                    "params": {
+                        "reason": (
+                            "Decision protocol did not reach consensus during adaptive synthesis; "
+                            "human intervention required"
+                        ),
+                        "severity": "warning",
+                    },
+                },
+            ],
+            "once": True,
+            "justification": "Consensus failed during synthesis; escalate to human",
         },
         {
             "name": "accepted_decision_to_terminate",

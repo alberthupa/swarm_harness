@@ -70,6 +70,7 @@ class _Track:
 class _RunTrack:
     phase_started_at: float
     phase_exit_met: bool = False
+    peer_review_targets: tuple[str, ...] = ()
     agents: dict[str, _Track] = field(default_factory=dict)
 
 
@@ -127,17 +128,25 @@ class StalenessMonitor:
         now = self._bus.clock.monotonic()
         limited: set[str] = set()
         phase_exit_met = False
+        peer_review_targets: tuple[str, ...] = ()
         for ev in self._bus.event_log.events(run_id):
             aid = str(ev.payload.get("agent_id", ""))
             if ev.type == "limit.detected":
                 limited.add(aid)
             elif ev.type in {"agent.restarted", "pairing.replaced", "agent.killed"}:
                 limited.discard(aid)
-            elif ev.type in {"phase.started", "interaction.switched"}:
+            elif ev.type == "phase.started":
                 phase_exit_met = False
+            elif ev.type == "interaction.switched":
+                phase_exit_met = False
+                peer_review_targets = self._extract_peer_review_targets(ev.payload)
             elif ev.type == "phase.exit_condition_met":
                 phase_exit_met = True
-        run = _RunTrack(phase_started_at=now, phase_exit_met=phase_exit_met)
+        run = _RunTrack(
+            phase_started_at=now,
+            phase_exit_met=phase_exit_met,
+            peer_review_targets=peer_review_targets,
+        )
         for aid, rec in sorted(proj.roster.agents.items()):
             if parse_agent_state(rec.status) not in ACTIVE_AGENT_STATES:
                 continue
@@ -260,6 +269,7 @@ class StalenessMonitor:
         if etype == "interaction.switched":
             if run_id in self._runs:
                 self._runs[run_id].phase_exit_met = False
+                self._runs[run_id].peer_review_targets = self._extract_peer_review_targets(payload)
             return
         if etype == "agent.spawned":
             spawn_run = self._runs.setdefault(run_id, _RunTrack(phase_started_at=now))
@@ -426,6 +436,18 @@ class StalenessMonitor:
     # --- detectors -------------------------------------------------------------------------
 
     @staticmethod
+    def _extract_peer_review_targets(payload: Mapping[str, Any]) -> tuple[str, ...]:
+        if payload.get("protocol") != "peer_review":
+            return ()
+        cfg = payload.get("config")
+        if not isinstance(cfg, Mapping):
+            return ()
+        raw = cfg.get("candidate_ids")
+        if not isinstance(raw, (list, tuple)):
+            return ()
+        return tuple(str(cid) for cid in raw if str(cid).strip())
+
+    @staticmethod
     def _require_hypothesis(proj: RunProjectionSet) -> bool:
         approved_rev = proj.control.approved_config_revision
         cfg = None
@@ -463,7 +485,12 @@ class StalenessMonitor:
                 )
             return True
         if protocol == "peer_review" and candidates:
-            for rec in candidates.values():
+            target_recs = (
+                [candidates[cid] for cid in run.peer_review_targets if cid in candidates]
+                if run.peer_review_targets
+                else list(candidates.values())
+            )
+            for rec in target_recs:
                 stances = resolve_revision_stances(rec.to_dict())
                 if agent_id in stances.approvers and agent_id not in stances.objectors:
                     return True

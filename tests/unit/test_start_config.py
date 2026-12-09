@@ -42,7 +42,14 @@ def test_default_start_config_is_three_opencode_deepseek_agents() -> None:
     rule_names = [r["name"] for r in cfg.control_policy_config["rules"]]
     assert "explore_to_peer_review" in rule_names
     assert "peer_review_to_decision" in rule_names
+    assert "decision_failed_to_synthesis" in rule_names
+    assert "synthesis_to_peer_review" in rule_names
+    assert "decision_failed_to_escalate" in rule_names
     assert "accepted_decision_to_terminate" in rule_names
+    pr_rule = next(
+        r for r in cfg.control_policy_config["rules"] if r["name"] == "peer_review_to_decision"
+    )
+    assert pr_rule["once"] is False
 
     pr = resolve_start_config(cli_interaction="peer_review")
     assert pr.interaction_config is None

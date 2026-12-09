@@ -285,3 +285,39 @@ def test_hybrid_policy_vets_agent_proposals_and_handles_recommendations() -> Non
         primitive=Primitive(name="run.terminate", params={"outcome": "accepted"}),
     )
     assert disallowed == ()
+
+
+@pytest.mark.unit
+def test_rule_table_recursively_resolves_candidate_placeholder_in_nested_config() -> None:
+    rules = (
+        PolicyRule(
+            name="synth_to_targeted_review",
+            event_type="phase.exit_condition_met",
+            when={"interaction_protocol": "synthesis"},
+            actions=(
+                {
+                    "primitive": "interaction.switch",
+                    "params": {
+                        "protocol": "peer_review",
+                        "config": {
+                            "candidate_ids": ["$candidate_id"],
+                            "count_author_approval": True,
+                        },
+                    },
+                },
+            ),
+            once=True,
+        ),
+    )
+    ev = _ev(
+        "phase.exit_condition_met",
+        {"protocol": "synthesis", "candidate_id": "cand-synth-1"},
+        seq=10,
+    )
+    proposals = evaluate_rule_table(rules, {"interaction_protocol": "synthesis"}, ev)
+    assert len(proposals) == 1
+    assert proposals[0].primitive.name == "interaction.switch"
+    assert dict(proposals[0].primitive.params) == {
+        "protocol": "peer_review",
+        "config": {"candidate_ids": ["cand-synth-1"], "count_author_approval": True},
+    }

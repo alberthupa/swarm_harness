@@ -123,8 +123,10 @@ swarm run.terminate --run <RUN_ID> --outcome aborted --reason "cancelled by user
 By default, `swarm start <run-id>` activates `control_policy: rule_table`:
 
 - **Without `evaluators` configured:** `swarm start` defaults `decision` to `majority` and loads
-  evaluator-free adaptive rules (`independent_exploration` → `blackboard` + `peer_review` →
-  `decision.request` → `run.terminate(outcome="accepted")`).
+  evaluator-free adaptive rules:
+  1. `independent_exploration` → `blackboard` + `peer_review` → `decision.request` → `run.terminate(outcome="accepted")`.
+  2. **Adaptive tie-breaker:** if `decision.completed` returns `accepted == false` (e.g. a tie or unmet quorum in Phase 2), `rule_table` automatically transforms the swarm into a **`synthesis`** phase (directing agents to merge the tied candidates into one canonical candidate citing `parent_candidate_ids`), then switches to a targeted **`unanimity`** `peer_review` on that synthesized candidate.
+  3. **Human escalation fallback:** if consensus still fails after the adaptive synthesis retry (`phase_count >= 3`), `rule_table` emits **`escalate`** (`run.escalated`) instead of idling silently.
 - **With `evaluators` configured:** `swarm start` defaults `decision` to `best_of_n` and uses
   `rule_table`'s full `DEFAULT_ADAPTIVE_RULES` (inserting `evaluation.request(category="artifact")`
   before `decision.request`).

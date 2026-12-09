@@ -198,7 +198,12 @@ def _rule_matches(rule: PolicyRule, state: Mapping[str, Any], event: Event) -> b
         return False
 
     if "interaction_protocol" in when:
-        current_proto = event.payload.get("protocol") or state.get("interaction_protocol")
+        event_proto = (
+            event.payload.get("protocol")
+            if event.type in {"interaction.switched", "phase.exit_condition_met"}
+            else None
+        )
+        current_proto = event_proto or state.get("interaction_protocol")
         if current_proto != when["interaction_protocol"]:
             return False
 
@@ -251,6 +256,35 @@ def _rule_matches(rule: PolicyRule, state: Mapping[str, Any], event: Event) -> b
     return True
 
 
+def _resolve_placeholder(
+    val: Any,
+    state: Mapping[str, Any],
+    event: Event,
+) -> tuple[bool, Any]:
+    """Recursively substitute `$candidate_id` / `$selected_candidate_id` in action params."""
+    if val == "$selected_candidate_id":
+        cand = event.payload.get("selected_candidate_id") or state.get("selected_candidate_id")
+        return (True, str(cand)) if cand is not None else (False, None)
+    if val == "$candidate_id":
+        cand = event.payload.get("candidate_id")
+        return (True, str(cand)) if cand is not None else (False, None)
+    if isinstance(val, Mapping):
+        nested: dict[str, Any] = {}
+        for k, v in val.items():
+            ok, resolved_v = _resolve_placeholder(v, state, event)
+            if ok:
+                nested[str(k)] = resolved_v
+        return True, nested
+    if isinstance(val, (list, tuple)):
+        items: list[Any] = []
+        for elem in val:
+            ok, resolved_elem = _resolve_placeholder(elem, state, event)
+            if ok:
+                items.append(resolved_elem)
+        return True, items
+    return True, copy.deepcopy(val)
+
+
 def _resolve_action_params(
     raw_params: Mapping[str, Any],
     state: Mapping[str, Any],
@@ -258,16 +292,9 @@ def _resolve_action_params(
 ) -> dict[str, Any]:
     resolved: dict[str, Any] = {}
     for key, val in raw_params.items():
-        if val == "$selected_candidate_id":
-            cand = event.payload.get("selected_candidate_id") or state.get("selected_candidate_id")
-            if cand is not None:
-                resolved[key] = str(cand)
-        elif val == "$candidate_id":
-            cand = event.payload.get("candidate_id")
-            if cand is not None:
-                resolved[key] = str(cand)
-        else:
-            resolved[key] = copy.deepcopy(val)
+        ok, resolved_val = _resolve_placeholder(val, state, event)
+        if ok:
+            resolved[key] = resolved_val
     return resolved
 
 
