@@ -212,7 +212,15 @@ class PeerReviewPlugin:
                 self._exits[ctx.run_id] = set()
             return ()
 
-        if event.type not in {"candidate.approved", "candidate.objected"}:
+        if event.type not in {
+            "candidate.approved",
+            "candidate.objected",
+            "agent.killed",
+            "agent.exited",
+        }:
+            return ()
+
+        if not active:
             return ()
 
         cfg = self._config(ctx.run_id)
@@ -276,8 +284,10 @@ class PeerReviewPlugin:
                 continue
 
             peer_pool = [a for a in active if count_author or a != author]
+            if not peer_pool:
+                continue
             needed_quorum = (
-                int(configured_quorum) if configured_quorum is not None else max(1, len(peer_pool))
+                int(configured_quorum) if configured_quorum is not None else len(peer_pool)
             )
 
             stances = resolve_revision_stances(rec, revision=current_rev)

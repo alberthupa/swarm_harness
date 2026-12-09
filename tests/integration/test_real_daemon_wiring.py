@@ -1141,3 +1141,170 @@ def test_concurrent_synthesis_race_and_distinct_author_exploration_resolve_clean
         swarmd.stop()
         loop.join(timeout=3.0)
         swarmd.close()
+
+
+@pytest.mark.integration
+def test_killing_hung_agent_unblocks_independent_exploration_and_peer_review(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Killing an unresponsive agent immediately re-evaluates phase exit in both protocols."""
+    state_dir = tmp_path / "state"
+    work_dir = tmp_path / "work"
+    work_dir.mkdir()
+    sessions = FakeSessionAdapter()
+
+    swarmd = LocalSwarmd(state_dir, session="fake", session_port=sessions).start()
+    loop = threading.Thread(target=swarmd.run_until_stopped, daemon=True)
+    loop.start()
+    try:
+        assert (
+            cli_main(
+                [
+                    "--state-dir",
+                    str(state_dir),
+                    "--no-autostart",
+                    "new",
+                    "Find Jan 2027 AI conferences",
+                    "--run-id",
+                    "run_kill_unblock",
+                    "--approval-mode",
+                    "autonomous",
+                    "--working-dir",
+                    str(work_dir),
+                ],
+                out=io.StringIO(),
+            )
+            == EXIT_OK
+        )
+        assert (
+            cli_main(
+                [
+                    "--state-dir",
+                    str(state_dir),
+                    "--no-autostart",
+                    "start",
+                    "run_kill_unblock",
+                    "--agent",
+                    "ds:opencode",
+                    "--agent",
+                    "ergo:opencode",
+                    "--agent",
+                    "nemotron:opencode",
+                    "--agent",
+                    "ling:opencode",
+                ],
+                out=io.StringIO(),
+            )
+            == EXIT_OK
+        )
+
+        monkeypatch.setenv("SWARM_STATE_DIR", str(state_dir.resolve()))
+        monkeypatch.delenv("SWARM_TOKEN", raising=False)
+
+        def _as_agent(aid: str, *argv: str) -> None:
+            monkeypatch.setenv("SWARM_AUTH_FILE", f"agents/{aid}.token")
+            assert cli_main(["--no-autostart", *argv], out=io.StringIO()) == EXIT_OK
+
+        def _status() -> dict[str, Any]:
+            monkeypatch.delenv("SWARM_AUTH_FILE", raising=False)
+            buf = io.StringIO()
+            assert (
+                cli_main(
+                    [
+                        "--state-dir",
+                        str(state_dir),
+                        "--no-autostart",
+                        "--json",
+                        "run.status",
+                        "--run",
+                        "run_kill_unblock",
+                    ],
+                    out=buf,
+                )
+                == EXIT_OK
+            )
+            res: dict[str, Any] = json.loads(buf.getvalue())["result"]
+            return res
+
+        # 3 of 4 agents publish candidates; `ling` hangs -> still in independent_exploration.
+        for aid in ("ds", "ergo", "nemotron"):
+            _as_agent(
+                aid,
+                "candidate.publish",
+                "--run",
+                "run_kill_unblock",
+                "--candidate-id",
+                f"cand-{aid}",
+                "--summary",
+                "WACV 2027",
+            )
+        assert _status()["interaction_protocol"] == "independent_exploration"
+
+        # Kill hung `ling` -> remaining 3/3 active agents already published -> Phase 2 peer_review!
+        monkeypatch.delenv("SWARM_AUTH_FILE", raising=False)
+        assert (
+            cli_main(
+                [
+                    "--state-dir",
+                    str(state_dir),
+                    "--no-autostart",
+                    "agent.kill",
+                    "--run",
+                    "run_kill_unblock",
+                    "--agent-id",
+                    "ling",
+                    "--reason",
+                    "recovery: unresponsive",
+                ],
+                out=io.StringIO(),
+            )
+            == EXIT_OK
+        )
+        assert _status()["interaction_protocol"] == "peer_review"
+        assert _status()["phase_count"] == 2
+
+        # Phase 2 (3 active agents: ds, ergo, nemotron). `ds` and `ergo` approve `cand-ergo`
+        # (1 of 2 non-author peers -> waiting on `nemotron`).
+        for voter in ("ds", "ergo"):
+            _as_agent(
+                voter,
+                "candidate.approve",
+                "--run",
+                "run_kill_unblock",
+                "--candidate-id",
+                "cand-ergo",
+                "--revision",
+                "1",
+            )
+        assert _status()["status"] == "running"
+
+        # Kill hung `nemotron` -> remaining peer pool for `cand-ergo` is [ds] (1/1 approved),
+        # so peer_review immediately reaches quorum -> majority accepts `cand-ergo` (2/2) -> done!
+        monkeypatch.delenv("SWARM_AUTH_FILE", raising=False)
+        assert (
+            cli_main(
+                [
+                    "--state-dir",
+                    str(state_dir),
+                    "--no-autostart",
+                    "agent.kill",
+                    "--run",
+                    "run_kill_unblock",
+                    "--agent-id",
+                    "nemotron",
+                    "--reason",
+                    "recovery: unresponsive",
+                ],
+                out=io.StringIO(),
+            )
+            == EXIT_OK
+        )
+        final = _status()
+        assert final["status"] == "terminated"
+        assert final["outcome"] == "accepted"
+        assert final["selected_candidate_id"] == "cand-ergo"
+    finally:
+        swarmd.stop()
+        loop.join(timeout=3.0)
+        swarmd.close()

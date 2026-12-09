@@ -83,10 +83,12 @@ class IndependentExplorationPlugin:
     def on_activate(self, ctx: PluginContext, config: Mapping[str, Any]) -> Effects:
         active = _active_agents(ctx.state)
         default_min = max(1, len(active))
-        min_proposals = int(config.get("min_proposals", default_min))
+        explicit_min = config.get("min_proposals") is not None
+        min_proposals = int(config["min_proposals"]) if explicit_min else default_min
         require_hypothesis = bool(config.get("require_hypothesis", True))
         self._configs[ctx.run_id] = {
             "min_proposals": max(1, min_proposals),
+            "explicit_min": explicit_min,
             "require_hypothesis": require_hypothesis,
         }
         self._exit_emitted[ctx.run_id] = False
@@ -142,7 +144,15 @@ class IndependentExplorationPlugin:
                 ),
             )
 
-        if event.type not in {"candidate.published", "hypothesis.added"}:
+        if event.type not in {
+            "candidate.published",
+            "hypothesis.added",
+            "agent.killed",
+            "agent.exited",
+        }:
+            return ()
+
+        if not cand_map:
             return ()
 
         distinct_authors = {
@@ -151,10 +161,14 @@ class IndependentExplorationPlugin:
             if isinstance(rec, Mapping)
         }
         active = _active_agents(ctx.state)
-        needed_authors = min(min_proposals, len(active)) if active else min_proposals
-        if len(cand_map) < min_proposals or len(distinct_authors) < needed_authors:
+        explicit_min = bool(cfg.get("explicit_min", False))
+        effective_min = (
+            min_proposals if explicit_min or not active else max(1, min(min_proposals, len(active)))
+        )
+        needed_authors = min(effective_min, len(active)) if active else effective_min
+        if len(cand_map) < effective_min or len(distinct_authors) < needed_authors:
             return ()
-        if require_hypothesis and len(open_hyps) < min_proposals:
+        if require_hypothesis and len(open_hyps) < effective_min:
             return ()
 
         self._exit_emitted[ctx.run_id] = True
