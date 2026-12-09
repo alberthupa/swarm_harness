@@ -294,6 +294,10 @@ def build_parser(surface: RegistrySurface | None = None) -> argparse.ArgumentPar
         help="decision protocol (default: best_of_n)",
     )
     start.add_argument(
+        "--control-policy",
+        help="control policy plugin (e.g. rule_table, static, hybrid; default: none)",
+    )
+    start.add_argument(
         "--permission-profile",
         choices=("default", "read_only", "workspace_write", "auto_workspace", "full_access"),
         help="harness permission profile (default: auto_workspace)",
@@ -942,6 +946,7 @@ def _start_run(client: SwarmClient, args: argparse.Namespace, out: TextIO) -> in
             cli_topology=args.topology,
             cli_interaction=args.interaction,
             cli_decision=args.decision,
+            cli_control_policy=args.control_policy,
             cli_permission_profile=args.permission_profile,
             cli_objective=args.objective,
         )
@@ -996,6 +1001,10 @@ def _start_run(client: SwarmClient, args: argparse.Namespace, out: TextIO) -> in
     }
     if resolved.control_policy is not None:
         cfg_params["control_policy"] = resolved.control_policy
+    if resolved.control_policy_config is not None:
+        cfg_params["control_policy_config"] = dict(resolved.control_policy_config)
+    if resolved.evaluators is not None:
+        cfg_params["evaluators"] = [dict(e) for e in resolved.evaluators]
     if resolved.interaction_config is not None:
         cfg_params["interaction_config"] = dict(resolved.interaction_config)
     if resolved.decision_config is not None:

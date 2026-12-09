@@ -193,6 +193,10 @@ swarm start run_min -c swarm.json --permission-profile full_access
 | **Stop multiple agents** | `swarm agents.reduce` | `--run RUN_ID` *(req)*<br>`--agent-ids '["id1","id2"]'` *(req)*<br>`--reason STRING` *(opt)* | Batch version of `agent.kill`. |
 | **Stop `swarmd` daemon** | `swarm daemon stop` | *(none; uses `--state-dir`)* | Shuts down `swarmd`. Active `hc` sessions have `outlive_parent=True`, so stopping `swarmd` does **not** terminate runs or kill agents. |
 
+*(For how `run.terminate`, decision acceptance, and control policies like `rule_table`, `static`,
+and `hybrid` work together — including full YAML/JSON examples — see
+[docs/guides/termination.md](../guides/termination.md).)*
+
 ---
 
 ## Accessing results after `run.terminate`

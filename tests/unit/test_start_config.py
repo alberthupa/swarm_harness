@@ -134,3 +134,22 @@ def test_agents_json_and_error_cases() -> None:
         resolve_start_config(cli_agents=["codex", "claude"], cli_count=3)
     with pytest.raises(RunConfigError, match="duplicate"):
         resolve_start_config(cli_agents=["a1:codex", "a1:claude"])
+
+
+@pytest.mark.unit
+def test_termination_guide_config_examples_all_parse_and_resolve() -> None:
+    import re
+
+    from swarm_harness.clients.cli.config import parse_config_text
+
+    guide = Path(__file__).resolve().parents[2] / "docs" / "guides" / "termination.md"
+    text = guide.read_text(encoding="utf-8")
+    blocks = re.findall(r"```(yaml|json)\n(.*?)```", text, flags=re.S)
+    assert len(blocks) >= 4
+    policies_seen: set[str | None] = set()
+    for lang, body in blocks:
+        raw = parse_config_text(body, suffix=f".{lang}")
+        resolved = resolve_start_config(file_config=raw)
+        assert resolved.agents
+        policies_seen.add(resolved.control_policy)
+    assert {"rule_table", "static", "hybrid"} <= policies_seen

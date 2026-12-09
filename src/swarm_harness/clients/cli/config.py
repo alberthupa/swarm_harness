@@ -43,6 +43,8 @@ class StartConfig:
     permission_profile: str
     objective: str | None = None
     control_policy: str | None = None
+    control_policy_config: Mapping[str, Any] | None = None
+    evaluators: tuple[dict[str, Any], ...] | None = None
     interaction_config: Mapping[str, Any] | None = None
     decision_config: Mapping[str, Any] | None = None
 
@@ -442,6 +444,7 @@ def resolve_start_config(
     cli_topology: str | None = None,
     cli_interaction: str | None = None,
     cli_decision: str | None = None,
+    cli_control_policy: str | None = None,
     cli_permission_profile: str | None = None,
     cli_objective: str | None = None,
 ) -> StartConfig:
@@ -566,8 +569,26 @@ def resolve_start_config(
     objective_raw = cli_objective if cli_objective is not None else cfg.get("objective")
     objective = str(objective_raw).strip() if objective_raw is not None else None
     control_policy = (
-        str(cfg["control_policy"]).strip() if cfg.get("control_policy") is not None else None
+        str(cli_control_policy).strip()
+        if cli_control_policy is not None
+        else (str(cfg["control_policy"]).strip() if cfg.get("control_policy") is not None else None)
     )
+    control_policy_config = (
+        dict(cfg["control_policy_config"])
+        if isinstance(cfg.get("control_policy_config"), Mapping)
+        else None
+    )
+    raw_evaluators = cfg.get("evaluators")
+    evaluators: tuple[dict[str, Any], ...] | None = None
+    if raw_evaluators is not None:
+        if not isinstance(raw_evaluators, list):
+            raise RunConfigError("config 'evaluators' must be a list of objects")
+        parsed_evals: list[dict[str, Any]] = []
+        for item in raw_evaluators:
+            if not isinstance(item, Mapping):
+                raise RunConfigError("each entry in config 'evaluators' must be an object")
+            parsed_evals.append(dict(item))
+        evaluators = tuple(parsed_evals)
     interaction_config = (
         dict(cfg["interaction_config"])
         if isinstance(cfg.get("interaction_config"), Mapping)
@@ -585,6 +606,8 @@ def resolve_start_config(
         permission_profile=permission_profile,
         objective=objective,
         control_policy=control_policy,
+        control_policy_config=control_policy_config,
+        evaluators=evaluators,
         interaction_config=interaction_config,
         decision_config=decision_config,
     )
