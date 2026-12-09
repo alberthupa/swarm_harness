@@ -54,12 +54,18 @@ def tags(post: Mapping[str, Any]) -> list[str]:
     return [str(t) for t in post.get("tags", ())]
 
 
+_NON_PHASE_TIMER_KINDS: frozenset[str] = frozenset(
+    {"health_watch", "limit_retry", "approval_timeout", "interaction_clock"}
+)
+
+
 def is_deadline_event(event: Event) -> bool:
     if event.type == "deadline.reached":
-        return True
+        return str(event.payload.get("kind") or "") not in _NON_PHASE_TIMER_KINDS
     return (
         event.type == "internal.signal.recorded"
         and event.payload.get("primitive") == "deadline.reached"
+        and str(event.payload.get("kind") or "") not in _NON_PHASE_TIMER_KINDS
     )
 
 

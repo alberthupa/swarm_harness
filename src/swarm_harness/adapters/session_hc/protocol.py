@@ -97,8 +97,8 @@ def translate_hc_error(
         return SessionNotFoundError(sid)
     if error.kind == "blocked":
         return SessionBlockedError(sid)
-    if error.kind == "status_mismatch":
-        return SessionNotReadyError(sid, "status_mismatch")
+    if error.kind in {"status_mismatch", "unavailable"}:
+        return SessionNotReadyError(sid, error.kind)
     if error.kind == "finished":
         return SessionError(f"Session '{sid}' has already finished: {error.rpc_message}")
     return error

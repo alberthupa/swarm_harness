@@ -77,9 +77,27 @@ The same sequence runs in CI on Linux and macOS against the built wheel:
 
 ```bash
 hc --version                            # the prerequisite
-swarm daemon start                      # default session adapter is hc
-swarm new "fix the flaky test in tests/test_io.py"
-swarm web                               # or: swarm tui <run-id>
+swarm daemon start --web-port 0         # default session adapter is hc
+swarm new "fix the flaky test in tests/test_io.py" --run-id run_demo
+swarm start run_demo                    # default: 3x opencode (openrouter/~deepseek/deepseek-flash-latest)
+swarm web --run run_demo                # or: swarm tui run_demo
+```
+
+`swarm start` proposes and approves the objective + swarm configuration over the control API,
+spawns each agent in `hc` inside the run's working directory, and injects per-agent
+`SWARM_AUTH_FILE` / `SWARM_TOKEN` credentials so agents can post progress, hypotheses, and
+candidates directly via `swarm`.
+
+Customize count, harnesses, and models via `--count`, `--harness`, `--model`, `--agent`,
+`--agents-json`, or a JSON/YAML `--config` file. See [minimum-run.md](minimum-run.md) for the
+tested 3× OpenCode DeepSeek command and config examples, and
+[docs/plans/real-agent-runtime.md](../plans/real-agent-runtime.md) for the real-agent runtime
+aim and verification checklist.
+
+To stop all sessions and close a run cleanly:
+
+```bash
+swarm run.terminate --run run_demo --outcome accepted --reason "done"
 ```
 
 Approval mode defaults to `supervised`: structural changes wait in the cockpit's *Pending

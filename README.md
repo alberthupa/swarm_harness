@@ -37,7 +37,9 @@ want in the swarm, each logged in natively. See the [install guide](docs/runbook
 - [docs/architecture/control-and-evaluation-planes.md](docs/architecture/control-and-evaluation-planes.md) — `KernelScheduler`, `ObjectiveManager` (D6 intake), `ControlPolicyEngine` + plugins, `DecisionEngine` + plugins (`truth_wins` invariant), `EvaluationGateway` + fake/shell clean-room evaluators, `LifecycleManager`, and `SwarmDaemon`.
 - [docs/architecture/control-api.md](docs/architecture/control-api.md) — control API (framed JSON-RPC over a local socket or a loopback WebSocket, reconnect), `swarm` CLI, cockpit TUI, web cockpit, operator agent, approval gates; generated [primitive reference](docs/reference/primitives.md).
 - [docs/architecture/learning-and-rsi.md](docs/architecture/learning-and-rsi.md) — run ledger, evidence-gated RSI, `swarm bench`.
-- [docs/runbooks/install.md](docs/runbooks/install.md) — install, verify, first run, web cockpit; [credentials.md](docs/runbooks/credentials.md).
+- [docs/runbooks/install.md](docs/runbooks/install.md) — install, verify, first run, web cockpit; [minimum-run.md](docs/runbooks/minimum-run.md); [credentials.md](docs/runbooks/credentials.md).
+- [docs/guides/termination.md](docs/guides/termination.md) — when to stop a run, how acceptance works, stop options, and control-policy examples (`rule_table`, `static`, `hybrid`).
+- [docs/BACKLOG.md](docs/BACKLOG.md) — tracked follow-up improvements from real-agent runs.
 - [docs/adr/0001-record-architecture-decisions.md](docs/adr/0001-record-architecture-decisions.md) — Architecture Decision Records (`docs/adr/`).
 - [docs/runbooks/dev.md](docs/runbooks/dev.md) — local setup, `task check` usage, and contributor workflow.
 

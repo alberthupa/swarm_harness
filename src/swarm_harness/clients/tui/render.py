@@ -57,9 +57,11 @@ def _roster(vm: CockpitViewModel, rows: int) -> list[str]:
 
 def _approvals(vm: CockpitViewModel, rows: int) -> list[str]:
     pending = vm.pending_approvals()
-    lines = [f" APPROVALS ({len(pending)})"]
+    policy = vm.control_policy()
+    lines = [f" APPROVALS ({len(pending)})  policy={policy or 'manual'}"]
     if not pending:
-        return [*lines, "  (none pending)"]
+        hint = "  (none pending)" if policy else "  (none pending — manual control)"
+        return [*lines, hint]
     for cid, record in pending[:rows]:
         actor = record.get("actor") or {}
         lines.append(f"  {cid} {record.get('primitive')} by {actor.get('kind')}:{actor.get('id')}")
@@ -112,6 +114,14 @@ def render(
         _fit(
             f" PHASE topology={phase['topology'] or '-'}  interaction={phase['interaction'] or '-'}"
             f"  decision={phase['decision'] or '-'}  locks={locks}",
+            width,
+        )
+    )
+    counts = vm.shared_counts()
+    lines.append(
+        _fit(
+            f" WORK  posts={counts['posts']}  hypotheses={counts['hypotheses']}"
+            f"  candidates={counts['candidates']}  policy={phase['policy'] or 'manual'}",
             width,
         )
     )

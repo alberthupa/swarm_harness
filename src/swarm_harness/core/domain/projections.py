@@ -73,6 +73,7 @@ class RunStateProjection:
     at_seq: int = 0
     status: str = "uninitialized"
     aim: str | None = None
+    working_dir: str | None = None
     approval_mode: ApprovalMode = ApprovalMode.SUPERVISED
     current_phase_id: PhaseId | None = None
     interaction_protocol: str | None = None
@@ -139,6 +140,7 @@ class RunStateProjection:
             "at_seq": self.at_seq,
             "status": self.status,
             "aim": self.aim,
+            "working_dir": self.working_dir,
             "approval_mode": self.approval_mode.value,
             "current_phase_id": str(self.current_phase_id) if self.current_phase_id else None,
             "interaction_protocol": self.interaction_protocol,
@@ -171,6 +173,7 @@ class RunStateProjection:
             at_seq=int(data.get("at_seq", 0)),
             status=str(data.get("status", "uninitialized")),
             aim=str(data["aim"]) if data.get("aim") is not None else None,
+            working_dir=str(data["working_dir"]) if data.get("working_dir") is not None else None,
             approval_mode=ApprovalMode(
                 str(data.get("approval_mode", ApprovalMode.SUPERVISED.value))
             ),

@@ -2,18 +2,29 @@
 //
 // A sibling of the cockpit TUI over the same API: it sends the same JSON-RPC messages to the
 // same gateway, over a loopback WebSocket instead of the Unix socket. It holds no authority:
-// the panels are swarmd's projections as of the last snapshot, the feed is the event stream,
-// and every action is an envelope submitted through `command.submit` (the command bus decides).
-// The primitive list comes from `registry.describe`; nothing here hard-codes a command list.
+// the panels are swarmd's projections as of the last snapshot, the event log is the event
+// stream, and every action is an envelope submitted through `command.submit` (the command bus
+// decides). The primitive list comes from `registry.describe`; nothing here hard-codes a
+// command list.
 //
-// Data from swarmd is only ever inserted with textContent, never as HTML.
+// Layout: every opened run is a tab; inside a run the projections are split into views
+// (overview, results, control plane, blackboard, events, agents, commands). All views read the
+// same snapshot, so the replay scrubber moves every one of them to the same point of the log.
+//
+// Data from swarmd is only ever inserted as text nodes, never as markup.
 "use strict";
 
 (() => {
-  const FEED_LIMIT = 200;
+  const EVENT_LIMIT = 5000; // events kept in the tab (the newest ones)
+  const EVENT_PAGE = 1000; // the gateway's read page
+  const EVENT_RENDER = 300; // rows drawn at once in the events view
   const SNAPSHOT_MIN_MS = 250; // coalesce: at most one snapshot per frame window
+  const RUNS_POLL_MS = 10000;
+  const TOAST_MS = 7000;
   const TOKEN_KEY = "swarm.token";
+  const OPEN_KEY = "swarm.openRuns";
   const FEED_ONLY = new Set(["agent.heartbeat", "internal.signal.recorded"]);
+  const TABS = ["overview", "results", "control", "blackboard", "events", "agents", "commands"];
   // The two approval primitives, passed on as data exactly like the TUI's shortcuts.
   const GRANT = "approval.grant";
   const DENY = "approval.deny";
@@ -23,12 +34,14 @@
   const el = (tag, attrs = {}, ...children) => {
     const node = document.createElement(tag);
     for (const [k, v] of Object.entries(attrs)) {
+      if (v === null || v === undefined || v === false) continue;
       if (k === "class") node.className = v;
       else if (k.startsWith("on")) node.addEventListener(k.slice(2), v);
-      else node.setAttribute(k, v);
+      else node.setAttribute(k, v === true ? "" : v);
     }
-    for (const child of children) {
-      node.append(child instanceof Node ? child : document.createTextNode(String(child ?? "")));
+    for (const child of children.flat(Infinity)) {
+      if (child === null || child === undefined || child === false) continue;
+      node.append(child instanceof Node ? child : document.createTextNode(String(child)));
     }
     return node;
   };
@@ -59,6 +72,10 @@
       });
     }
 
+    get ready() {
+      return Boolean(this.ws) && this.ws.readyState === WebSocket.OPEN;
+    }
+
     route(message) {
       if (message.id !== undefined && message.id !== null && message.method === undefined) {
         const waiter = this.pending.get(message.id);
@@ -73,7 +90,7 @@
 
     call(method, params = {}) {
       return new Promise((resolve, reject) => {
-        if (!this.ws || this.ws.readyState !== WebSocket.OPEN) {
+        if (!this.ready) {
           reject(new Error("not connected"));
           return;
         }
@@ -89,15 +106,23 @@
   const view = {
     token: null,
     registry: new Map(), // primitive name -> spec (public only)
+    runs: [], // the last `runs.list`
+    openRuns: [], // run ids shown as tabs
     runId: null,
+    tab: "overview",
     subId: null,
+    attachGen: 0,
     projections: {},
     snapshotSeq: 0,
     lastSeq: 0,
     stale: false,
     scrubSeq: null,
-    timeline: [],
-    feed: [],
+    timeline: [], // one marker per event: {seq, type, ...}
+    events: [], // ascending by seq
+    eventRows: new Map(), // seq -> row node (kept so an opened row stays open)
+    eventShown: EVENT_RENDER,
+    folds: new Map(), // fold key -> open? (what the user toggled)
+    sigs: new Map(), // panel id -> signature of what it last drew
     backoff: 500,
   };
 
@@ -125,15 +150,37 @@
     view.backoff = Math.min(view.backoff * 2, 8000);
   }
 
+  let toastTimer = null;
+  function toast(text, kind = "info") {
+    const box = $("toast");
+    box.textContent = text;
+    box.className = `toast toast-${kind}`;
+    box.hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { box.hidden = true; }, TOAST_MS);
+  }
+
+  function showError(err) {
+    const text = `error: ${err.message || err}${err.data ? `\n${JSON.stringify(err.data)}` : ""}`;
+    $("reply").textContent = text;
+    toast(text, "bad");
+  }
+
   // -- connect / authenticate ----------------------------------------------------------------
 
   function fromFragment() {
     const params = new URLSearchParams(location.hash.replace(/^#/, ""));
-    const token = params.get("token");
-    const run = params.get("run");
-    // Drop the secret from the address bar and history; keep it only for this tab.
-    if (token) history.replaceState(null, "", location.pathname + location.search);
-    return { token, run };
+    return { token: params.get("token"), run: params.get("run"), tab: params.get("tab") };
+  }
+
+  // The address bar names the run and the view (so a reload or a shared link lands on the same
+  // place) and never the token: the secret stays in this tab's session storage only.
+  function syncLocation() {
+    const params = new URLSearchParams();
+    if (view.runId) params.set("run", view.runId);
+    if (view.runId && view.tab !== "overview") params.set("tab", view.tab);
+    const hash = params.toString();
+    history.replaceState(null, "", location.pathname + location.search + (hash ? `#${hash}` : ""));
   }
 
   async function connect() {
@@ -164,18 +211,184 @@
     $("login-error").textContent = error;
   }
 
+  // -- small rendering helpers ----------------------------------------------------------------
+
+  const proj = (name) => {
+    const v = view.projections ? view.projections[name] : null;
+    return v && typeof v === "object" ? v : {};
+  };
+  const list = (v) => (Array.isArray(v) ? v : v && typeof v === "object" ? Object.values(v) : []);
+  const dict = (v) => (v && typeof v === "object" && !Array.isArray(v) ? v : {});
+  const has = (v) => v !== null && v !== undefined && v !== "";
+  // "kind:id", without repeating a kind the id already starts with (policy ids do).
+  const who = (a) => {
+    if (!a || typeof a !== "object") return "";
+    return String(a.id).startsWith(`${a.kind}:`) ? String(a.id) : `${a.kind}:${a.id}`;
+  };
+  const compact = (v) => (typeof v === "string" ? v : JSON.stringify(v));
+  const isLive = () => view.scrubSeq === null;
+
+  function clock(ts) {
+    if (!ts) return "";
+    const d = new Date(ts);
+    return Number.isNaN(d.getTime()) ? String(ts) : d.toLocaleTimeString([], { hour12: false });
+  }
+
+  const TONES = {
+    running: "on", active: "on", working: "on", busy: "on", healthy: "on", accepted: "on",
+    selected: "on", approved: "on", open: "info", published: "info", idle: "info", info: "info",
+    paused: "wait", awaiting_approval: "wait", starting: "wait", finalizing: "wait",
+    warning: "wait", degraded: "wait", stalled: "wait", pending: "wait", budget_exhausted: "wait",
+    aborted: "off", rejected: "off", failed: "off", dead: "off", unhealthy: "off",
+    error: "off", critical: "off", withdrawn: "off", refuted: "off",
+    terminated: "dim", exited: "dim", draft: "dim", created: "dim", superseded: "dim",
+  };
+  const pill = (text, tone) =>
+    el("span", { class: `pill pill-${tone || TONES[String(text)] || "dim"}` }, String(text));
+  const chip = (label, value) =>
+    el("span", { class: "chip" }, el("span", { class: "chip-k" }, label), String(value ?? "—"));
+  const empty = (text) => el("p", { class: "muted empty" }, text);
+
+  // A stable colour class per author, so one agent reads the same everywhere.
+  function authorTag(id, kind) {
+    const name = String(id ?? "?");
+    let h = 0;
+    for (const ch of name) h = (h * 31 + ch.codePointAt(0)) % 9973;
+    return el("span", { class: `author au-${h % 8}`, title: kind ? `${kind}:${name}` : name }, name);
+  }
+
+  function table(columns, rows, cls = "") {
+    const t = el("table", { class: `tbl ${cls}` }, el("tr", {}, columns.map((c) => el("th", {}, c))));
+    for (const row of rows) t.append(el("tr", {}, row.map((c) => el("td", {}, c))));
+    return t;
+  }
+
+  function kv(pairs) {
+    const dl = el("dl", { class: "kv" });
+    for (const [k, v] of pairs) if (has(v)) dl.append(el("dt", {}, k), el("dd", {}, v));
+    return dl;
+  }
+
+  // A sequence number that jumps the replay scrubber to that point of the log.
+  function seqLink(seq, label) {
+    if (!has(seq)) return "—";
+    return el("button", {
+      type: "button", class: "seq-link", title: `show the run as of seq ${seq}`,
+      onclick: (e) => { e.preventDefault(); e.stopPropagation(); scrubToSeq(Number(seq)).catch(showError); },
+    }, label ?? `#${seq}`);
+  }
+
+  function copyButton(getText, label = "copy") {
+    const b = el("button", { type: "button", class: "mini" }, label);
+    b.addEventListener("click", async (e) => {
+      e.preventDefault();
+      try {
+        await navigator.clipboard.writeText(getText());
+        b.textContent = "copied";
+      } catch {
+        b.textContent = "copy failed";
+      }
+      setTimeout(() => { b.textContent = label; }, 1200);
+    });
+    return b;
+  }
+
+  const cli = (command) => el("div", { class: "cli" }, el("code", {}, command), copyButton(() => command));
+
+  // A foldable block. The body is built on first open; what the user opened or closed is kept
+  // per run, so a live refresh never folds a block back under the reader.
+  function fold(key, summary, build, open = false) {
+    const d = el("details", { class: "fold" }, el("summary", {}, summary));
+    let built = false;
+    const fill = () => {
+      if (built) return;
+      built = true;
+      d.append(el("div", { class: "fold-body" }, build()));
+    };
+    if (view.folds.has(key) ? view.folds.get(key) : open) {
+      d.open = true;
+      fill();
+    }
+    d.addEventListener("toggle", () => {
+      if (d.open) fill();
+      view.folds.set(key, d.open);
+    });
+    return d;
+  }
+
+  // Any JSON value as a foldable tree (objects and arrays fold; strings keep their newlines).
+  function jsonTree(value, key = null, openDepth = 1) {
+    const label = key === null ? [] : [el("span", { class: "jk" }, key), ": "];
+    if (value === null || typeof value !== "object") {
+      const kind = value === null ? "null" : typeof value;
+      return el("div", { class: "jrow" }, label, el("span", { class: `jv jv-${kind}` }, String(value)));
+    }
+    const isArr = Array.isArray(value);
+    const entries = isArr ? value.map((v, i) => [String(i), v]) : Object.entries(value);
+    if (!entries.length) return el("div", { class: "jrow" }, label, el("span", { class: "muted" }, isArr ? "[]" : "{}"));
+    const d = el("details", { class: "jnode" },
+      el("summary", {}, label, el("span", { class: "muted" }, isArr ? `[${entries.length}]` : `{${entries.length}}`)));
+    let built = false;
+    const fill = () => {
+      if (built) return;
+      built = true;
+      d.append(el("div", { class: "jkids" }, entries.map(([k, v]) => jsonTree(v, k, openDepth - 1))));
+    };
+    if (openDepth > 0) {
+      d.open = true;
+      fill();
+    }
+    d.addEventListener("toggle", () => { if (d.open) fill(); });
+    return d;
+  }
+
+  const jsonBlock = (value, openDepth = 1) =>
+    el("div", { class: "json" }, jsonTree(value, null, openDepth),
+      copyButton(() => JSON.stringify(value, null, 2), "copy JSON"));
+
+  // Draw a panel only when what it shows has changed: a live refresh then leaves untouched
+  // panels (their scroll position, selection and open folds) alone.
+  function paint(id, deps, build) {
+    const sig = JSON.stringify(deps);
+    if (view.sigs.get(id) === sig) return;
+    view.sigs.set(id, sig);
+    $(id).replaceChildren(...[build()].flat(Infinity).filter((n) => n !== null && n !== undefined && n !== false));
+  }
+
+  const sansSeq = (projection) => {
+    const { at_seq: _seq, ...rest } = dict(projection);
+    return rest;
+  };
+
   // -- registry-driven palette ----------------------------------------------------------------
 
   async function loadRegistry() {
     const schema = await rpc.call("registry.describe");
     view.registry.clear();
-    const list = $("prims");
-    list.replaceChildren();
+    const options = $("prims");
+    options.replaceChildren();
     for (const spec of schema.primitives) {
       if (spec.internal_only) continue;
       view.registry.set(spec.name, spec);
-      list.append(el("option", { value: spec.name }, spec.description || ""));
+      options.append(el("option", { value: spec.name }, spec.description || ""));
     }
+    renderRegistry();
+  }
+
+  // The registry as a browsable list, grouped by namespace; picking one fills the palette.
+  function renderRegistry() {
+    const groups = new Map();
+    for (const spec of view.registry.values()) {
+      const ns = spec.name.split(".")[0];
+      if (!groups.has(ns)) groups.set(ns, []);
+      groups.get(ns).push(spec);
+    }
+    $("registry").replaceChildren(...[...groups.keys()].sort().map((ns) =>
+      el("div", { class: "reg-group" }, el("span", { class: "reg-ns" }, ns),
+        groups.get(ns).map((spec) => el("button", {
+          type: "button", class: "mini", title: spec.description || "",
+          onclick: () => loadIntoPalette(spec.name, {}),
+        }, spec.name)))));
   }
 
   function renderParamForm() {
@@ -202,6 +415,19 @@
       box.append(el("div", { class: "param" },
         el("label", { for: id, class: p.required ? "req" : "" }, p.name), input));
     }
+  }
+
+  // Put a primitive and its parameters (as the run suggested them: a diagnostic's hint, a
+  // policy action) into the palette for the human to review and submit.
+  function loadIntoPalette(name, params) {
+    setTab("commands");
+    $("prim").value = name;
+    renderParamForm();
+    for (const [k, v] of Object.entries(dict(params))) {
+      const input = $(`p_${k}`);
+      if (input) input.value = typeof v === "object" && v !== null ? JSON.stringify(v) : String(v);
+    }
+    $("prim").scrollIntoView({ block: "center" });
   }
 
   function paletteEnvelope() {
@@ -231,67 +457,176 @@
 
   async function submit(env) {
     const reply = await rpc.call("command.submit", { envelope: env });
-    $("reply").textContent = `${reply.status}${reply.reason ? ` — ${reply.reason}` : ""}\n` +
-      JSON.stringify(reply.result ?? {}, null, 2);
+    const head = `${env.primitive}: ${reply.status}${reply.reason ? ` — ${reply.reason}` : ""}`;
+    $("reply").textContent = `${head}\n${JSON.stringify(reply.result ?? {}, null, 2)}`;
+    toast(head, reply.status === "rejected" ? "bad" : "ok");
     return reply;
   }
 
-  // -- runs + subscription ----------------------------------------------------------------------
+  // -- runs: the list, and one tab per opened run ---------------------------------------------
 
   async function refreshRuns() {
     const { runs } = await rpc.call("runs.list");
-    const ul = $("runs");
-    ul.replaceChildren();
-    for (const run of runs) {
-      const li = el("li", { class: run.run_id === view.runId ? "sel" : "" },
-        `${run.status} · ${run.aim || "(no aim)"}`,
-        el("span", { class: "rid" }, `${run.run_id} · seq ${run.last_seq}` +
-          (run.pending_approvals ? ` · ${run.pending_approvals} pending` : "")));
-      li.addEventListener("click", () => attach(run.run_id));
-      ul.append(li);
+    view.runs = runs;
+    renderRuns();
+  }
+
+  function renderRuns() {
+    const needle = $("run-filter").value.trim().toLowerCase();
+    const shown = view.runs.filter((r) =>
+      !needle || `${r.run_id} ${r.aim || ""} ${r.status}`.toLowerCase().includes(needle));
+    $("runs").replaceChildren(...shown.map((run) => {
+      const li = el("li", { class: run.run_id === view.runId ? "sel" : "", title: run.aim || "" },
+        el("div", { class: "run-row" },
+          el("span", { class: "rid" }, run.run_id), pill(run.status),
+          run.pending_approvals ? pill(`${run.pending_approvals} pending`, "wait") : null),
+        el("div", { class: "run-aim-short" }, run.aim || "(no aim)"),
+        el("div", { class: "muted small" }, `${run.approval_mode} · seq ${run.last_seq}`));
+      li.addEventListener("click", () => attach(run.run_id).catch(showError));
+      return li;
+    }));
+    if (!shown.length) $("runs").append(el("li", { class: "muted none" }, view.runs.length ? "no match" : "no runs yet"));
+    renderRunTabs();
+  }
+
+  function renderRunTabs() {
+    const byId = new Map(view.runs.map((r) => [r.run_id, r]));
+    $("run-tabs").replaceChildren(...view.openRuns.map((runId) => {
+      const run = byId.get(runId);
+      const tab = el("div", { class: `run-tab${runId === view.runId ? " sel" : ""}`, title: run ? run.aim || "" : "" },
+        el("span", { class: `dot dot-${TONES[run ? run.status : ""] || "dim"}` }),
+        el("span", { class: "mono" }, runId),
+        run && run.pending_approvals ? el("span", { class: "badge" }, run.pending_approvals) : null,
+        el("button", {
+          type: "button", class: "close", title: "close this tab",
+          onclick: (e) => { e.stopPropagation(); closeRun(runId).catch(showError); },
+        }, "×"));
+      tab.addEventListener("click", () => {
+        if (runId !== view.runId) attach(runId).catch(showError);
+      });
+      return tab;
+    }));
+  }
+
+  function rememberOpenRuns() {
+    sessionStorage.setItem(OPEN_KEY, JSON.stringify(view.openRuns));
+  }
+
+  async function unsubscribe() {
+    const subId = view.subId;
+    view.subId = null;
+    if (subId && rpc.ready) await rpc.call("events.unsubscribe", { subscription_id: subId }).catch(() => {});
+  }
+
+  async function closeRun(runId) {
+    const at = view.openRuns.indexOf(runId);
+    if (at < 0) return;
+    view.openRuns.splice(at, 1);
+    rememberOpenRuns();
+    if (runId !== view.runId) {
+      renderRunTabs();
+      return;
     }
+    const next = view.openRuns[Math.min(at, view.openRuns.length - 1)];
+    if (next) {
+      await attach(next);
+      return;
+    }
+    view.attachGen += 1;
+    await unsubscribe();
+    resetRunView();
+    view.runId = null;
+    $("run").hidden = true;
+    $("no-run").hidden = false;
+    syncLocation();
+    renderRuns();
+  }
+
+  function resetRunView() {
+    view.events = [];
+    view.eventRows.clear();
+    view.eventShown = EVENT_RENDER;
+    view.folds.clear();
+    view.sigs.clear();
+    view.projections = {};
+    view.timeline = [];
+    view.lastSeq = 0;
+    view.snapshotSeq = 0;
+    view.scrubSeq = null;
+    view.stale = false;
+  }
+
+  async function readEvents(runId, upTo) {
+    const out = [];
+    let after = Math.max(0, upTo - EVENT_LIMIT);
+    while (after < upTo) {
+      const page = await rpc.call("events.read", { run_id: runId, after_seq: after, limit: EVENT_PAGE });
+      if (!page.events.length) break;
+      for (const ev of page.events) if (ev.seq <= upTo) out.push(ev);
+      after = page.events[page.events.length - 1].seq;
+    }
+    return out;
   }
 
   async function attach(runId, { resume = false } = {}) {
-    if (view.subId && rpc.ws && rpc.ws.readyState === WebSocket.OPEN) {
-      await rpc.call("events.unsubscribe", { subscription_id: view.subId }).catch(() => {});
-    }
+    const gen = ++view.attachGen;
+    const current = () => gen === view.attachGen;
+    await unsubscribe();
+    if (!current()) return;
     const switching = runId !== view.runId;
     view.runId = runId;
-    view.subId = null;
-    if (switching) {
-      view.feed = [];
-      view.lastSeq = 0;
-      view.scrubSeq = null;
+    if (!view.openRuns.includes(runId)) {
+      view.openRuns.push(runId);
+      rememberOpenRuns();
     }
+    if (switching) resetRunView();
     $("no-run").hidden = true;
     $("run").hidden = false;
-    let result;
+    syncLocation();
+    renderRuns();
     if (resume && !switching && view.lastSeq > 0) {
       // Reconnect (arch §14): exact missed events after our cursor, then live push.
-      result = await rpc.call("events.subscribe", { run_id: runId, after_seq: view.lastSeq });
+      const result = await rpc.call("events.subscribe", { run_id: runId, after_seq: view.lastSeq });
+      if (!current()) return;
+      view.subId = result.subscription_id;
       await refreshSnapshot();
     } else {
-      result = await rpc.call("events.subscribe", { run_id: runId });
+      const result = await rpc.call("events.subscribe", { run_id: runId });
+      if (!current()) return;
+      view.subId = result.subscription_id;
       view.projections = result.snapshot;
       view.snapshotSeq = result.snapshot_seq;
-      view.lastSeq = result.snapshot_seq;
-      const floor = Math.max(0, view.lastSeq - FEED_LIMIT);
-      const back = await rpc.call("events.read", { run_id: runId, after_seq: floor, limit: FEED_LIMIT });
-      for (const ev of back.events) if (ev.seq <= view.lastSeq) pushFeed(ev);
+      view.lastSeq = Math.max(view.lastSeq, result.snapshot_seq);
+      render();
+      const history = await readEvents(runId, result.snapshot_seq);
+      if (!current()) return;
+      // Events pushed while the history loaded are already in the list: keep them after it.
+      view.events = history.concat(view.events.filter((ev) => ev.seq > result.snapshot_seq));
+      await refreshTimeline();
     }
-    view.subId = result.subscription_id;
-    await refreshTimeline();
+    if (!current()) return;
     render();
-    refreshRuns();
+    refreshRuns().catch(() => {});
+  }
+
+  const isWatchdogTick = (ev) => Boolean(ev && ev.payload && ev.payload.kind === "health_watch");
+  const isNoise = (ev) => isWatchdogTick(ev) || FEED_ONLY.has(ev.type);
+
+  function pushEvent(ev) {
+    const last = view.events[view.events.length - 1];
+    if (last && ev.seq <= last.seq) return;
+    view.events.push(ev);
+    if (view.events.length > EVENT_LIMIT) {
+      for (const old of view.events.splice(0, view.events.length - EVENT_LIMIT)) view.eventRows.delete(old.seq);
+    }
   }
 
   function onEvent({ subscription_id: subId, event }) {
     if (subId !== view.subId || event.seq <= view.lastSeq) return;
     view.lastSeq = event.seq;
-    pushFeed(event);
-    if (!FEED_ONLY.has(event.type)) scheduleSnapshot();
-    renderFeed();
+    pushEvent(event);
+    if (!isNoise(event)) scheduleSnapshot();
+    if (view.tab === "events") scheduleEvents();
     renderSeq();
   }
 
@@ -301,8 +636,17 @@
     if (snapshotTimer) return;
     snapshotTimer = setTimeout(async () => {
       snapshotTimer = null;
-      if (view.stale) await refreshSnapshot();
+      if (view.stale) await refreshSnapshot().catch(() => {});
     }, SNAPSHOT_MIN_MS);
+  }
+
+  let eventsFrame = null;
+  function scheduleEvents() {
+    if (eventsFrame) return;
+    eventsFrame = requestAnimationFrame(() => {
+      eventsFrame = null;
+      renderEvents();
+    });
   }
 
   async function refreshSnapshot() {
@@ -311,150 +655,813 @@
     const snap = await rpc.call("run.snapshot", { run_id: view.runId });
     if (snap.run_id !== view.runId) return;
     view.snapshotSeq = snap.snapshot_seq;
-    if (view.scrubSeq === null) view.projections = snap.projections;
+    if (isLive()) view.projections = snap.projections;
     await refreshTimeline();
     render();
   }
 
   async function refreshTimeline() {
+    const runId = view.runId;
+    let markers = [];
     try {
-      const tl = await rpc.call("run.timeline", { run_id: view.runId, landmarks_only: false });
-      view.timeline = tl.markers.map((m) => m.seq);
+      markers = (await rpc.call("run.timeline", { run_id: runId, landmarks_only: false })).markers;
     } catch {
-      view.timeline = [];
+      markers = [];
     }
+    if (runId !== view.runId) return;
+    view.timeline = markers;
     const scrub = $("scrub");
-    scrub.max = String(Math.max(0, view.timeline.length - 1));
-    if (view.scrubSeq === null) scrub.value = scrub.max;
+    scrub.max = String(Math.max(0, markers.length - 1));
+    if (isLive()) scrub.value = scrub.max;
   }
 
+  // -- replay scrubber ---------------------------------------------------------------------------
+
   async function scrubTo(index) {
-    const seq = view.timeline[index];
-    if (seq === undefined) return;
-    if (index === view.timeline.length - 1) return goLive();
-    const frame = await rpc.call("run.replay", { run_id: view.runId, at_seq: seq });
+    const marker = view.timeline[index];
+    if (!marker) return;
+    if (index === view.timeline.length - 1) {
+      await goLive();
+      return;
+    }
+    const frame = await rpc.call("run.replay", { run_id: view.runId, at_seq: marker.seq });
     view.scrubSeq = frame.at_seq;
     view.projections = frame.projections;
     render();
   }
 
+  async function scrubToSeq(seq) {
+    let index = view.timeline.findIndex((m) => m.seq >= seq);
+    if (index < 0) index = view.timeline.length - 1;
+    $("scrub").value = String(index);
+    await scrubTo(index);
+  }
+
   async function goLive() {
     view.scrubSeq = null;
+    $("scrub").value = $("scrub").max;
     await refreshSnapshot();
   }
 
-  // -- rendering ----------------------------------------------------------------------------------
+  // -- rendering: frame ---------------------------------------------------------------------------
 
-  function summarize(ev) {
-    const p = ev.payload || {};
-    if (ev.type === "primitive.rejected") return `${p.primitive} rejected [${p.error_code}]`;
-    if (ev.type === "primitive.pending_approval") return `${p.primitive} awaits approval (${p.command_id})`;
-    const text = JSON.stringify(p);
-    return text.length <= 160 ? text : `${text.slice(0, 157)}...`;
+  function setTab(tab) {
+    view.tab = TABS.includes(tab) ? tab : "overview";
+    syncLocation();
+    render();
   }
-
-  function pushFeed(ev) {
-    view.feed.push(ev);
-    if (view.feed.length > FEED_LIMIT) view.feed.splice(0, view.feed.length - FEED_LIMIT);
-  }
-
-  const proj = (name) => {
-    const v = view.projections ? view.projections[name] : null;
-    return v && typeof v === "object" ? v : {};
-  };
 
   function render() {
-    const rs = proj("run_state");
-    $("run-aim").textContent = rs.aim || view.runId;
-    $("run-meta").textContent = [
-      view.runId, `status:${rs.status ?? "?"}`, `mode:${rs.approval_mode ?? "?"}`,
-      `phase:${rs.current_phase_id ?? "-"}`, `interaction:${rs.interaction_protocol ?? "-"}`,
-      `decision:${rs.decision_protocol ?? "-"}`,
-    ].join("  ");
+    if (!view.runId) return;
+    for (const tab of TABS) $(`tab-${tab}`).hidden = tab !== view.tab;
+    for (const button of $("tabs").querySelectorAll("button[data-tab]")) {
+      const on = button.dataset.tab === view.tab;
+      button.classList.toggle("sel", on);
+      button.setAttribute("aria-selected", String(on));
+    }
+    renderHead();
+    renderAttention();
     renderSeq();
-    renderAgents();
-    renderApprovals(rs);
-    renderObjective(rs);
-    renderEvals();
-    renderFeed();
+    ({
+      overview: renderOverview, results: renderResults, control: renderControl,
+      blackboard: renderBlackboard, events: renderEvents, agents: renderAgents, commands: () => {},
+    })[view.tab]();
+  }
+
+  function counts() {
+    const shared = proj("shared_state");
+    const ctrl = proj("control");
+    return {
+      posts: list(shared.posts).length,
+      hypotheses: list(shared.hypotheses).length,
+      candidates: Object.keys(dict(proj("candidates").candidates)).length,
+      decisions: list(ctrl.decisions).length,
+      phases: list(ctrl.phases).length,
+      evaluations: Object.keys(dict(proj("evaluation").results)).length,
+      diagnostics: list(proj("evaluation").diagnostics).length,
+      agents: Object.keys(dict(proj("roster").agents)).length,
+      pending: Object.keys(dict(proj("run_state").pending_approvals)).length,
+    };
+  }
+
+  function renderHead() {
+    const rs = proj("run_state");
+    const ctrl = proj("control");
+    const n = counts();
+    $("run-aim").textContent = rs.aim || view.runId;
+    paint("run-chips", [view.runId, rs.status, rs.outcome, rs.approval_mode, ctrl.control_policy,
+      rs.current_phase_id, proj("topology").graph, rs.interaction_protocol, rs.decision_protocol], () => [
+      el("span", { class: "mono" }, view.runId),
+      pill(rs.status ?? "?"),
+      has(rs.outcome) ? pill(`outcome: ${rs.outcome}`, TONES[rs.outcome]) : null,
+      chip("approval", rs.approval_mode ?? "?"),
+      chip("policy", ctrl.control_policy ?? "manual"),
+      chip("phase", rs.current_phase_id ?? "—"),
+      chip("topology", proj("topology").graph ?? "—"),
+      chip("interaction", rs.interaction_protocol ?? "—"),
+      chip("decision", rs.decision_protocol ?? "—"),
+    ]);
+    $("count-overview").textContent = n.pending ? `${n.pending} pending` : "";
+    $("count-overview").classList.toggle("hot", n.pending > 0);
+    $("count-results").textContent = n.candidates || "";
+    $("count-control").textContent = n.phases ? `phase ${n.phases}` : "";
+    $("count-blackboard").textContent = n.posts || "";
+    $("count-agents").textContent = n.agents || "";
+    $("count-events").textContent = view.lastSeq || "";
   }
 
   function renderSeq() {
     $("run-seq").textContent = `seq ${view.lastSeq}${view.stale ? " (refreshing)" : ""}`;
-    $("scrub-label").textContent = view.scrubSeq === null ? "live" : `@ seq ${view.scrubSeq}`;
+    if (isLive()) {
+      $("scrub-label").textContent = "live";
+    } else {
+      const marker = view.timeline.find((m) => m.seq === view.scrubSeq);
+      $("scrub-label").textContent = `@ seq ${view.scrubSeq}${marker ? ` · ${marker.type}` : ""}`;
+    }
+    $("scrub-live").disabled = isLive();
+    $("count-events").textContent = view.lastSeq || "";
   }
 
-  function table(id, columns, rows) {
-    const t = $(id);
-    t.replaceChildren(el("tr", {}, ...columns.map((c) => el("th", {}, c))));
-    for (const row of rows) t.append(el("tr", {}, ...row.map((c) => el("td", {}, c))));
+  // The few lines that answer "what is the state of this run and what does it need from me".
+  function renderAttention() {
+    const rs = proj("run_state");
+    const ctrl = proj("control");
+    const pending = dict(rs.pending_approvals);
+    const decisions = list(ctrl.decisions);
+    const latest = decisions[decisions.length - 1];
+    const escalations = list(ctrl.escalations);
+    const agents = Object.keys(dict(proj("roster").agents)).length;
+    paint("attention", [view.scrubSeq, rs.status, rs.outcome, rs.selected_candidate_id, rs.termination_reason,
+      pending, latest, escalations, ctrl.control_policy, agents, view.runId], () => {
+      const notes = [];
+      const note = (tone, text, tab, action) => notes.push(el("div", { class: `note note-${tone}` },
+        el("span", { class: "grow" }, text),
+        tab ? el("button", { type: "button", class: "mini", onclick: () => setTab(tab) }, action) : null));
+      const terminated = rs.status === "terminated";
+      if (!isLive()) note("info", `Viewing the run as of seq ${view.scrubSeq}. Actions are disabled until you go back to live.`);
+      const ids = Object.keys(pending);
+      if (ids.length && !terminated) {
+        note("wait", `${ids.length} proposal${ids.length > 1 ? "s" : ""} await your approval: ` +
+          ids.map((id) => pending[id].primitive ?? "?").join(", "), "overview", "Review");
+      }
+      if (terminated) {
+        const selected = rs.selected_candidate_id;
+        note(rs.outcome === "accepted" ? "ok" : "off",
+          `Run terminated · outcome ${rs.outcome ?? "?"}` +
+          (selected ? ` · selected candidate ${selected}` : " · no candidate recorded as selected") +
+          (rs.termination_reason ? ` · ${rs.termination_reason}` : ""), "results", "See results");
+      } else if (latest) {
+        note(latest.accepted ? "ok" : "info",
+          latest.accepted
+            ? `Decision (${latest.protocol}) accepted ${latest.selected_candidate_id}; the run is not terminated yet.`
+            : `Latest decision (${latest.protocol}) accepted nothing: ${latest.rationale ?? ""}`,
+          "results", "See decisions");
+      }
+      if (escalations.length && !terminated) {
+        const last = escalations[escalations.length - 1];
+        note("off", `Escalated to a human (${last.severity ?? "warning"}): ${last.reason ?? ""}`, "control", "Open");
+      }
+      if (!terminated && agents === 0) {
+        note("info", `No agents yet. Launch them from the run's working directory: swarm start ${view.runId}`);
+      } else if (!terminated && !ctrl.control_policy) {
+        note("info", "Manual control: no control policy is active, so nothing proposes phase changes, " +
+          "decisions or termination. You finish the run from the command palette.", "commands", "Commands");
+      }
+      return notes;
+    });
   }
+
+  // -- rendering: overview -------------------------------------------------------------------------
+
+  function latestObjective(rs, ctrl) {
+    const all = list(ctrl.objectives);
+    if (!all.length) return { statement: rs.aim || "", revision: 0 };
+    return all.reduce((a, b) => ((a.revision || 0) >= (b.revision || 0) ? a : b));
+  }
+
+  function bulletList(items) {
+    return el("ul", { class: "bullets" }, list(items).map((item) => el("li", {}, compact(item))));
+  }
+
+  function renderOverview() {
+    const rs = proj("run_state");
+    const ctrl = proj("control");
+    const live = isLive();
+
+    paint("ov-approvals", [rs.pending_approvals, live, ctrl.control_policy, rs.approval_mode], () => {
+      const pending = dict(rs.pending_approvals);
+      const ids = Object.keys(pending).sort((a, b) => (pending[a].pending_seq || 0) - (pending[b].pending_seq || 0));
+      if (!ids.length) {
+        return empty(ctrl.control_policy
+          ? `Nothing waits for approval (approval mode: ${rs.approval_mode ?? "?"}).`
+          : "Nothing waits for approval. Manual control — no control policy is active.");
+      }
+      return ids.map((cmdId) => {
+        const item = pending[cmdId];
+        const grant = el("button", { type: "button", class: "ok" }, "Approve");
+        const deny = el("button", { type: "button", class: "bad" }, "Deny");
+        grant.disabled = deny.disabled = !live;
+        grant.addEventListener("click", () => submit(envelope(GRANT, { command_id: cmdId })).catch(showError));
+        deny.addEventListener("click", () => {
+          const reason = prompt("Reason for denying?");
+          if (reason) submit(envelope(DENY, { command_id: cmdId, reason })).catch(showError);
+        });
+        return el("div", { class: "approval" },
+          el("div", { class: "grow" },
+            el("div", {}, el("span", { class: "prim" }, item.primitive ?? "?"), " ",
+              el("code", {}, JSON.stringify(item.params ?? {}))),
+            el("div", { class: "muted small" },
+              item.reason ?? "", " · proposed by ", who(item.actor) || "?", " · ",
+              seqLink(item.pending_seq), " ", clock(item.pending_at), " · ", el("span", { class: "mono" }, cmdId))),
+          grant, deny);
+      });
+    });
+
+    paint("ov-objective", [ctrl.objectives, rs.aim, rs.working_dir], () => {
+      const obj = latestObjective(rs, ctrl);
+      const part = (title, items) => (list(items).length ? [el("h4", {}, title), bulletList(items)] : null);
+      return [
+        el("p", { class: "statement" }, obj.statement || ""),
+        part("Constraints", obj.constraints),
+        part("Success criteria", obj.success_criteria),
+        part("Termination conditions", obj.termination_conditions),
+        el("p", { class: "muted small" }, `revision ${obj.revision ?? 0}`,
+          obj.approved ? ` · approved by ${obj.approved_by ?? "?"}` : obj.revision ? " · not approved yet" : "",
+          rs.working_dir ? ` · ${rs.working_dir}` : ""),
+      ];
+    });
+
+    const n = counts();
+    paint("ov-progress", [n, rs.applied_count, rs.rejected_count, rs.recoveries], () => {
+      const tile = (value, label, tab) => el("button", { type: "button", class: "tile", onclick: () => setTab(tab) },
+        el("span", { class: "tile-v" }, value ?? 0), el("span", { class: "tile-k" }, label));
+      return el("div", { class: "tiles" },
+        tile(n.posts, "blackboard posts", "blackboard"),
+        tile(n.hypotheses, "hypotheses", "results"),
+        tile(n.candidates, "candidates", "results"),
+        tile(n.decisions, "decisions", "results"),
+        tile(n.evaluations, "evaluations", "results"),
+        tile(n.diagnostics, "diagnostics", "results"),
+        tile(n.phases, "phases", "control"),
+        tile(rs.applied_count, "events applied", "events"),
+        tile(rs.rejected_count, "rejected", "events"));
+    });
+
+    paint("ov-agents", [proj("roster").agents], () => {
+      const agents = dict(proj("roster").agents);
+      const ids = Object.keys(agents).sort();
+      if (!ids.length) return empty("No agents spawned.");
+      return table(["agent", "harness · model", "status", "health"], ids.map((id) => {
+        const a = agents[id];
+        return [authorTag(id, "swarm_agent"),
+          el("span", { class: "wrap" }, el("span", { class: "muted" }, `${a.harness ?? "?"} · `), a.model ?? ""),
+          pill(a.status ?? "?"), has(a.health) ? pill(a.health) : ""];
+      }));
+    });
+
+    paint("ov-budget", [sansSeq(proj("budget"))], () => {
+      const b = proj("budget");
+      const row = (label, used, max) => el("div", { class: "budget-row" },
+        el("span", { class: "budget-k" }, label),
+        el("span", { class: "mono" }, `${used ?? 0} / ${has(max) ? max : "∞"}`),
+        has(max) && Number(max) > 0 ? el("progress", { max: String(max), value: String(Math.min(used ?? 0, max)) }) : null);
+      const byAgent = dict(b.by_agent);
+      return [
+        row("tokens", b.used_total_tokens, b.max_tokens),
+        row("cost (USD)", b.used_cost_usd, b.max_cost_usd),
+        row("turns", b.used_turns, b.max_turns),
+        row("wall seconds", "—", b.max_wall_seconds),
+        el("p", { class: "muted small" },
+          `input ${b.used_input_tokens ?? 0} · output ${b.used_output_tokens ?? 0} · health probes ${b.health_probes ?? 0}`),
+        Object.keys(byAgent).length ? fold("budget:agents", "per agent", () => jsonBlock(byAgent, 2)) : null,
+      ];
+    });
+
+    const recent = visibleEvents().filter((ev) => !isNoise(ev)).slice(-8).reverse();
+    paint("ov-activity", [recent.map((ev) => ev.seq)], () => {
+      if (!recent.length) return empty("No events yet.");
+      return [
+        recent.map((ev) => el("div", { class: "act" },
+          seqLink(ev.seq), el("span", { class: "muted" }, clock(ev.timestamp)),
+          el("span", { class: `ev-type fam-${family(ev)}` }, ev.type),
+          el("span", { class: "muted" }, who(ev.actor)),
+          el("span", { class: "act-text" }, summarize(ev)))),
+        el("button", { type: "button", class: "mini", onclick: () => setTab("events") }, "Open the event log"),
+      ];
+    });
+  }
+
+  // -- rendering: results --------------------------------------------------------------------------
+
+  function candidateCard(c, selectedId) {
+    const approvals = dict(c.approvals);
+    const objections = list(c.objections);
+    const revisions = list(c.revisions);
+    const current = revisions.find((r) => r.revision === c.current_revision) || revisions[revisions.length - 1] || {};
+    const parents = list(current.parent_candidate_ids);
+    const isSelected = c.candidate_id === selectedId;
+    return el("article", { class: `cand${isSelected ? " cand-selected" : ""}` },
+      el("header", {},
+        el("span", { class: "cand-id" }, c.candidate_id),
+        isSelected ? pill("selected", "on") : pill(c.status ?? "?"),
+        authorTag(c.author_id, c.author_kind),
+        el("span", { class: "muted small" }, `rev ${c.current_revision ?? "?"}`),
+        seqLink(current.at_seq),
+        el("span", { class: "grow" }),
+        el("span", { class: "vote vote-yes", title: "approvals" }, `✓ ${Object.keys(approvals).length}`),
+        el("span", { class: `vote ${objections.length ? "vote-no" : "muted"}`, title: "objections" }, `✗ ${objections.length}`)),
+      el("p", { class: "body" }, c.summary ?? ""),
+      kv([
+        ["artifact", c.artifact_ref && el("code", {}, compact(c.artifact_ref))],
+        ["tree commit", c.tree_commit && el("code", {}, c.tree_commit)],
+        ["built from", parents.length ? parents.join(", ") : null],
+      ]),
+      Object.keys(approvals).length ? el("div", { class: "reviews" }, Object.keys(approvals).sort().map((id) => {
+        const a = approvals[id];
+        return el("div", { class: "review review-yes" },
+          el("span", { class: "vote vote-yes" }, "✓"), authorTag(id, a.actor_kind),
+          el("span", { class: "muted small" }, `rev ${a.revision}`), seqLink(a.at_seq),
+          has(a.note) ? el("span", { class: "review-note" }, a.note) : null);
+      })) : null,
+      objections.length ? el("div", { class: "reviews" }, objections.map((o) =>
+        el("div", { class: "review review-no" },
+          el("span", { class: "vote vote-no" }, "✗"), authorTag(o.actor_id, o.actor_kind),
+          el("span", { class: "muted small" }, `rev ${o.revision}`), seqLink(o.at_seq),
+          el("span", { class: "review-note" }, o.reason ?? "")))) : null,
+      revisions.length > 1 ? fold(`cand:${c.candidate_id}:revs`, `${revisions.length} revisions`, () =>
+        revisions.map((r) => el("div", { class: "rev" },
+          el("div", { class: "muted small" }, `rev ${r.revision} · ${who(r.actor)} · `, seqLink(r.at_seq)),
+          el("p", { class: "body" }, r.summary ?? "")))) : null);
+  }
+
+  function decisionRows(decisions) {
+    return decisions.map((d) => el("div", { class: "decision" },
+      el("div", { class: "decision-head" },
+        d.accepted ? pill("accepted", "on") : pill("not accepted", "wait"),
+        chip("protocol", d.protocol ?? "?"), chip("phase", d.phase_id ?? "—"), seqLink(d.at_seq),
+        has(d.selected_candidate_id) ? el("span", {}, "selected ", el("span", { class: "cand-id" }, d.selected_candidate_id)) : null,
+        has(d.verified_by_eval_id) ? chip("verified by", d.verified_by_eval_id) : null),
+      el("p", { class: "body" }, d.rationale ?? ""),
+      list(d.preserved_candidate_ids).length
+        ? el("p", { class: "muted small" }, `preserved: ${list(d.preserved_candidate_ids).join(", ")}`) : null));
+  }
+
+  function renderResults() {
+    const rs = proj("run_state");
+    const ctrl = proj("control");
+    const cands = dict(proj("candidates").candidates);
+    const selectedId = proj("candidates").selected_candidate_id ?? rs.selected_candidate_id ?? null;
+    const decisions = list(ctrl.decisions);
+    const shared = proj("shared_state");
+    const evaluation = proj("evaluation");
+
+    paint("rs-verdict", [rs.status, rs.outcome, rs.termination_reason, selectedId, decisions, cands[selectedId], view.runId], () => {
+      const latest = decisions[decisions.length - 1];
+      const lines = [];
+      if (rs.status === "terminated") {
+        lines.push(el("p", { class: "verdict" }, pill(`outcome: ${rs.outcome ?? "?"}`, TONES[rs.outcome]),
+          " ", rs.termination_reason ?? ""));
+      } else {
+        lines.push(el("p", { class: "verdict" }, pill(rs.status ?? "?"), " The run has not terminated; results below are provisional."));
+      }
+      if (selectedId && cands[selectedId]) {
+        lines.push(el("h4", {}, "Accepted result"), candidateCard(cands[selectedId], selectedId));
+      } else if (selectedId) {
+        lines.push(el("p", {}, `Selected candidate: ${selectedId}`));
+      } else if (latest && !latest.accepted) {
+        lines.push(el("p", { class: "muted" }, `No candidate is selected. Latest decision (${latest.protocol}): ${latest.rationale ?? ""}`));
+      } else {
+        lines.push(el("p", { class: "muted" },
+          "No candidate is selected: no decision has accepted one, and none was named when terminating."));
+      }
+      return lines;
+    });
+
+    paint("rs-candidates", [cands, selectedId], () => {
+      const all = Object.values(cands).sort((a, b) =>
+        ((list(a.revisions)[0] || {}).at_seq || 0) - ((list(b.revisions)[0] || {}).at_seq || 0));
+      if (!all.length) return empty("No candidate published yet. Agents publish one with candidate.publish.");
+      // The accepted candidate is already shown in full under "Outcome".
+      const others = all.filter((c) => c.candidate_id !== selectedId);
+      return [
+        others.length < all.length
+          ? el("p", { class: "muted small" }, `${all.length} published; ${selectedId} is shown above as the accepted result.`) : null,
+        others.map((c) => candidateCard(c, selectedId)),
+      ];
+    });
+
+    paint("rs-decisions", [decisions], () =>
+      (decisions.length ? decisionRows(decisions) : empty("The decision protocol has not run yet.")));
+
+    paint("rs-hypotheses", [shared.hypotheses, shared.claims], () => {
+      const hyps = list(shared.hypotheses).sort((a, b) => (a.created_at_seq || 0) - (b.created_at_seq || 0));
+      const claims = dict(shared.claims);
+      if (!hyps.length && !Object.keys(claims).length) return empty("No hypothesis recorded.");
+      return [
+        hyps.map((h) => el("article", { class: "hyp" },
+          el("header", {},
+            el("span", { class: "cand-id" }, h.hypothesis_id), pill(h.status ?? "?"),
+            authorTag(h.author_id, h.author_kind), seqLink(h.created_at_seq)),
+          el("p", { class: "body" }, h.statement ?? ""),
+          list(h.evidence).length ? fold(`hyp:${h.hypothesis_id}:ev`, `${list(h.evidence).length} evidence`, () => jsonBlock(h.evidence, 2)) : null,
+          list(h.history).length > 1 ? fold(`hyp:${h.hypothesis_id}:hist`, `history (${list(h.history).length})`, () =>
+            table(["seq", "time", "action", "by"], list(h.history).map((x) =>
+              [seqLink(x.at_seq), clock(x.timestamp), x.action ?? "", `${x.actor_kind ?? ""}:${x.actor_id ?? ""}`]))) : null)),
+        Object.keys(claims).length ? fold("claims", `claims (${Object.keys(claims).length})`, () => jsonBlock(claims, 2)) : null,
+      ];
+    });
+
+    paint("rs-evaluation", [sansSeq(evaluation)], () => {
+      const results = Object.values(dict(evaluation.results))
+        .sort((a, b) => (a.recorded_at_seq || 0) - (b.recorded_at_seq || 0));
+      const diagnostics = list(evaluation.diagnostics);
+      const evaluators = list(evaluation.evaluators);
+      const out = [el("p", { class: "muted small" }, evaluators.length
+        ? `evaluators: ${evaluators.map((e) => (typeof e === "string" ? e : e.evaluator_id ?? compact(e))).join(", ")}`
+        : "No independent evaluator is configured for this run.")];
+      if (results.length) {
+        out.push(results.map((r) => fold(`eval:${r.eval_id}`, [
+          el("span", { class: "cand-id" }, r.eval_id ?? "?"), " ", chip("category", r.category ?? "?"),
+          r.constraints_satisfied === true ? pill("constraints satisfied", "on")
+            : r.constraints_satisfied === false ? pill("constraints not satisfied", "off") : null,
+          has(r.score) ? chip("score", r.score) : null, chip("by", r.evaluator_id ?? "?"),
+        ], () => jsonBlock(r, 2))));
+      } else {
+        out.push(empty("No evaluation result."));
+      }
+      if (diagnostics.length) {
+        out.push(el("h4", {}, "Process diagnostics"), diagnostics.map((d, i) => {
+          const hint = d.suggested_primitive;
+          return el("div", { class: "diag" },
+            el("div", { class: "decision-head" },
+              pill(d.severity ?? "info"), el("strong", {}, d.diagnostic ?? "?"),
+              el("span", { class: "muted" }, d.kind ?? ""), el("span", { class: "mono small" }, d.subject ?? ""), seqLink(d.seq),
+              hint && hint.primitive ? el("button", {
+                type: "button", class: "mini", title: "review this suggestion in the command palette",
+                onclick: () => loadIntoPalette(hint.primitive, hint.params),
+              }, `suggests ${hint.primitive}`) : null),
+            fold(`diag:${i}`, "evidence", () => jsonBlock(d.evidence ?? {}, 2)));
+        }));
+      }
+      const requests = dict(evaluation.requests);
+      if (Object.keys(requests).length) out.push(fold("eval:requests", `requests (${Object.keys(requests).length})`, () => jsonBlock(requests, 1)));
+      return out;
+    });
+
+    paint("rs-report", [ctrl.final_report, view.runId], () => [
+      ctrl.final_report
+        ? fold("report", "final_report.json (run-level metadata; candidate bodies live above)", () => jsonBlock(ctrl.final_report, 1))
+        : empty("Written when the run terminates."),
+      fold("cli:results", "the same from the CLI", () => [
+        cli(`swarm replay ${view.runId} --projection candidates`),
+        cli(`swarm replay ${view.runId} --projection shared_state`),
+        cli(`swarm replay ${view.runId} --projection control`),
+        cli(`swarm run.status --run ${view.runId}`),
+      ]),
+    ]);
+  }
+
+  // -- rendering: control plane --------------------------------------------------------------------
+
+  function actionText(action) {
+    return `${action.primitive ?? "?"}(${Object.entries(dict(action.params)).map(([k, v]) => `${k}=${compact(v)}`).join(", ")})`;
+  }
+
+  function renderControl() {
+    const rs = proj("run_state");
+    const ctrl = proj("control");
+    const topo = proj("topology");
+    const evaluation = proj("evaluation");
+    const decisions = list(ctrl.decisions);
+    const latest = decisions[decisions.length - 1];
+
+    paint("cp-dimensions", [rs.status, rs.outcome, rs.approval_mode, rs.current_phase_id, rs.interaction_protocol,
+      rs.decision_protocol, rs.pending_approvals, rs.termination_reason, sansSeq(topo), ctrl.control_policy,
+      evaluation.evaluators, evaluation.latest_eval_id, latest], () => {
+      const dim = (title, value, ...sub) => el("div", { class: "dim" },
+        el("div", { class: "dim-k" }, title), el("div", { class: "dim-v" }, value ?? "—"),
+        sub.filter(has).map((s) => el("div", { class: "muted small" }, s)));
+      const evaluators = list(evaluation.evaluators);
+      const roles = dict(topo.roles);
+      return el("div", { class: "dims" },
+        dim("Topology", topo.graph, `revision ${topo.revision ?? 0}`,
+          list(topo.edges).length ? `${list(topo.edges).length} edges` : null,
+          Object.keys(roles).length ? `roles: ${Object.entries(roles).map(([k, v]) => `${k}=${compact(v)}`).join(", ")}` : null),
+        dim("Interaction protocol", rs.interaction_protocol, `phase ${rs.current_phase_id ?? "—"}`),
+        dim("Decision protocol", rs.decision_protocol,
+          latest ? `latest: ${latest.accepted ? `accepted ${latest.selected_candidate_id}` : "nothing accepted"}` : "not run yet"),
+        dim("Evaluation protocol",
+          evaluators.length ? evaluators.map((e) => (typeof e === "string" ? e : e.evaluator_id ?? compact(e))).join(", ") : "none",
+          evaluation.latest_eval_id ? `latest: ${evaluation.latest_eval_id}` : "no evaluation yet"),
+        dim("Control policy", ctrl.control_policy ?? "manual",
+          `approval mode: ${rs.approval_mode ?? "?"}`,
+          `${Object.keys(dict(rs.pending_approvals)).length} pending approval(s)`),
+        dim("Lifecycle", rs.status, has(rs.outcome) ? `outcome: ${rs.outcome}` : null, rs.termination_reason));
+    });
+
+    paint("cp-phases", [ctrl.phases, rs.current_phase_id, rs.status], () => {
+      const phases = list(ctrl.phases);
+      if (!phases.length) return empty("No phase has started.");
+      const t = table(["#", "phase", "topology", "interaction", "decision", "started by", "exit reason", "seq"],
+        phases.map((p) => [
+          p.index ?? "", p.phase_id ?? "", p.topology ?? "", p.interaction ?? "", p.decision ?? "",
+          p.trigger ?? "", p.exit_reason ?? (has(p.ended_at_seq) ? "" : "in progress"),
+          el("span", {}, seqLink(p.started_at_seq), " → ", has(p.ended_at_seq) ? seqLink(p.ended_at_seq) : "…"),
+        ]), "phases");
+      phases.forEach((p, i) => {
+        if (p.phase_id === rs.current_phase_id) t.rows[i + 1].classList.add("current");
+      });
+      return [t, el("p", { class: "muted small" },
+        "One row per phase: the protocols it ran under, what started it and why it ended. Click a seq to replay that moment.")];
+    });
+
+    paint("cp-policy", [ctrl.control_policy, ctrl.control_policy_config, rs.approval_mode], () => {
+      const config = dict(ctrl.control_policy_config);
+      const rules = list(config.rules);
+      const { rules: _rules, ...rest } = config;
+      const out = [el("p", {}, chip("policy", ctrl.control_policy ?? "manual"), " ", chip("approval mode", rs.approval_mode ?? "?"))];
+      if (!ctrl.control_policy) {
+        out.push(empty("No control policy: nothing is proposed automatically. The human (or an operator) drives every transition."));
+      }
+      if (rules.length) {
+        out.push(table(["rule", "on event", "when", "then", "once"], rules.map((r) => [
+          el("span", { title: r.justification ?? "" }, el("strong", {}, r.name ?? "?"),
+            has(r.justification) ? el("div", { class: "muted small" }, r.justification) : null),
+          el("code", {}, r.event_type ?? ""),
+          Object.entries(dict(r.when)).map(([k, v]) => el("div", { class: "mono small" }, `${k} = ${compact(v)}`)),
+          list(r.actions).map((a) => el("div", { class: "mono small" }, actionText(a))),
+          r.once ? "yes" : "no",
+        ]), "rules"));
+      }
+      if (Object.keys(rest).length) out.push(fold("policy:config", rules.length ? "other policy settings" : "policy configuration", () => jsonBlock(rest, 3), !rules.length));
+      return out;
+    });
+
+    paint("cp-approved", [rs.approved_approvals], () => {
+      const approved = Object.entries(dict(rs.approved_approvals));
+      if (!approved.length) return empty("No proposal has needed approval.");
+      return approved.map(([cmdId, a]) => el("div", { class: "act" },
+        seqLink(a.pending_seq), el("span", { class: "prim" }, a.primitive ?? "?"),
+        el("code", {}, JSON.stringify(a.params ?? {})),
+        el("span", { class: "muted small" }, `by ${who(a.actor)} → ${a.auto ? "auto-approved" : `approved by ${who(a.granted_by)}`}`),
+        el("span", { class: "mono small muted" }, cmdId)));
+    });
+
+    paint("cp-escalations", [ctrl.escalations], () => {
+      const all = list(ctrl.escalations);
+      if (!all.length) return empty("None.");
+      return all.map((e) => el("div", { class: "diag" },
+        el("div", { class: "decision-head" }, pill(e.severity ?? "warning"), seqLink(e.at_seq), el("span", { class: "muted" }, who(e.actor))),
+        el("p", { class: "body" }, e.reason ?? ""),
+        list(e.options).length ? bulletList(e.options) : null));
+    });
+
+    paint("cp-topology", [topo.history, topo.edges, topo.spec], () => {
+      const history = list(topo.history);
+      const edges = list(topo.edges);
+      return [
+        history.length
+          ? table(["seq", "graph", "by"], history.map((h) => [seqLink(h.at_seq), h.graph ?? "", who(h.actor)]))
+          : empty("No reconfiguration."),
+        edges.length ? fold("topo:edges", `edges (${edges.length})`, () =>
+          el("div", { class: "mono small" }, edges.map((e) => el("div", {}, list(e).join(" → "))))) : null,
+        Object.keys(dict(topo.spec)).length ? fold("topo:spec", "spec", () => jsonBlock(topo.spec, 2)) : null,
+      ];
+    });
+
+    paint("cp-state", [rs.revisions, rs.locks, rs.applied_count, rs.rejected_count, rs.recoveries, rs.lineage,
+      rs.permission_overrides, rs.operator_denied_primitives, rs.auto_approve_after_seconds, ctrl.rsi_advice], () => [
+      kv([
+        ["events applied", String(rs.applied_count ?? 0)],
+        ["primitives rejected", String(rs.rejected_count ?? 0)],
+        ["recoveries", String(rs.recoveries ?? 0)],
+        ["auto-approve after", has(rs.auto_approve_after_seconds) ? `${rs.auto_approve_after_seconds}s` : null],
+        ["locks", list(rs.locks).length ? list(rs.locks).map(compact).join(", ") : "none"],
+        ["denied to operator", list(rs.operator_denied_primitives).join(", ")],
+        ["revisions", Object.entries(dict(rs.revisions)).map(([k, v]) => `${k} ${v}`).join(" · ")],
+      ]),
+      Object.keys(dict(rs.permission_overrides)).length ? fold("state:perm", "permission overrides", () => jsonBlock(rs.permission_overrides, 2)) : null,
+      Object.keys(dict(rs.lineage)).length ? fold("state:lineage", "lineage (fork)", () => jsonBlock(rs.lineage, 2)) : null,
+      ctrl.rsi_advice ? fold("state:rsi", "advice from earlier runs", () => jsonBlock(ctrl.rsi_advice, 2)) : null,
+    ]);
+
+    paint("cp-revisions", [ctrl.objectives, ctrl.configs], () => {
+      const objectives = list(ctrl.objectives);
+      const configs = list(ctrl.configs);
+      if (!objectives.length && !configs.length) return empty("Nothing proposed yet.");
+      const head = (kind, r) => [
+        `${kind} revision ${r.revision ?? "?"} `, r.approved ? pill("approved", "on") : pill("proposed", "wait"),
+        el("span", { class: "muted small" }, ` by ${r.author_kind ?? ""}:${r.author_id ?? ""}`),
+      ];
+      return [
+        objectives.map((o) => fold(`obj:${o.revision}`, head("objective", o), () => jsonBlock(o, 2))),
+        configs.map((c) => fold(`cfg:${c.revision}`, [head("config", c), " ",
+          chip("topology", c.topology ?? "—"), chip("interaction", c.interaction ?? "—"),
+          chip("decision", c.decision ?? "—"), chip("policy", c.control_policy ?? "manual")], () => jsonBlock(c, 1))),
+      ];
+    });
+  }
+
+  // -- rendering: blackboard -----------------------------------------------------------------------
+
+  function fillSelect(id, values, allLabel) {
+    const select = $(id);
+    const keep = select.value;
+    const sig = values.join("\u0000");
+    if (select.dataset.sig === sig) return;
+    select.dataset.sig = sig;
+    select.replaceChildren(el("option", { value: "" }, allLabel), ...values.map((v) => el("option", { value: v }, v)));
+    select.value = values.includes(keep) ? keep : "";
+  }
+
+  // The events up to the scrubber's position (all of them when live).
+  function visibleEvents() {
+    return isLive() ? view.events : view.events.filter((ev) => ev.seq <= view.scrubSeq);
+  }
+
+  function renderBlackboard() {
+    const posts = list(proj("shared_state").posts).map((p) => ({
+      key: `post:${p.post_id}`, seq: p.at_seq, time: p.timestamp, author: p.author_id, kind: p.author_kind,
+      topic: p.topic ?? "", phase: p.phase_id, body: p.body ?? "", tags: list(p.tags), direct: null,
+    }));
+    const withDirect = $("bb-direct").checked;
+    const direct = !withDirect ? [] : visibleEvents().filter((ev) => ev.type === "message.sent").map((ev) => ({
+      key: `msg:${ev.seq}`, seq: ev.seq, time: ev.timestamp, author: ev.payload.from_id, kind: ev.payload.from_kind,
+      topic: "", phase: ev.phase_id, body: ev.payload.body ?? "", tags: [],
+      direct: list(ev.payload.recipients).length ? list(ev.payload.recipients).join(", ") : compact(ev.payload.to ?? "?"),
+    }));
+    const all = posts.concat(direct).sort((a, b) => (a.seq || 0) - (b.seq || 0));
+    fillSelect("bb-topic", [...new Set(posts.map((p) => p.topic).filter(Boolean))].sort(), "all topics");
+    fillSelect("bb-author", [...new Set(all.map((p) => String(p.author)))].sort(), "all authors");
+    const needle = $("bb-search").value.trim().toLowerCase();
+    const topic = $("bb-topic").value;
+    const author = $("bb-author").value;
+    const newest = $("bb-newest").checked;
+    let shown = all.filter((p) =>
+      (!topic || p.topic === topic) && (!author || String(p.author) === author) &&
+      (!needle || `${p.body} ${p.topic} ${p.author}`.toLowerCase().includes(needle)));
+    if (newest) shown = shown.slice().reverse();
+
+    paint("bb-posts", [shown, all.length], () => {
+      if (!all.length) return empty("The blackboard is empty. Agents write here with blackboard.post.");
+      if (!shown.length) return empty("No message matches the filter.");
+      return shown.map((p) => el("article", { class: `post${p.direct ? " post-direct" : ""}` },
+        el("header", {},
+          authorTag(p.author, p.kind),
+          p.direct ? el("span", { class: "muted small" }, `direct → ${p.direct}`) : null,
+          p.topic ? el("span", { class: "topic" }, p.topic) : null,
+          p.tags.map((t) => el("span", { class: "topic" }, `#${compact(t)}`)),
+          el("span", { class: "grow" }),
+          has(p.phase) ? el("span", { class: "muted small" }, p.phase) : null,
+          el("span", { class: "muted small", title: p.time ?? "" }, clock(p.time)),
+          seqLink(p.seq)),
+        el("p", { class: "body" }, p.body)));
+    });
+  }
+
+  // -- rendering: events ---------------------------------------------------------------------------
+
+  const family = (ev) => String(ev.type).split(".")[0];
+  const SUBJECT_KEYS = ["primitive", "agent_id", "candidate_id", "hypothesis_id", "topic", "protocol", "graph",
+    "state", "outcome", "accepted", "selected_candidate_id", "error_code", "code", "kind", "to"];
+  const TEXT_KEYS = ["reason", "rationale", "body", "text", "summary", "statement", "note"];
+
+  // One line per event, from whichever well-known payload fields it carries.
+  function summarize(ev) {
+    const p = dict(ev.payload);
+    const bits = SUBJECT_KEYS.filter((k) => has(p[k])).map((k) => `${k}=${compact(p[k])}`);
+    const textKey = TEXT_KEYS.find((k) => typeof p[k] === "string" && p[k]);
+    if (textKey) bits.push(p[textKey].replace(/\s+/g, " "));
+    if (!bits.length) bits.push(JSON.stringify(p));
+    const line = bits.join("  ");
+    return line.length <= 400 ? line : `${line.slice(0, 397)}…`;
+  }
+
+  function eventRow(ev) {
+    const cached = view.eventRows.get(ev.seq);
+    if (cached) return cached;
+    const bad = ev.type === "primitive.rejected" || ev.type === "message.denied";
+    const row = el("details", { class: `ev${bad ? " ev-bad" : ""}${isNoise(ev) ? " ev-noise" : ""}` },
+      el("summary", {},
+        el("span", { class: "ev-seq" }, ev.seq),
+        el("span", { class: "ev-time", title: ev.timestamp ?? "" }, clock(ev.timestamp)),
+        el("span", { class: `ev-type fam-${family(ev)}` }, ev.type),
+        el("span", { class: "ev-who" }, who(ev.actor)),
+        el("span", { class: "ev-text" }, summarize(ev))));
+    let built = false;
+    row.addEventListener("toggle", () => {
+      if (!row.open || built) return;
+      built = true;
+      const p = dict(ev.payload);
+      row.append(el("div", { class: "ev-body" },
+        kv([
+          ["event", el("span", { class: "mono" }, ev.event_id ?? "")],
+          ["time", ev.timestamp],
+          ["by", who(ev.actor)],
+          ["phase", ev.phase_id],
+          ["caused by", ev.cause && el("span", { class: "mono" }, ev.cause)],
+        ]),
+        TEXT_KEYS.filter((k) => typeof p[k] === "string" && p[k].length > 80)
+          .map((k) => [el("h4", {}, k), el("p", { class: "body" }, p[k])]),
+        el("h4", {}, "payload"),
+        el("div", { class: "json" }, jsonTree(p, null, 2)),
+        el("div", { class: "row" },
+          el("button", { type: "button", class: "mini", onclick: () => scrubToSeq(ev.seq).catch(showError) }, "show the run as of this event"),
+          copyButton(() => JSON.stringify(ev, null, 2), "copy event JSON"))));
+    });
+    view.eventRows.set(ev.seq, row);
+    return row;
+  }
+
+  function matchingEvents() {
+    const needle = $("ev-search").value.trim().toLowerCase();
+    const group = $("ev-group").value;
+    const noise = $("ev-noise").checked;
+    return view.events.filter((ev) =>
+      (noise || !isNoise(ev)) && (!group || family(ev) === group) &&
+      (!needle || `${ev.type} ${who(ev.actor)} ${ev.phase_id ?? ""} ${JSON.stringify(ev.payload)}`.toLowerCase().includes(needle)));
+  }
+
+  function renderEvents() {
+    fillSelect("ev-group", [...new Set(view.events.map(family))].sort(), "all events");
+    const matching = matchingEvents();
+    const oldest = $("ev-oldest").checked;
+    const ordered = oldest ? matching : matching.slice().reverse();
+    const shown = ordered.slice(0, view.eventShown);
+    const rows = shown.map((ev) => {
+      const row = eventRow(ev);
+      row.classList.toggle("ev-future", !isLive() && ev.seq > view.scrubSeq);
+      row.classList.toggle("ev-at", !isLive() && ev.seq === view.scrubSeq);
+      return row;
+    });
+    $("feed").replaceChildren(...rows);
+    if (!rows.length) $("feed").append(empty(view.events.length ? "No event matches the filter." : "No events yet."));
+    const first = view.events.length ? view.events[0].seq : 0;
+    $("ev-count").textContent = `${shown.length} of ${matching.length} shown` +
+      (first > 1 ? ` · log loaded from seq ${first}` : "");
+    $("ev-more").hidden = ordered.length <= shown.length;
+    $("ev-more").textContent = `Show ${Math.min(EVENT_RENDER, ordered.length - shown.length)} more`;
+  }
+
+  function setAllEvents(open) {
+    for (const row of $("feed").querySelectorAll("details.ev")) row.open = open;
+  }
+
+  // -- rendering: agents ---------------------------------------------------------------------------
 
   function renderAgents() {
-    const agents = proj("roster").agents || {};
-    table("agents", ["agent", "role", "harness", "model", "status", "health"],
-      Object.keys(agents).sort().map((k) => {
-        const a = agents[k];
-        return [k, a.role ?? "", a.harness ?? "", a.model ?? "", a.status ?? "", a.health ?? ""];
-      }));
-  }
-
-  function renderApprovals(rs) {
-    const ul = $("approvals");
-    ul.replaceChildren();
-    const pending = rs.pending_approvals || {};
-    const ids = Object.keys(pending).sort();
-    if (!ids.length) ul.append(el("li", { class: "muted" }, "none"));
-    for (const cmdId of ids) {
-      const item = pending[cmdId];
-      const live = view.scrubSeq === null;
-      const grant = el("button", { type: "button", class: "ok" }, "approve");
-      const deny = el("button", { type: "button", class: "bad" }, "deny");
-      grant.disabled = deny.disabled = !live;
-      grant.addEventListener("click", () => submit(envelope(GRANT, { command_id: cmdId })).catch(showError));
-      deny.addEventListener("click", () => {
-        const reason = prompt("Reason for denying?");
-        if (reason) submit(envelope(DENY, { command_id: cmdId, reason })).catch(showError);
+    paint("ag-roster", [proj("roster").agents], () => {
+      const agents = dict(proj("roster").agents);
+      const ids = Object.keys(agents).sort();
+      if (!ids.length) return empty("No agents spawned.");
+      return ids.map((id) => {
+        const a = agents[id];
+        const settings = dict(a.resolved_settings);
+        const options = dict(a.options);
+        return fold(`agent:${id}`, [
+          authorTag(id, "swarm_agent"), " ", pill(a.status ?? "?"), has(a.health) ? pill(a.health) : null, " ",
+          chip("harness", a.harness ?? "?"), chip("model", a.model ?? "?"),
+          has(a.effort) ? chip("effort", a.effort) : null, has(a.role) ? chip("role", a.role) : null,
+          has(a.session_id) ? chip("session", a.session_id) : null,
+        ], () => [
+          kv([
+            ["session", a.session_id && el("span", {}, el("code", {}, a.session_id), " ", el("span", { class: "muted small" }, `attach: hc attach ${a.session_id}`))],
+            ["working dir", settings.cwd ?? options.cwd],
+            ["permission profile", settings.permission_profile ?? options.permission_profile],
+            ["harness version", settings.harness_version],
+            ["resolved model", settings.resolved_model],
+            ["resolved effort", settings.resolved_effort],
+            ["launch command", list(settings.argv).length ? el("code", {}, list(settings.argv).join(" ")) : null],
+            ["spawned", has(a.spawned_at_seq) ? seqLink(a.spawned_at_seq) : null],
+            ["last change", has(a.updated_at_seq) ? seqLink(a.updated_at_seq) : null],
+            ["restarts", String(a.restarts ?? 0)],
+          ]),
+          has(options.task_prompt) ? fold(`agent:${id}:task`, "task prompt", () => el("p", { class: "body" }, options.task_prompt)) : null,
+          has(options.system_prompt) ? fold(`agent:${id}:sys`, "system prompt", () => el("p", { class: "body" }, options.system_prompt)) : null,
+          fold(`agent:${id}:settings`, "resolved launch settings", () => jsonBlock(settings, 2)),
+          fold(`agent:${id}:caps`, "harness capabilities", () => jsonBlock(a.capability_descriptor ?? {}, 1)),
+          list(a.pairing_history).length ? fold(`agent:${id}:pairings`, `pairing history (${list(a.pairing_history).length})`, () =>
+            table(["seq", "harness", "model", "effort", "reason"], list(a.pairing_history).map((p) =>
+              [seqLink(p.at_seq), p.harness ?? "", p.model ?? "", p.effort ?? "", p.reason ?? ""]))) : null,
+        ]);
       });
-      ul.append(el("li", {}, el("span", { class: "grow mono" }, `${item.primitive ?? "?"} · ${cmdId}`), grant, deny));
-    }
-  }
+    });
 
-  function renderObjective(rs) {
-    const box = $("objective");
-    const objectives = proj("control").objectives || {};
-    const keys = Object.keys(objectives);
-    const latest = keys.length
-      ? objectives[keys.reduce((a, b) => ((objectives[a].revision || 0) >= (objectives[b].revision || 0) ? a : b))]
-      : { statement: rs.aim || "", revision: 0 };
-    const budget = proj("budget");
-    box.replaceChildren(
-      el("p", {}, latest.statement || ""),
-      el("p", { class: "muted mono" }, `revision ${latest.revision ?? 0}`),
-      el("pre", { class: "reply" }, JSON.stringify(budget, null, 2)),
-    );
-  }
-
-  function renderEvals() {
-    const results = Object.values(proj("evaluation").results || {});
-    results.sort((a, b) => (a.recorded_at_seq || 0) - (b.recorded_at_seq || 0));
-    table("evals", ["eval", "category", "ok", "score", "by"], results.slice(-20).map((r) => [
-      r.eval_id ?? "", r.category ?? "", String(r.constraints_satisfied ?? "-"),
-      r.score ?? "-", r.evaluator_id ?? "?",
-    ]));
-  }
-
-  function renderFeed() {
-    const ol = $("feed");
-    ol.replaceChildren(...view.feed.slice().reverse().map((ev) => {
-      const actor = ev.actor ? `${ev.actor.kind}:${ev.actor.id}` : "";
-      return el("li", { class: ev.type === "primitive.rejected" ? "rejected" : "", title: JSON.stringify(ev.payload) },
-        el("span", { class: "seq" }, ev.seq), el("span", { class: "type" }, ev.type), `${actor}  ${summarize(ev)}`);
-    }));
-  }
-
-  function showError(err) {
-    $("reply").textContent = `error: ${err.message || err}${err.data ? `\n${JSON.stringify(err.data)}` : ""}`;
+    const some = (v) => Object.keys(dict(v)).length > 0 || list(v).length > 0;
+    paint("ag-health", [sansSeq(proj("health"))], () => {
+      const { run_id: _run, ...health } = sansSeq(proj("health"));
+      const parts = Object.entries(health).filter(([, v]) => some(v));
+      if (!parts.length) return empty("No health check, probe or provider limit recorded.");
+      return parts.map(([k, v]) => fold(`health:${k}`, `${k} (${Object.keys(v).length})`, () => jsonBlock(v, 2)));
+    });
+    paint("ag-workspace", [sansSeq(proj("workspace"))], () => {
+      const { run_id: _run, ...ws } = sansSeq(proj("workspace"));
+      const parts = Object.entries(ws).filter(([, v]) => (v !== null && typeof v === "object" ? some(v) : has(v)));
+      if (!parts.length) return empty("No git forest: agents work directly in the run's working directory.");
+      return parts.map(([k, v]) => (v !== null && typeof v === "object"
+        ? fold(`ws:${k}`, `${k} (${Object.keys(v).length})`, () => jsonBlock(v, 2))
+        : kv([[k, String(v)]])));
+    });
   }
 
   // -- wiring ------------------------------------------------------------------------------------
@@ -466,6 +1473,7 @@
     connect();
   });
   $("refresh-runs").addEventListener("click", () => refreshRuns().catch(showError));
+  $("run-filter").addEventListener("input", renderRuns);
   $("new-run").addEventListener("submit", async (e) => {
     e.preventDefault();
     const stamp = new Date().toISOString().replace(/[-:T]/g, "").slice(0, 14);
@@ -481,6 +1489,10 @@
     } catch (err) {
       showError(err);
     }
+  });
+  $("tabs").addEventListener("click", (e) => {
+    const button = e.target.closest("button[data-tab]");
+    if (button) setTab(button.dataset.tab);
   });
   $("prim").addEventListener("input", renderParamForm);
   $("preview").addEventListener("click", async () => {
@@ -501,10 +1513,38 @@
   });
   $("scrub").addEventListener("input", (e) => scrubTo(Number(e.target.value)).catch(showError));
   $("scrub-live").addEventListener("click", () => goLive().catch(showError));
+  for (const id of ["bb-search", "bb-topic", "bb-author", "bb-direct", "bb-newest"]) {
+    $(id).addEventListener("input", renderBlackboard);
+  }
+  for (const id of ["ev-search", "ev-group", "ev-noise", "ev-oldest"]) {
+    $(id).addEventListener("input", () => {
+      view.eventShown = EVENT_RENDER;
+      renderEvents();
+    });
+  }
+  $("ev-more").addEventListener("click", () => {
+    view.eventShown += EVENT_RENDER;
+    renderEvents();
+  });
+  $("ev-expand").addEventListener("click", () => setAllEvents(true));
+  $("ev-collapse").addEventListener("click", () => setAllEvents(false));
+  setInterval(() => {
+    if (view.token && rpc.ready && !document.hidden) refreshRuns().catch(() => {});
+  }, RUNS_POLL_MS);
 
   const fragment = fromFragment();
   view.token = fragment.token || sessionStorage.getItem(TOKEN_KEY);
   view.runId = fragment.run;
+  if (TABS.includes(fragment.tab)) view.tab = fragment.tab;
+  try {
+    const open = JSON.parse(sessionStorage.getItem(OPEN_KEY) || "[]");
+    if (Array.isArray(open)) view.openRuns = open.filter((id) => typeof id === "string");
+  } catch {
+    view.openRuns = [];
+  }
+  if (view.runId && !view.openRuns.includes(view.runId)) view.openRuns.push(view.runId);
+  // Drop the secret from the address bar and history; keep it only for this tab.
+  syncLocation();
   if (view.token) connect();
   else showLogin();
 })();

@@ -21,11 +21,19 @@ import socket
 import sys
 import time
 import uuid
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any, TextIO
 from urllib.parse import urlencode
 
+from swarm_harness.clients.cli.config import (
+    DEFAULT_AGENT_COUNT,
+    DEFAULT_HARNESS,
+    DEFAULT_OPENCODE_MODEL,
+    RunConfigError,
+    load_config_file,
+    resolve_start_config,
+)
 from swarm_harness.clients.launcher import (
     open_browser,
     run_bench,
@@ -54,6 +62,7 @@ WEB_INFO_NAME = "web.json"
 
 CONVENIENCE_COMMANDS = (
     "new",
+    "start",
     "ledger",
     "bench",
     "runs",
@@ -212,7 +221,11 @@ def build_parser(surface: RegistrySurface | None = None) -> argparse.ArgumentPar
         default=os.environ.get("SWARM_STATE_DIR", ".swarm"),
         help="swarmd state directory (socket + tokens); env SWARM_STATE_DIR",
     )
-    parser.add_argument("--token", default="user.token", help="token file name in <state>/tokens")
+    parser.add_argument(
+        "--token",
+        default=os.environ.get("SWARM_TOKEN") or os.environ.get("SWARM_AUTH_FILE") or "user.token",
+        help="token file name in <state>/tokens; env SWARM_TOKEN or SWARM_AUTH_FILE",
+    )
     parser.add_argument("--json", action="store_true", help="print raw JSON replies")
     parser.add_argument(
         "--no-autostart", action="store_true", help="fail instead of starting swarmd"
@@ -224,6 +237,77 @@ def build_parser(surface: RegistrySurface | None = None) -> argparse.ArgumentPar
     new.add_argument("aim")
     new.add_argument("--run-id")
     new.add_argument("--approval-mode", choices=("autonomous", "supervised", "manual"))
+    new.add_argument(
+        "--working-dir",
+        help="workspace directory for the run (default: current working directory)",
+    )
+    start = sub.add_parser(
+        "start",
+        help="propose & approve objective + config to launch agents on a draft run",
+    )
+    start.add_argument("run", help="target run id")
+    start.add_argument(
+        "-c",
+        "--config",
+        dest="config_file",
+        metavar="PATH",
+        help="JSON or YAML run config file (count, harness, model, agents, topology, ...)",
+    )
+    start.add_argument(
+        "-n",
+        "--count",
+        type=int,
+        help=f"number of agents to launch (default: {DEFAULT_AGENT_COUNT})",
+    )
+    start.add_argument(
+        "--harness",
+        help=f"default harness when using --count (default: {DEFAULT_HARNESS})",
+    )
+    start.add_argument(
+        "--model",
+        help=f"default model when using --count (default for opencode: {DEFAULT_OPENCODE_MODEL})",
+    )
+    start.add_argument("--effort", help="default effort tier when using --count")
+    start.add_argument(
+        "--agent",
+        action="append",
+        dest="agents",
+        default=[],
+        metavar="SPEC",
+        help=(
+            "explicit agent spec: HARNESS, ID:HARNESS, ID:HARNESS:MODEL, or "
+            "ID:HARNESS:MODEL:EFFORT (repeatable; overrides default roster)"
+        ),
+    )
+    start.add_argument(
+        "--agents-json",
+        metavar="JSON",
+        help='inline JSON array of agent specs, e.g. \'[{"harness":"opencode","model":"..."}]\'',
+    )
+    start.add_argument("--topology", help="topology graph (default: mesh)")
+    start.add_argument(
+        "--interaction",
+        help="interaction protocol (default: independent_exploration)",
+    )
+    start.add_argument(
+        "--decision",
+        help="decision protocol (default: majority without evaluators, best_of_n with evaluators)",
+    )
+    start.add_argument(
+        "--control-policy",
+        help="control policy plugin (default: rule_table; pass 'none' for manual control)",
+    )
+    start.add_argument(
+        "--permission-profile",
+        choices=("default", "read_only", "workspace_write", "auto_workspace", "full_access"),
+        help="harness permission profile (default: auto_workspace)",
+    )
+    start.add_argument("--objective", help="override objective statement (default: the run's aim)")
+    start.add_argument(
+        "--propose-only",
+        action="store_true",
+        help="propose objective and config without approving/spawning yet",
+    )
     sub.add_parser("runs", help="list runs")
     snap = sub.add_parser("snapshot", help="print a run's projections")
     snap.add_argument("run")
@@ -231,6 +315,11 @@ def build_parser(surface: RegistrySurface | None = None) -> argparse.ArgumentPar
     events.add_argument("run")
     events.add_argument("--after", type=int, default=0)
     events.add_argument("--follow", action="store_true", help="keep streaming live events")
+    events.add_argument(
+        "--all",
+        action="store_true",
+        help="include internal watchdog ticks (health_watch deadline.reached)",
+    )
     approvals = sub.add_parser("approvals", help="list pending approvals of a run")
     approvals.add_argument("run")
     help_cmd = sub.add_parser("help", help="describe primitives")
@@ -470,13 +559,24 @@ def run_command(args: argparse.Namespace, out: TextIO, surface: RegistrySurface)
     with connect(args) as client:
         if cmd == "new":
             run_id = args.run_id or f"run_{time.strftime('%Y%m%d_%H%M%S')}_{uuid.uuid4().hex[:4]}"
-            params: dict[str, Any] = {"aim": args.aim}
+            working_dir = (
+                str(Path(args.working_dir).resolve()) if args.working_dir else str(Path.cwd())
+            )
+            params: dict[str, Any] = {"aim": args.aim, "working_dir": working_dir}
             if args.approval_mode:
                 params["approval_mode"] = args.approval_mode
             reply = client.submit(run_id, "run.create", params)
             text, code = format_reply(reply)
-            _emit(out, args, reply, f"{run_id}\n{text}")
+            hint = (
+                f"\nnext: swarm start {run_id}   "
+                f"# default: {DEFAULT_AGENT_COUNT}x {DEFAULT_HARNESS} ({DEFAULT_OPENCODE_MODEL})"
+                if code == EXIT_OK
+                else ""
+            )
+            _emit(out, args, reply, f"{run_id}\n{text}{hint}")
             return code
+        if cmd == "start":
+            return _start_run(client, args, out)
         if cmd == "runs":
             runs = client.runs()
             lines = [
@@ -491,13 +591,20 @@ def run_command(args: argparse.Namespace, out: TextIO, surface: RegistrySurface)
             out.write(json.dumps(snap, indent=2, sort_keys=True) + "\n")
             return EXIT_OK
         if cmd == "approvals":
-            pending = client.snapshot(args.run)["projections"]["run_state"]["pending_approvals"]
+            projs = client.snapshot(args.run)["projections"]
+            pending = projs["run_state"]["pending_approvals"]
+            policy = (projs.get("control") or {}).get("control_policy")
             lines = [
                 f"{cid}  {p.get('primitive')} by {p.get('actor', {}).get('kind')}:"
                 f"{p.get('actor', {}).get('id')}  {json.dumps(p.get('params', {}))}"
                 for cid, p in sorted(pending.items())
             ]
-            _emit(out, args, pending, "\n".join(lines) if lines else "(no pending approvals)")
+            empty_msg = (
+                "(no pending approvals)"
+                if policy
+                else "(no pending approvals)  [manual control: no control_policy active]"
+            )
+            _emit(out, args, pending, "\n".join(lines) if lines else empty_msg)
             return EXIT_OK
         if cmd == "events":
             return _events(client, args, out)
@@ -696,7 +803,15 @@ def _replay(client: SwarmClient, args: argparse.Namespace, out: TextIO) -> int:
     return EXIT_OK
 
 
+def _is_watchdog_tick(event: Mapping[str, Any]) -> bool:
+    if event.get("type") != "deadline.reached":
+        return False
+    payload = event.get("payload")
+    return isinstance(payload, Mapping) and payload.get("kind") == "health_watch"
+
+
 def _events(client: SwarmClient, args: argparse.Namespace, out: TextIO) -> int:
+    show_all = bool(getattr(args, "all", False))
     if not args.follow:
         after = args.after
         while True:
@@ -704,12 +819,16 @@ def _events(client: SwarmClient, args: argparse.Namespace, out: TextIO) -> int:
             if not page:
                 return EXIT_OK
             for event in page:
+                if not show_all and _is_watchdog_tick(event):
+                    continue
                 out.write((json.dumps(event) if args.json else format_event(event)) + "\n")
             after = page[-1]["seq"]
     sub = client.subscribe(args.run, after_seq=args.after)
     try:
         while True:
             event = sub.events.get()
+            if not show_all and _is_watchdog_tick(event):
+                continue
             out.write((json.dumps(event) if args.json else format_event(event)) + "\n")
             out.flush()
     except KeyboardInterrupt:
@@ -799,6 +918,164 @@ def _web(args: argparse.Namespace, out: TextIO) -> int:
     out.flush()
     if not args.no_open and not open_browser(url):
         out.write("(could not launch a browser; open the URL above)\n")
+    return EXIT_OK
+
+
+def _swarm_agent_system_prompt(
+    run_id: str,
+    agent_id: str,
+    peer_ids: Sequence[str],
+    working_dir: str | None,
+) -> str:
+    peers = ", ".join(p for p in peer_ids if p != agent_id) or "(none)"
+    cwd_line = f"Working directory: {working_dir}\n" if working_dir else ""
+    return (
+        f"You are swarm agent '{agent_id}' in Swarm Harness run '{run_id}'.\n"
+        f"{cwd_line}"
+        f"Peers in this run: {peers}\n"
+        "Your environment already provides SWARM_STATE_DIR, SWARM_AUTH_FILE, SWARM_RUN_ID, and "
+        "SWARM_AGENT_ID, so `swarm` CLI commands automatically authenticate as your agent.\n"
+        "Use `swarm` to share progress and results with the run:\n"
+        f"  swarm snapshot {run_id}\n"
+        f'  swarm blackboard.post --run {run_id} --topic progress --body "..."\n'
+        f"  swarm hypothesis.add --run {run_id} --hypothesis-id hyp-{agent_id}-1 "
+        '--statement "..."\n'
+        f"  swarm candidate.publish --run {run_id} --candidate-id cand-{agent_id}-1 "
+        '--summary "..."\n'
+        f'  swarm message.send --run {run_id} --to broadcast --body "..."\n'
+    )
+
+
+def _swarm_agent_task_prompt(run_id: str, agent_id: str, statement: str) -> str:
+    return (
+        f"Swarm run {run_id} (agent {agent_id}). Objective:\n\n"
+        f"{statement}\n\n"
+        "Start working on the objective now. When you form a concrete approach or result, "
+        f"record it via `swarm hypothesis.add` / `swarm candidate.publish` (or "
+        f"`swarm blackboard.post`) for run {run_id}."
+    )
+
+
+def _start_run(client: SwarmClient, args: argparse.Namespace, out: TextIO) -> int:
+    try:
+        file_cfg = load_config_file(args.config_file) if args.config_file else None
+        resolved = resolve_start_config(
+            file_config=file_cfg,
+            cli_agents=args.agents,
+            cli_agents_json=args.agents_json,
+            cli_count=args.count,
+            cli_harness=args.harness,
+            cli_model=args.model,
+            cli_effort=args.effort,
+            cli_topology=args.topology,
+            cli_interaction=args.interaction,
+            cli_decision=args.decision,
+            cli_control_policy=args.control_policy,
+            cli_permission_profile=args.permission_profile,
+            cli_objective=args.objective,
+        )
+    except RunConfigError as exc:
+        raise CliError(str(exc)) from exc
+
+    snap = client.snapshot(args.run)
+    projections = snap["projections"]
+    run_state = projections["run_state"]
+    control = projections["control"]
+
+    aim = str(run_state.get("aim") or "")
+    working_dir = run_state.get("working_dir")
+    statement = str(resolved.objective or aim).strip()
+    if not statement:
+        raise CliError(f"run '{args.run}' has no aim; pass --objective")
+
+    replies: dict[str, Any] = {}
+    objectives = control.get("objectives") or []
+    if not objectives:
+        obj_reply = client.submit(args.run, "objective.propose", {"statement": statement})
+        replies["objective.propose"] = obj_reply
+        if obj_reply["status"] != "accepted":
+            text, code = format_reply(obj_reply)
+            _emit(out, args, replies, text)
+            return code
+        obj_rev = int((obj_reply.get("result") or {}).get("revision", 1))
+    else:
+        obj_rev = int(objectives[-1]["revision"])
+
+    agents = [dict(a) for a in resolved.agents]
+    peer_ids = [str(a["agent_id"]) for a in agents]
+    for spec in agents:
+        existing_opts = dict(spec["options"]) if isinstance(spec.get("options"), dict) else {}
+        opts: dict[str, Any] = {
+            "permission_profile": resolved.permission_profile,
+            "system_prompt": _swarm_agent_system_prompt(
+                args.run, str(spec["agent_id"]), peer_ids, working_dir
+            ),
+            "task_prompt": _swarm_agent_task_prompt(args.run, str(spec["agent_id"]), statement),
+        }
+        if working_dir:
+            opts["cwd"] = str(working_dir)
+        opts.update(existing_opts)
+        spec["options"] = opts
+
+    cfg_params: dict[str, Any] = {
+        "topology": resolved.topology,
+        "interaction": resolved.interaction,
+        "decision": resolved.decision,
+        "agents": agents,
+    }
+    if resolved.control_policy is not None:
+        cfg_params["control_policy"] = resolved.control_policy
+    if resolved.control_policy_config is not None:
+        cfg_params["control_policy_config"] = dict(resolved.control_policy_config)
+    if resolved.evaluators is not None:
+        cfg_params["evaluators"] = [dict(e) for e in resolved.evaluators]
+    if resolved.interaction_config is not None:
+        cfg_params["interaction_config"] = dict(resolved.interaction_config)
+    if resolved.decision_config is not None:
+        cfg_params["decision_config"] = dict(resolved.decision_config)
+
+    cfg_reply = client.submit(args.run, "config.propose", cfg_params)
+    replies["config.propose"] = cfg_reply
+    if cfg_reply["status"] != "accepted":
+        text, code = format_reply(cfg_reply)
+        _emit(out, args, replies, text)
+        return code
+    cfg_rev = int((cfg_reply.get("result") or {}).get("revision", 1))
+
+    if not args.propose_only:
+        after_propose = client.snapshot(args.run)["projections"]["control"]
+        if after_propose.get("approved_objective_revision") != obj_rev:
+            oa = client.submit(args.run, "objective.approve", {"revision": obj_rev})
+            replies["objective.approve"] = oa
+            if oa["status"] != "accepted":
+                text, code = format_reply(oa)
+                _emit(out, args, replies, text)
+                return code
+        if after_propose.get("approved_config_revision") != cfg_rev:
+            ca = client.submit(args.run, "config.approve", {"revision": cfg_rev})
+            replies["config.approve"] = ca
+            if ca["status"] != "accepted":
+                text, code = format_reply(ca)
+                _emit(out, args, replies, text)
+                return code
+
+    final_snap = client.snapshot(args.run)["projections"]
+    status = final_snap["run_state"]["status"]
+    roster = final_snap["roster"]["agents"]
+    policy_label = resolved.control_policy or "none(manual)"
+    summary_lines = [
+        f"{args.run}  status={status}  agents={len(roster)}  "
+        f"topology={resolved.topology}  interaction={resolved.interaction}  "
+        f"decision={resolved.decision}  policy={policy_label}"
+    ]
+    for aid, rec in sorted(roster.items()):
+        sid = rec.get("session_id") or "(binding...)"
+        summary_lines.append(
+            f"  {aid:<14} {rec['harness']}/{rec['model']}  state={rec['status']}  session={sid}"
+        )
+    summary_lines.append(f"observe: swarm web --run {args.run}   |   swarm tui {args.run}")
+    summary_lines.append(f"events:  swarm events {args.run} --follow")
+    _emit(out, args, {"replies": replies, "snapshot": final_snap}, "\n".join(summary_lines))
     return EXIT_OK
 
 

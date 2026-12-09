@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import threading
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
 from swarm_harness.core.domain import (
@@ -84,7 +84,7 @@ def _continuation_effect(agent_id: str, text: str) -> PendingEffectSpec:
     return PendingEffectSpec(
         kind="session.send",
         target_id=agent_id,
-        payload={"agent_id": agent_id, "text": text, "wait_until_idle": True, "force": False},
+        payload={"agent_id": agent_id, "text": text, "wait_until_idle": False, "force": False},
         supports_dedup=False,
     )
 
@@ -107,6 +107,8 @@ class AgentManager:
         effect_dispatcher: SessionSpawnEffectDispatcher | None = None,
         attach_dispatcher: bool = True,
         require_preflight: bool = False,
+        spawn_env_provider: Callable[[RunId, str], Mapping[str, str]] | None = None,
+        on_session_spawned: Callable[[RunId, str, str], None] | None = None,
     ) -> None:
         self._bus = bus
         self._require_preflight = require_preflight
@@ -115,7 +117,12 @@ class AgentManager:
         self._dispatcher = (
             effect_dispatcher
             if effect_dispatcher is not None
-            else SessionSpawnEffectDispatcher(session_port, drivers=self._drivers)
+            else SessionSpawnEffectDispatcher(
+                session_port,
+                drivers=self._drivers,
+                spawn_env_provider=spawn_env_provider,
+                on_spawned=on_session_spawned,
+            )
         )
         self._seq_lock = threading.Lock()
         self._seq_counter_by_run: dict[RunId, int] = {}
@@ -339,14 +346,20 @@ class AgentManager:
     def _with_view_cwd(
         self, run_id: RunId, agent_id: str, params: Mapping[str, Any]
     ) -> Mapping[str, Any]:
-        """Spawn an agent with an assigned tree in its stable view path (M7-T4, arch §10.5)."""
-        view = self._bus.state_store.projections(run_id).workspace.views.get(agent_id)
+        """Resolve an agent's cwd: explicit option -> assigned tree view -> run working_dir."""
+        proj = self._bus.state_store.projections(run_id)
+        view = proj.workspace.views.get(agent_id)
         raw_options = params.get("options")
         options = dict(raw_options) if isinstance(raw_options, Mapping) else {}
-        if view is None or options.get("cwd") is not None:
+        if options.get("cwd") is not None:
             return params
-        options["cwd"] = str(view["path"])
-        return {**params, "options": options}
+        if view is not None:
+            options["cwd"] = str(view["path"])
+            return {**params, "options": options}
+        if proj.run_state.working_dir is not None:
+            options["cwd"] = proj.run_state.working_dir
+            return {**params, "options": options}
+        return params
 
     def _build_spawn_events_and_effect(
         self,
@@ -777,7 +790,7 @@ class AgentManager:
         send_payload: dict[str, Any] = {
             "agent_id": agent_id,
             "text": text,
-            "wait_until_idle": True,
+            "wait_until_idle": False,
             "force": False,
         }
         live_sid = self.session_id_for(ctx.envelope.run_id, agent_id)

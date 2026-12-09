@@ -439,15 +439,21 @@ class HcSessionAdapter:
             if st.state is SessionState.BLOCKED and not force:
                 time.sleep(0.05)
                 continue
-            with self._queue_lock:
-                q = self._queued_sends.get(session_id)
-                if not q:
-                    return
-                q.popleft()
             try:
                 self._send_raw(session_id, message, force=force)
+            except SessionNotReadyError:
+                time.sleep(0.25)
+                continue
             except SessionError:
+                with self._queue_lock:
+                    q = self._queued_sends.get(session_id)
+                    if q:
+                        q.popleft()
                 return
+            with self._queue_lock:
+                q = self._queued_sends.get(session_id)
+                if q:
+                    q.popleft()
 
     def _send_raw(self, session_id: str, message: str, *, force: bool) -> dict[str, Any]:
         params: dict[str, Any] = {"terminal": session_id, "text": message}
@@ -500,7 +506,23 @@ class HcSessionAdapter:
                 )
                 continue
 
-            res = self._send_raw(session_id, message, force=force)
+            try:
+                res = self._send_raw(session_id, message, force=force)
+            except SessionNotReadyError:
+                if not wait_until_idle:
+                    self._enqueue_turn_gated_send(session_id, message, force)
+                    return SendReceipt(
+                        session_id=session_id,
+                        delivered=False,
+                        queued=True,
+                        turn=current.turn,
+                        status_at_send=current.state,
+                        started=None,
+                    )
+                if deadline is not None and time.monotonic() >= deadline:
+                    raise
+                time.sleep(0.25)
+                continue
             raw_status = res.get("status")
             status_at_send = (
                 _HC_STATUS_TO_STATE.get(str(raw_status).lower(), current.state)

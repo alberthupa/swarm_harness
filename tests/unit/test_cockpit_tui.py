@@ -133,10 +133,20 @@ def test_events_mark_panels_stale_and_duplicates_are_ignored() -> None:
     assert [line.seq for line in vm.feed] == [11, 12]
     vm.apply({"seq": 13, "type": "agent.heartbeat", "actor": {}, "payload": {}})
     states.append(vm.stale)  # feed-only event
-    vm.apply({"seq": 14, "type": "topology.reconfigured", "actor": {}, "payload": {}})
+    vm.apply(
+        {
+            "seq": 14,
+            "type": "deadline.reached",
+            "actor": {"kind": "service", "id": "scheduler"},
+            "payload": {"kind": "health_watch", "timer_id": "health_watch"},
+        }
+    )
+    states.append(vm.stale)  # watchdog tick hidden from feed and does not mark panels stale
+    assert all(line.seq != 14 for line in vm.feed)
+    vm.apply({"seq": 15, "type": "topology.reconfigured", "actor": {}, "payload": {}})
     states.append(vm.stale)
-    assert states == [False, False, True]
-    assert vm.last_seq == 14
+    assert states == [False, False, False, True]
+    assert vm.last_seq == 15
 
 
 @pytest.mark.unit
@@ -191,3 +201,34 @@ def test_palette_completion_comes_from_the_registry() -> None:
     surface = load_surface()
     assert complete("topo", surface) == ["topology.reconfigure", "topology.show"]
     assert "deadline.reached" not in complete("", surface)  # internal primitives are not offered
+
+
+@pytest.mark.unit
+def test_cockpit_shows_control_policy_shared_counts_and_manual_hint() -> None:
+    manual_snap = {
+        **SNAPSHOT,
+        "run_state": {**SNAPSHOT["run_state"], "pending_approvals": {}},
+        "control": {**SNAPSHOT["control"], "control_policy": None},
+        "shared_state": {
+            "posts": [{"post_id": "p1"}, {"post_id": "p2"}],
+            "hypotheses": {"h1": {"hypothesis_id": "h1"}},
+        },
+        "candidates": {"candidates": {"c1": {"candidate_id": "c1"}}},
+    }
+    vm = CockpitViewModel(run_id="run_manual")
+    vm.load_snapshot(manual_snap, 10, attach=True)
+    rendered = "\n".join(render(vm, 110, 24))
+    assert "posts=2  hypotheses=1  candidates=1  policy=manual" in rendered
+    assert "APPROVALS (0)  policy=manual" in rendered
+    assert "(none pending — manual control)" in rendered
+
+    policy_snap = {
+        **manual_snap,
+        "control": {**SNAPSHOT["control"], "control_policy": "rule_table"},
+    }
+    vm2 = CockpitViewModel(run_id="run_pol")
+    vm2.load_snapshot(policy_snap, 10, attach=True)
+    rendered2 = "\n".join(render(vm2, 110, 24))
+    assert "policy=rule_table" in rendered2
+    assert "(none pending)" in rendered2
+    assert "manual control" not in rendered2

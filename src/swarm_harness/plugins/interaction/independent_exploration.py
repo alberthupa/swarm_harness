@@ -29,11 +29,18 @@ def _active_agents(state: Mapping[str, Any]) -> tuple[str, ...]:
     return ()
 
 
+_NON_PHASE_TIMER_KINDS: frozenset[str] = frozenset(
+    {"health_watch", "limit_retry", "approval_timeout", "interaction_clock"}
+)
+
+
 def _is_deadline_event(event: Event) -> bool:
     if event.type == "deadline.reached":
-        return True
-    return event.type == "internal.signal.recorded" and event.payload.get("primitive") == (
-        "deadline.reached"
+        return str(event.payload.get("kind") or "") not in _NON_PHASE_TIMER_KINDS
+    return (
+        event.type == "internal.signal.recorded"
+        and event.payload.get("primitive") == "deadline.reached"
+        and str(event.payload.get("kind") or "") not in _NON_PHASE_TIMER_KINDS
     )
 
 
@@ -143,8 +150,9 @@ class IndependentExplorationPlugin:
             for cid, rec in cand_map.items()
             if isinstance(rec, Mapping)
         }
-        proposal_count = max(len(cand_map), len(distinct_authors))
-        if len(cand_map) < min_proposals or proposal_count < min_proposals:
+        active = _active_agents(ctx.state)
+        needed_authors = min(min_proposals, len(active)) if active else min_proposals
+        if len(cand_map) < min_proposals or len(distinct_authors) < needed_authors:
             return ()
         if require_hypothesis and len(open_hyps) < min_proposals:
             return ()
