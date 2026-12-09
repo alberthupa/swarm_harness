@@ -48,8 +48,9 @@ swarm web --run run_min          # browser cockpit
 swarm tui run_min                # terminal cockpit (j attaches to selected agent via hc)
 swarm snapshot run_min           # full JSON projections (roster, blackboard, candidates)
 
-# 5. Stop all 3 hc sessions and write the final report
-swarm run.terminate --run run_min --outcome aborted --reason "done"
+# 5. Accept the run, stop all 3 hc sessions, and write the final report
+swarm run.terminate --run run_min --outcome accepted --reason "done"
+# (use `--outcome aborted` instead when cancelling/abandoning a run)
 ```
 
 Expected output from `swarm start run_min`:
@@ -182,6 +183,18 @@ swarm start run_min -c swarm.json --permission-profile full_access
 
 ---
 
+## Stop options and parameters
+
+| Goal | Command | Parameters | What it does |
+| --- | --- | --- | --- |
+| **End a run & stop all its agents** | `swarm run.terminate` | `--run RUN_ID` *(req)*<br>`--outcome accepted\|aborted\|budget_exhausted` *(req)*<br>`--reason STRING` *(opt)*<br>`--selected-candidate-id STRING` *(opt)* | Permanently terminates the run, stops & removes all active `hc` sessions (`session.stop`), releases trust leases, and writes `final_report.json`.<br>• `accepted`: normal completion (gated on independent `constraints_satisfied == true` eval *only* under `truth_wins` or `satisficing`).<br>• `aborted`: cancelled / abandoned.<br>• `budget_exhausted`: stopped due to budget limits. |
+| **Pause a run (resumable)** | `swarm run.pause` | `--run RUN_ID` *(req)*<br>`--reason STRING` *(opt)* | Transitions run to `paused` (does **not** kill `hc` sessions). Resume with `swarm run.resume --run RUN_ID [--reason STRING]`. |
+| **Stop one agent** | `swarm agent.kill` | `--run RUN_ID` *(req)*<br>`--agent-id STRING` *(req)*<br>`--reason STRING` *(opt)* | Stops & removes that single agent's `hc` session and releases its trust lease; the run stays active. |
+| **Stop multiple agents** | `swarm agents.reduce` | `--run RUN_ID` *(req)*<br>`--agent-ids '["id1","id2"]'` *(req)*<br>`--reason STRING` *(opt)* | Batch version of `agent.kill`. |
+| **Stop `swarmd` daemon** | `swarm daemon stop` | *(none; uses `--state-dir`)* | Shuts down `swarmd`. Active `hc` sessions have `outlive_parent=True`, so stopping `swarmd` does **not** terminate runs or kill agents. |
+
+---
+
 ## Accessing results after `run.terminate`
 
 Run data stays persisted after `run.terminate` (and after `swarm daemon stop`).
@@ -189,8 +202,8 @@ Run data stays persisted after `run.terminate` (and after `swarm daemon stop`).
 **Important:** `artifacts/final_report.json` stores run-level metadata (`outcome`, `phases`,
 `roster_summary`, `budget_summary`, `evaluation_ids`, `decisions`, and `selected_candidate_id`).
 It does **not** embed blackboard posts, hypotheses, or candidate bodies — and
-`selected_candidate_id` stays `null` if you terminate with `--outcome aborted` (without running
-an evaluation + decision).
+`selected_candidate_id` stays `null` unless a decision accepted a candidate or you passed
+`--selected-candidate-id` to `run.terminate`.
 
 To read what the agents actually produced:
 

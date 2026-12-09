@@ -97,7 +97,7 @@ aim and verification checklist.
 To stop all sessions and close a run cleanly:
 
 ```bash
-swarm run.terminate --run run_demo --outcome aborted --reason "done"
+swarm run.terminate --run run_demo --outcome accepted --reason "done"
 ```
 
 Approval mode defaults to `supervised`: structural changes wait in the cockpit's *Pending
