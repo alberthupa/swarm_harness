@@ -14,3 +14,12 @@ Tracked follow-up improvements surfaced from real-agent runs and architecture re
   2. **MCP server wiring in harness drivers:** expose `swarmd`'s existing `McpMapping` (`core/api/mcp.py`) to harnesses that support MCP (`codex`, `claude`, `opencode`, `agy`) via a lightweight stdio-to-socket MCP bridge authenticated with the agent's `SWARM_AUTH_FILE` token, so agents see typed first-class tools (`hypothesis_add`, `candidate_publish`, `blackboard_post`, `message_send`) instead of shelling out to `swarm`.
   3. **Protocol-owned directive templates:** move interaction-specific output instructions into the interaction plugins / skill layer so `sdk/run_config.py` (`agent_system_prompt` / `agent_task_prompt`, used by `swarm start` and the web launch form) does not carry ad-hoc prompt strings.
 - **Verification:** Running `swarm new "Read input.txt and multiply the 3 most common integer IDs"` + `swarm start <run>` (with zero `swarm` commands mentioned in the aim) reliably produces `hypothesis.add` + `candidate.publish` events from every agent across `opencode`, `codex`, and `claude`, triggering `phase.exit_condition_met` cleanly.
+
+
+-- 
+
+## 2. Add Apify
+
+-- 
+
+## 3. add resume run, work further
