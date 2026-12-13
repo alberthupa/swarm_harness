@@ -1,0 +1,1589 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Swarm explorer · Swarm Harness</title>
+<style>
+:root {
+  --ink:#191a30; --muted:#64687c; --soft:#f7f8fc; --line:#e4e5ef;
+  --purple:#6646e8; --dark:#5636cf; --tint:#f1eeff; --green:#087651;
+  --amber:#905008; --red:#b42b46; --shadow:0 2px 4px #181d4805,0 1px 2px #181d4804;
+  font:15px/1.5 -apple-system,BlinkMacSystemFont,"Inter","Segoe UI",Arial,sans-serif;
+  color:var(--ink); background:var(--soft);
+}
+* {box-sizing:border-box}
+body,h1,h2,h3,p {margin:0}
+button,input,select {font:inherit;color:inherit}
+button {border:none;background:none;cursor:pointer;padding:0;display:inline-flex;align-items:center;justify-content:center;gap:8px;font-size:14px;font-weight:550;line-height:1.3}
+button:disabled {opacity:.44;cursor:default}
+button:not(:disabled):hover {color:var(--dark)}
+button:focus-visible,select:focus-visible,input:focus-visible,[tabindex]:focus-visible {outline:3px solid #977ffa;outline-offset:2px}
+svg {display:block;flex-shrink:0}
+[hidden] {display:none!important}
+h1 {font-size:clamp(29px,3vw,36px);line-height:1.2;letter-spacing:-1.35px}
+h2 {font-size:18px;line-height:1.35;letter-spacing:-.43px}
+h3 {font-size:15px;letter-spacing:-.15px}
+p {color:var(--muted)}
+code,pre {font-family:ui-monospace,Consolas,monospace;font-size:13px;overflow-wrap:anywhere}
+code {background:var(--tint);padding:2px 4px;border-radius:4px;color:var(--dark)}
+.wrap {width:min(1280px,93%);margin:auto}
+.bar {background:white;border-bottom:1px solid var(--line)}
+.row,.brand,.tabs,.tools,.group,.status,.legend,.control,.toggle,.fields,.stepper,.seg {display:flex;align-items:center}
+.row {justify-content:space-between;gap:12px}
+.group {gap:10px}
+.brand {font-weight:730;font-size:19px;letter-spacing:-.65px;gap:10px;white-space:nowrap}
+.bar .wrap {height:70px}
+.tabs {gap:30px;margin-right:auto;margin-left:clamp(22px,4vw,70px);height:100%}
+.tabs button {height:100%;position:relative;color:var(--muted)}
+.tabs [aria-pressed=true] {color:var(--dark)}
+.tabs [aria-pressed=true]:after {content:"";position:absolute;background:var(--purple);height:3px;border-radius:4px 4px 0 0;bottom:-1px;width:100%}
+.tools {gap:24px}
+.btn,.square,.control,.stepper,.seg,select {background:white;border:1px solid #dcddea;border-radius:9px;box-shadow:var(--shadow)}
+.btn,.square {min-height:38px;padding:0 14px}
+.square {width:35px;min-height:35px;padding:0}
+.btn:hover,.square:hover,.control:hover {border-color:#b3a5ed}
+.primary,.primary:not(:disabled):hover {background:var(--purple);color:white;border-color:transparent}
+.primary:not(:disabled):hover {background:var(--dark)}
+.intro {margin:29px 0 24px}
+.intro p {margin-top:5px;font-size:15px}
+.intro .btn {min-height:41px;gap:10px}
+main {padding-bottom:40px}
+.workspace {display:grid;grid-template-columns:clamp(319px,28vw,370px) minmax(0,1fr);align-items:start;gap:22px}
+.card {background:white;border:1px solid var(--line);border-radius:16px;box-shadow:var(--shadow)}
+.settings {padding:21px 23px 4px}
+.settings header {padding-bottom:18px;border-bottom:1px solid var(--line)}
+.settings header svg,.accent {color:var(--purple)}
+.subtle {font-size:13px;color:var(--muted);gap:5px}
+.settings .subtle svg {color:inherit}
+.label {font-size:14px;font-weight:600;display:inline-flex;align-items:center;gap:6px}
+.help {color:#85899e}
+.agents,.toggle {padding:15px 0}
+.stepper {gap:4px;height:34px}
+.stepper button {height:100%;width:32px}
+.stepper button:not(:disabled):hover {background:var(--tint)}
+.stepper b {font-size:14px;min-width:24px;text-align:center;font-variant-numeric:tabular-nums}
+.field {margin-bottom:17px}
+.control {margin:6px 0 5px;padding:0 12px;width:100%;height:42px;font-size:14px;text-align:left;gap:10px;font-weight:550}
+.control svg:first-child {color:var(--purple)}
+.control svg:last-child {color:var(--muted);margin-left:auto}
+.control.invalid {border-color:#eb9ba8}
+.field p,.toggle p,.asideNote {font-size:13px;line-height:1.42}
+.toggle {border-top:1px solid var(--line);justify-content:space-between;gap:10px}
+.switch {width:38px;height:22px;border-radius:15px;background:#c3c6d4;flex:none;justify-content:flex-start;padding:3px}
+.switch:before {content:"";width:16px;height:16px;border-radius:50%;background:white;box-shadow:0 1px 3px #0002}
+.switch[aria-checked=true] {background:var(--purple);justify-content:flex-end}
+.right {display:grid;gap:18px;min-width:0}
+.map {overflow:hidden;position:relative;background:radial-gradient(#deddf2 .9px, transparent 1px) center/18px 18px,#fcfcff}
+.map header {padding:18px 21px 0;flex-wrap:wrap}
+.map h2 {font-size:17px}
+.status {border-radius:50px;gap:5px;font-size:12px;font-weight:600;padding:4px 10px;background:#e1f8ed;color:var(--green)}
+.status.warn,.warn {color:var(--amber);background:#fff5de}
+.status.error,.error {color:var(--red);background:#fff0f2}
+.seg {padding:3px;border-radius:9px;gap:2px}
+.seg button {font-size:13px;gap:6px;padding:6px 11px;color:var(--muted);border-radius:6px}
+.seg [aria-pressed=true] {background:var(--tint);color:var(--dark)}
+#graph svg {width:100%;height:clamp(288px,23.5vw,348px)}
+.bot {cursor:pointer;outline:0}
+.bot:hover .ring,.bot:focus-visible .ring,.selected .ring {stroke:#8865ff;stroke-width:3}
+.bot text {font-weight:600;font-size:14px;letter-spacing:-.15px}
+.legend {padding:7px 22px 16px;gap:16px;color:var(--muted);font-size:12.5px;flex-wrap:wrap}
+.legend span {display:flex;gap:6px;align-items:center}
+.legend span:last-child {margin-left:auto}
+.inspect {border-top:1px solid var(--line);background:#f6f4ff;padding:13px 22px;font-size:14px}
+.inspect p {margin-top:3px}
+.map.full {position:fixed;inset:12px;z-index:5;display:flex;flex-direction:column;box-shadow:0 0 0 50vmax #17133380}
+.full #graph {flex:1;min-height:0}
+.full #graph svg {height:100%}
+body:has(.full) {overflow:hidden}
+.walk {padding:19px 22px 20px}
+.walk .btn {min-height:33px;padding:0 13px;font-size:13px;gap:7px}
+.track {display:flex;align-items:center;padding:17px 0;gap:7px}
+.step {flex:1;min-width:0;min-height:78px;border:1px solid var(--line);border-radius:10px;flex-direction:column;gap:7px;font-size:13.5px;color:#44465e;padding:9px 3px;position:relative}
+.step svg {color:#656882}
+.step.current {background:var(--tint);border-color:#a795fa;box-shadow:0 0 0 1px #b29fff30;color:var(--dark)}
+.step.current svg {color:var(--purple)}
+.step:not(:disabled):hover {border-color:#ac99ff}
+.arrow {color:#a1a5b7}
+.story {border-top:1px solid var(--line);padding-top:14px;font-size:14px}
+.story p {margin-top:4px;line-height:1.5}
+.story h3 {display:flex;align-items:center;gap:9px}
+.counter {font-size:12px;color:var(--dark);font-weight:600}
+.details {margin-top:20px;padding:21px 24px}
+.notes {display:grid;grid-template-columns:repeat(3,1fr);gap:24px;margin-top:18px}
+.notes article+article {border-left:1px solid var(--line);padding-left:24px}
+.notes p,.notice p,.entry p,.option p {font-size:14px;line-height:1.5;margin-top:5px}
+.try {margin-top:12px;color:var(--dark);font-size:13px;text-align:left}
+.notice {border-radius:12px;padding:13px 18px;display:flex;gap:12px;align-items:flex-start}
+.notice svg {margin-top:2px}
+.notice p {color:inherit}
+.notice .btn {min-height:30px;margin:9px 5px 0 0;font-size:13px}
+#issues:empty {display:none}
+.notice+.notice {margin-top:8px}
+footer {margin:20px auto;color:var(--muted);font-size:13px}
+dialog,#menu {color:inherit;background:white;border:1px solid var(--line);box-shadow:0 20px 70px #17183329,0 2px 8px #1718330d;border-radius:16px;padding:0}
+dialog {width:min(580px,94%);max-height:88dvh}
+dialog::backdrop {background:#17183353;backdrop-filter:blur(3px)}
+dialog header {position:sticky;top:0;background:white;z-index:1;padding:17px 22px;border-bottom:1px solid var(--line)}
+dialog .content {padding:20px 22px}
+dialog input {width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:8px;margin-bottom:12px}
+.entry {padding:13px 0;border-bottom:1px solid var(--line)}
+.entry code {font-size:12px}
+.entry .row {flex-wrap:wrap}
+.entry .try {margin:0}
+.section {margin-top:16px;color:var(--purple);font-size:14px}
+pre {white-space:pre-wrap;padding:16px;background:var(--soft);border-radius:10px}
+#menu {position:fixed;z-index:10;overflow:auto;padding:5px;border-radius:12px}
+.option {display:flex;justify-content:flex-start;align-items:flex-start;text-align:left;padding:10px 12px;border-radius:8px;width:100%;gap:10px}
+.option:hover,.option:focus-visible,.option.chosen {background:var(--tint)}
+.option p {font-size:13px;margin-top:2px;font-weight:400}
+.option svg {color:var(--purple);margin-top:2px}
+.option strong {display:block;font-size:12px;margin-top:4px;font-weight:550}
+.option strong.error,.option strong.warn {background:transparent}
+.option>span {flex:1}
+.matrix {padding:20px}
+.scroll {overflow:auto}
+table {border-collapse:separate;border-spacing:4px;font-size:13px;width:100%}
+th {min-width:94px;max-width:125px;font-weight:550;line-height:1.35;padding:4px;color:var(--muted);overflow-wrap:anywhere}
+th:first-child {max-width:165px;position:sticky;left:0;background:white;text-align:left;min-width:130px;z-index:1;color:var(--ink)}
+td {padding:0}
+td button {width:100%;border-radius:6px;height:36px;border:1px solid transparent}
+td button:hover,td button.picked {border-color:var(--purple);box-shadow:0 0 0 1px var(--purple)}
+.ok {color:var(--green);background:#e5f7f1}
+.matrix .legend {padding:15px 0}
+.matrix .legend span:last-child {margin-left:0}
+.matrix .legend span {padding:4px 8px;border-radius:6px}
+select {padding:7px 9px;font-size:13px}
+.fields {gap:14px;flex-wrap:wrap;margin:15px 0}
+.fields label {font-size:13px;font-weight:600;display:grid;gap:5px}
+.matrix .inspect {border:none;border-radius:10px;margin-top:12px}
+@media (max-width:1100px) {
+  .matrix .scroll.overflow:before {content:'Scroll sideways to compare more columns';display:block;position:sticky;left:0;font-size:12px;color:var(--muted);margin:0 10px 6px}
+}
+@media(max-width:1060px) {
+  .wrap {width:95%}
+  .workspace {grid-template-columns:304px minmax(0,1fr);gap:16px}
+  .settings,.walk {padding-left:16px;padding-right:16px}
+  .tabs {gap:16px;margin-left:13px}
+  .tools {gap:14px}
+  .track {gap:3px}
+  .step {font-size:12px}
+  .map header {padding:14px 14px 0}
+  .seg button {padding:6px 8px}
+  .legend {gap:7px;padding-left:14px;padding-right:14px}
+}
+@media(max-width:875px) {
+  .wrap {width:93%}
+  .bar .wrap {height:auto;flex-wrap:wrap;gap:0;padding:13px 0 0}
+  .tabs {order:3;width:100%;height:45px;margin:5px 0 0;gap:26px}
+  .workspace {grid-template-columns:100%}
+  .settings {padding-top:14px;display:grid;grid-template-columns:1fr 1fr;gap:12px 18px}
+  .settings header {grid-column:1/-1;padding-bottom:11px}
+  .agents,.toggle {padding:6px 0;border:0}
+  .agents {order:4}
+  .toggle {order:5}
+  .field {margin:0;min-width:0}
+  .notes {grid-template-columns:1fr;gap:15px}
+  .notes article+article {padding:14px 0 0;border:0;border-top:1px solid var(--line)}
+  .intro {margin:20px 0}
+  .intro .btn {flex-shrink:0}
+  .intro p {font-size:14px}
+}
+@media(max-width:600px) {
+  .brand {font-size:16px;gap:5px}
+  .brand svg {width:28px}
+  .tools {gap:10px}
+  .tools button {font-size:12px;gap:4px}
+  .tools .btn {padding:0 7px;min-height:33px}
+  .intro {display:grid;grid-template-columns:1fr auto;gap:5px}
+  .intro>div {display:contents}
+  .intro p {grid-row:2;grid-column:1/-1}
+  .intro .btn {padding:0 9px;font-size:13px;min-height:34px;gap:4px}
+  h1 {font-size:26px;letter-spacing:-1px}
+  .settings {padding:12px;gap:10px}
+  .label {font-size:13px}
+  .control {padding:0 8px;font-size:12.5px;gap:5px;min-height:40px;height:auto;margin:4px 0}
+  .control svg:first-child {display:none}
+  .field p,.toggle p {font-size:12px}
+  .toggle,.agents {gap:4px;justify-content:space-between}
+  .stepper {gap:1px}
+  .stepper button {width:23px}
+  .stepper b {min-width:18px}
+  .map header {gap:9px}
+  .map header>.group {width:100%;justify-content:space-between}
+  #graph svg {height:auto}
+  .full #graph svg {height:100%}
+  .legend {font-size:12px;padding-top:10px}
+  .legend span:last-child {margin-left:0}
+  .walk,.details,.matrix {padding:14px}
+  .track {gap:5px;padding:12px 0;display:grid;grid-template-columns:repeat(auto-fit,minmax(55px,1fr))}
+  .track:has(.step:nth-child(9)) {grid-template-columns:repeat(3,1fr)}
+  .step {min-height:72px;font-size:11.5px;overflow-wrap:anywhere}
+  .track .arrow {display:none}
+  .track:has(.step:nth-child(7)):not(:has(.step:nth-child(9))) {grid-template-columns:1fr 1fr}
+  .step svg {width:20px;height:20px}
+  .matrix>.row,.matrix .inspect .row {flex-wrap:wrap}
+  .matrix th:first-child {min-width:108px;max-width:108px}
+  .matrix th {font-size:12px}
+  .matrix .scroll {background:linear-gradient(to left,#eeedf8,white 12px)}
+  .matrix .scroll {margin:0 -10px}
+  .tools .btn span {display:none}
+  dialog .content {padding:15px}
+}
+
+/* Architecture map. A single scalable surface keeps links attached at all zoom levels. */
+#architecture,#matrix {scroll-margin-top:260px}
+#archActions {flex-shrink:0}
+.archLayout {display:grid;grid-template-columns:minmax(0,1fr) clamp(325px,28vw,380px);gap:20px;align-items:start}
+.archMap {min-width:0;overflow:hidden}
+.archMap header {padding:16px 21px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.daemon {font:600 13px ui-monospace,monospace;background:var(--tint);color:var(--dark);padding:6px 9px;border-radius:7px;gap:6px}
+.daemon[aria-pressed=true] {outline:1px solid var(--purple)}
+#viewport {aspect-ratio:1.75;overflow:auto;scrollbar-width:thin;scrollbar-color:#b7afe9 transparent;background:#fbfbff}
+#viewport:focus-visible {outline-offset:-3px}
+#scene {position:relative;container-type:inline-size;height:100%;width:100%;background:radial-gradient(#deddf2 .9px,transparent 1px) center/18px 18px;user-select:none}
+#scene svg.wiring {position:absolute;width:100%;height:100%;inset:0;overflow:visible}
+.archNode {position:absolute;width:26%;height:16%;transform:translate(-50%,-50%);background:white;
+  text-align:left;justify-content:flex-start;gap:1.2cqw;padding:0 1.5cqw;border:1px solid #dcdcea;border-radius:1.4cqw;
+  box-shadow:0 .35cqw .65cqw #25225009,0 .15cqw .25cqw #25225004;transition:box-shadow .16s,border-color .16s}
+.archNode:hover,.archNode[aria-pressed=true] {border-color:var(--purple);box-shadow:0 0 0 .45cqw #6944ef21,0 .35cqw .7cqw #2522500f}
+.archNode b {display:block;font-size:1.92cqw;letter-spacing:-.04cqw}
+.archNode small {display:block;color:var(--muted);font-size:1.48cqw;font-weight:450;margin-top:.4cqw}
+.archGlyph {display:grid;place-items:center;flex:none;width:4.7cqw;height:4.7cqw;border-radius:1.22cqw;background:var(--pale);color:var(--tone)}
+.archGlyph svg {width:2.65cqw;height:2.65cqw}
+.sky {--pale:#eaf3ff;--tone:#2667c9}
+.iris {--pale:#efebff;--tone:#6842db}
+.teal {--pale:#ddf7f2;--tone:#087d70}
+.gold {--pale:#fff1df;--tone:#bc630e}
+.archNode[data-node=kernel] {background:linear-gradient(115deg,#7954f4,#5934d7);color:white;border-color:#603be0}
+.archNode[data-node=kernel] small {color:#f3efff}
+.archNode[data-node=kernel] .archGlyph {background:#ffffff28;color:white}
+.archNode .sourceHint {display:none}
+@container(min-width:790px) {
+  .zoomed .archNode {padding:0 1.1cqw;gap:1cqw}
+  .zoomed .archNode b {font-size:1.55cqw}
+  .zoomed .archNode small {font-size:1.2cqw}
+  .zoomed .archNode .sourceHint {display:block;margin-top:.65cqw;font:1cqw ui-monospace,monospace;color:var(--dark)}
+  .zoomed .archNode[data-node=kernel] .sourceHint {color:white}
+}
+.archMap .legend {padding:14px 20px;border-top:1px solid var(--line)}
+.legend i {width:23px;border-top:2px solid #8563ed}
+.legend i.dashed {border-top:2px dashed #969db2}
+#component {padding:22px;min-width:0}
+#component .archGlyph {height:43px;width:43px;border-radius:11px}
+#component .archGlyph svg {width:24px;height:24px}
+#component small {font-size:12px;color:var(--muted)}
+#component h2 {font-size:21px}
+#component p,#testing p,#trace p {font-size:14px;line-height:1.55}
+#component>p {margin-top:14px}
+#component h3 {margin-top:20px;margin-bottom:8px;font-size:14px}
+#component details {border-top:1px solid var(--line)}
+#component summary {font-size:14px;cursor:pointer;padding:11px 0;color:#343550;font-weight:550}
+#component summary:hover {color:var(--dark)}
+#component details p {margin-bottom:8px}
+#component details code {display:inline-block;margin-bottom:12px;font-size:12px;max-width:100%}
+#component .testFile {display:flex;align-items:center;text-align:left;width:100%;padding:7px 0;gap:7px;font:12px/1.35 ui-monospace,monospace;color:var(--muted);overflow-wrap:anywhere;justify-content:space-between}
+#component .testFile:hover {color:var(--dark)}
+#component .testFile span {min-width:0;text-wrap:balance}
+#component .testFile svg {color:var(--purple)}
+#component .try {margin-top:16px}
+#trace {border-top:0;border-bottom:1px solid var(--line)}
+#trace .row {gap:8px}
+#trace .btn {padding:0 10px;min-height:31px;font-size:13px}
+#trace h3 {margin:8px 0 3px}
+#trace .counter {font-size:13px}
+#testing {padding:23px 25px;margin-top:20px;scroll-margin-top:12px}
+#testing header {margin-bottom:9px}
+#testing b {color:var(--ink)}
+#distribution {margin:21px 0 12px;display:flex;gap:3px;height:12px;border-radius:6px;overflow:hidden}
+#distribution i {background:var(--color)}
+#suites {display:flex;flex-wrap:wrap;gap:6px}
+#suites button {border:1px solid transparent;padding:8px 10px;border-radius:8px;font-size:13px;gap:6px}
+#suites button[aria-pressed=true] {border-color:#b6a7fc;background:var(--tint);color:var(--dark)}
+#suites button:before {content:'';border-radius:3px;width:10px;height:10px;background:var(--color)}
+#suites span {font-weight:500;color:var(--muted)}
+#suiteDetails {padding:16px 19px;border-radius:12px;background:var(--soft);margin-top:10px}
+#suiteDetails p {margin-top:4px}
+#suiteDetails .row {flex-wrap:wrap}
+.copyCommand {background:white;font:12.5px/1.5 ui-monospace,monospace;padding:7px 10px;border:1px solid var(--line);border-radius:7px;text-align:left;overflow-wrap:anywhere;max-width:100%}
+#gates {display:grid;grid-template-columns:repeat(3,1fr);gap:24px;margin-top:23px}
+#gates article {min-width:0}
+#gates h3 {margin-bottom:9px}
+#gates p+p {margin-top:10px}
+#gates code {font-size:12px;display:inline-block}
+@media(min-width:876px) and (max-width:1080px) {
+  .archLayout {grid-template-columns:minmax(0,1fr) 302px;gap:13px}
+  .tabs {margin-left:8px;gap:14px}
+  .tools {gap:10px}
+  .tabs button,.tools button {font-size:13px}
+  #component {padding:16px}
+  #viewport {aspect-ratio:1.3}
+}
+@media(max-width:875px) {
+  .archLayout {grid-template-columns:1fr;gap:14px}
+  #viewport {aspect-ratio:1.48}
+  #archActions {flex-wrap:wrap;justify-content:flex-end;flex-shrink:1}
+  #gates {grid-template-columns:1fr;gap:18px}
+}
+@container(max-width:660px) {
+  .archNode {flex-direction:column;justify-content:center;text-align:center;gap:1cqw;border-radius:2cqw;padding:0 1cqw}
+  .archNode small {display:none}
+  .archNode b {font-size:clamp(11px,2.7cqw,15px)}
+  .archGlyph {height:6cqw;width:6cqw}
+  .archGlyph svg {width:4cqw;height:4cqw}
+}
+@media(max-width:600px) {
+  .tabs {justify-content:space-between;gap:8px}
+  .tabs button {font-size:13px;gap:4px}
+  .tabs button svg {display:none}
+  #archActions {display:flex;grid-row:3;grid-column:1/-1;justify-content:flex-start;margin-top:8px}
+  .archMap header {padding:12px;gap:9px}
+  .archMap .stepper {gap:4px}
+  .archMap .stepper button {width:26px}
+  .archMap h2 {font-size:16px}
+  .archMap .group {gap:6px}
+  .daemon {font-size:11px;padding:5px}
+  .daemon svg {display:none}
+  #viewport {aspect-ratio:.96}
+  .archMap .legend {padding:10px 12px;gap:10px}
+  #component,#testing,#suiteDetails {padding:15px}
+  #suites {gap:3px}
+  #suites button {padding:6px}
+  #trace {padding:10px 12px}
+}
+@media(max-width:380px) {
+  .tabs button {font-size:11.5px}
+  .archMap h2 {font-size:14px}
+  .archMap header {padding:10px 7px;gap:5px}
+  .archMap .stepper button {width:21px}
+  #viewport {aspect-ratio:.86}
+}
+
+</style>
+</head>
+<body>
+<header class="bar">
+  <div class="wrap row">
+    <div class="brand">
+      <svg viewBox="0 0 38 38" width="36" height="36" aria-hidden="true">
+        <g fill="#6848ec"><path id="petal" d="M16 3Q19 1 22 3L29 7 22 11 19 9 10 14 4 10Z"/>
+          <use href="#petal" transform="rotate(60 19 19)"/><use href="#petal" transform="rotate(120 19 19)"/><use href="#petal" transform="rotate(180 19 19)"/><use href="#petal" transform="rotate(240 19 19)"/><use href="#petal" transform="rotate(300 19 19)"/>
+          <circle cx="19" cy="19" r="4"/>
+        </g>
+      </svg>Swarm Harness
+    </div>
+    <nav class="tabs" aria-label="Views">
+      <button id="explore" aria-pressed="true" data-icon="network">Explorer</button>
+      <button id="compare" aria-pressed="false" data-icon="grid">Compatibility matrix</button>
+      <button id="archTab" aria-pressed="false" data-icon="layers">Architecture</button>
+    </nav>
+    <div class="tools">
+      <button id="glossary" data-icon="book">Glossary</button>
+      <button id="config" class="btn" data-icon="code" aria-label="View config"><span>View config</span></button>
+    </div>
+  </div>
+</header>
+<main class="wrap">
+  <div class="row intro">
+    <div><h1 id="title">Swarm explorer</h1><p id="subtitle"></p></div>
+    <button class="btn" id="examples" aria-haspopup="dialog" data-icon="layers">Examples</button>
+    <div id="archActions" class="group" hidden>
+      <button class="btn" id="jumpTests" data-icon="flask">Test setup</button>
+      <button class="btn primary" id="traceRun" data-icon="play">Trace a command</button>
+    </div>
+  </div>
+  <div id="explorer">
+    <div class="workspace">
+      <aside class="card settings" id="settings" aria-label="Configuration"></aside>
+      <div class="right">
+        <div id="issues" aria-live="polite"></div>
+        <section class="card map" id="map" aria-label="Communication map">
+          <header class="row">
+            <div class="group"><h2 id="mapTitle"></h2><span id="status" class="status"></span></div>
+            <div class="group">
+              <div class="seg" aria-label="Connection type">
+                <button id="messages" data-icon="chat" aria-pressed="true">Messages</button>
+                <button id="reviews" data-icon="eye" aria-pressed="false">Reviews</button>
+              </div>
+              <button id="expand" class="square" aria-label="Expand map" title="Expand map"></button>
+            </div>
+          </header>
+          <div id="graph"></div>
+          <div id="legend" class="legend"></div>
+          <div id="inspect" class="inspect" hidden></div>
+        </section>
+        <section class="card walk" id="walk" aria-label="Run walkthrough"></section>
+      </div>
+    </div>
+    <section class="card details" id="details"></section>
+  </div>
+  <section id="matrix" class="card matrix" aria-label="Compatibility matrix" hidden></section>
+  <section id="architecture" hidden>
+    <div class="archLayout">
+      <section class="card archMap" aria-label="System map">
+        <header class="row">
+          <div class="group"><h2>System map</h2><button class="daemon" data-node="daemon" data-icon="server">swarmhd</button></div>
+          <div class="group">
+            <div class="stepper">
+              <button id="zoomOut" aria-label="Zoom out" data-icon="minus"></button>
+              <b id="magnification" aria-live="polite">100%</b>
+              <button id="zoomIn" aria-label="Zoom in" data-icon="plus"></button>
+            </div>
+            <button id="fit" class="square" title="Fit map" aria-label="Fit map" data-icon="expand"></button>
+          </div>
+        </header>
+        <div id="trace" class="inspect" aria-live="polite" hidden></div>
+        <div id="viewport" tabindex="0" aria-label="Zoomable diagram. Select a component for details.">
+          <div id="scene"></div>
+        </div>
+        <div class="legend"><span><i></i>Run activity</span><span><i class="dashed"></i>Shared interfaces</span><span id="mapHint">Select a component</span></div>
+      </section>
+      <aside class="card" id="component" aria-label="Component details" aria-live="polite"></aside>
+    </div>
+    <section class="card" id="testing" aria-label="Test setup">
+      <header class="row"><h2 class="group" tabindex="-1" id="testsTitle"><span class="accent" data-icon="flask"></span>Test setup</h2>
+        <button id="jumpMap" class="subtle">Back to map ↑</button></header>
+      <p>At revision <code>6dab56f</code>, pytest collected <b>996 tests</b>. The full gate covers <b>976 distinct tests</b> without live model calls.</p>
+      <div id="distribution" aria-hidden="true"></div>
+      <div id="suites" aria-label="Test suites"></div>
+      <div id="suiteDetails" aria-live="polite"></div>
+      <div id="gates"></div>
+    </section>
+  </section>
+  <footer id="guideFooter">Offline guide to the built-in protocols. The walkthrough illustrates policy proposals. Supervised runs require approval for structural changes.</footer>
+</main>
+<div id="menu" hidden></div>
+<dialog id="dialog" aria-labelledby="dialogTitle"></dialog>
+<script>
+'use strict';
+(() => {
+const $ = id => document.getElementById(id);
+const paths = {
+  flask:'M9 3h6M10 3v7L4 19q-1 2 2 2h12q3 0 2-2l-6-9V3M8 14h8',
+  server:'M3 3h18v7H3zM3 14h18v7H3zM7 6.5h1M7 17.5h1',
+  monitor:'M2 4h20v13H2zM12 17v4M8 21h8',
+  chip:'M5 5h14v14H5zM9 9h6v6H9zM9 2v3M15 2v3M9 19v3M15 19v3M2 9h3M2 15h3M19 9h3M19 15h3',
+  database:'M3 6a9 3.5 0 1 1 18 0 9 3.5 0 1 1-18 0M3 6v12a9 3.5 0 1 0 18 0V6M3 12a9 3.5 0 1 0 18 0',
+  robot:'M12 3v4M10 3h4M5 7h14q2 0 2 3v7q0 3-2 3H5q-2 0-2-3v-7q0-3 2-3M8 12v3M16 12v3M1 12v3M23 12v3',
+  plug:'M8 3v5M16 3v5M5 8h14v3a7 7 0 0 1-14 0zM12 18v4',
+  network:'M12 8v4M5 16v-4h14v4M9 3h6v5H9zM2 16h6v5H2zM16 16h6v5h-6z',
+  grid:'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',
+  book:'M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14',
+  code:'M7 6l-6 6 6 6M17 6l6 6-6 6M14 3l-4 18',
+  layers:'M12 2l10 5-10 5L2 7zM2 12l10 5 10-5M2 17l10 5 10-5',
+  down:'M6 9l6 6 6-6', close:'M6 6l12 12M18 6L6 18', plus:'M5 12h14M12 5v14', minus:'M5 12h14',
+  reset:'M3 4v6h6M3 10a9 9 0 1 1 2 8', arrow:'M4 12h16M14 6l6 6-6 6',
+  both:'M2 12h20M6 8l-4 4 4 4M18 8l4 4-4 4', expand:'M9 3H3v6M15 3h6v6M3 15v6h6M21 15v6h-6',
+  help:'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M9 9a3 3 0 1 1 5 2.2Q12 12 12 14M12 17h.01',
+  check:'M5 12l5 5L20 6', ok:'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M8 12l3 3 5-6',
+  warn:'M10 4q2-3 4 0l8 15q1 2-2 2H4q-3 0-2-2zM12 9v5M12 17h.01',
+  error:'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M8 8l8 8M16 8l-8 8',
+  eye:'M2 12q10-16 20 0-10 16-20 0M15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0',
+  chat:'M6 4h12q3 0 3 3v8q0 3-3 3H9l-6 3V7q0-3 3-3zM7 9h10M7 13h6',
+  cursor:'M4 3l16 8-7 2-2 7zM13 13l7 7',
+  sliders:'M3 6h4m4 0h10M3 12h10m4 0h4M3 18h4m4 0h10M7 4h4v4H7zM13 10h4v4h-4zM7 16h4v4H7z',
+  star:'M15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0M12 9V4M15 12h5M9 12H4M12 15v5M14 10l4-4M6 18l4-4M10 10L6 6M14 14l4 4M11 2h2v2h-2zM2 11h2v2H2zM20 11h2v2h-2zM11 20h2v2h-2z',
+  person:'M16 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0M4 21q0-7 8-7t8 7',
+  vote:'M4 13h2l-3 4v4h18v-4l-3-4h2M3 17h18M6 3h12v10H6zM9 8l2 2 4-4',
+  rule:'M8 5h13M8 12h13M8 19h13M2 5l1 1 2-2M2 12l1 1 2-2M2 19l1 1 2-2',
+  flag:'M5 22V3m0 1c6-5 9 4 15 0v10c-6 4-9-5-15 0',
+  merge:'M5 21v-5q0-4 4-4h6q4 0 4 4v5M12 12V3M8 7l4-4 4 4',
+  search:'M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0M15 15l6 6',
+  play:'M6 3l14 9-14 9z', pause:'M6 4h3v16H6zM15 4h3v16h-3z',
+  shield:'M12 2l9 4v5q0 7-9 11-9-4-9-11V6zM8 11l3 3 5-5',
+  copy:'M9 9h12v12H9zM5 15H3V3h12v2',
+  branch:'M6 4v12M6 14q0-4 5-4h3q4 0 4-4M9 19a3 3 0 1 1-6 0 3 3 0 1 1 6 0M21 4a3 3 0 1 1-6 0 3 3 0 1 1 6 0'
+};
+function icon(name,size=17) {
+  const fill=['play','pause'].includes(name)?'currentColor':'none';
+  return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="${fill}" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${paths[name]}"/></svg>`;
+}
+document.querySelectorAll('[data-icon]').forEach(b=>b.insertAdjacentHTML('afterbegin',icon(b.dataset.icon)));
+$('examples').insertAdjacentHTML('beforeend',icon('down',15));
+
+// Catalog keys match the launch document. Short descriptions double as picker hints.
+const dimensions = {
+  topology:['Topology','Who can message whom, use the board or review another agent’s work?'],
+  interaction:['Interaction','What do agents produce, and what signals the end of this phase?'],
+  decision:['Decision rule','What evidence can select a winning candidate?'],
+  control_policy:['Control policy','Who moves the run forward after a phase ends?']
+};
+const catalog = {
+  topology:{
+    star:['Star','Workers send direct messages only to the lead.','The hub can broadcast, use the full board and review every submission. Workers can claim hub tasks and use assigned board areas. Each sees only its own submissions.','star'],
+    hierarchy:['Hierarchy','Messages travel between managers and direct reports.','A manager can review all descendants. Workers can claim ancestor tasks. The planner builds a single level by default. A parents map can add levels but must reference real agents without cycles.','network'],
+    mesh:['Mesh','Every agent can message every other agent.','All members can broadcast, share the board and review each other by default. This also lets a group work independently first and review later.','grid'],
+    blackboard:['Blackboard','Agents use a shared board for all communication.','Everyone can post, claim tasks and review candidates. Private messaging is disabled. Switching here can open reviews to a team that started in isolation.','layers'],
+    isolated:['Isolated','Each agent works privately with read-only task information.','Agents cannot message each other, post, claim work or review peers. A later topology change can make independent submissions visible.','person'],
+    singleton:['Singleton','One agent works with its own scratchpad.','There is no peer to critique or review the work. Choose a decision the agent or an evaluator can support.','person'],
+    linear:['Linear','Agents pass messages to the next stage only.','Each stage writes to its own board and can read the previous stage’s board and submissions. The default assigns one agent per stage in roster order.','arrow'],
+    sparse:['Sparse','Only explicit one-way links carry messages.','Without custom edges, the planner builds a directed ring. Board access follows links. Agents can review neighbors in either direction.','branch'],
+    hybrid:['Hybrid','Combine multiple graphs and connect them with bridges.','Agents use permissions from their subgraphs. Extra directed edges allow messages across groups. This example can combine a star with a shared board for the whole roster.','layers']
+  },
+  interaction:{
+    independent_exploration:['Independent exploration','Each agent proposes its own solution.','By default the launch plan asks for one proposal per active agent. Hypotheses are optional. Once enough proposals arrive, the phase can close.','search','Explore'],
+    deliberation:['Deliberation','Agents challenge and refine proposed solutions.','Each candidate needs a critique from another agent. You can also require a provisional synthesis before closing discussion.','chat','Discuss'],
+    peer_review:['Peer review','Peers approve or object to the latest revision.','By default every non-author peer must approve the same revision with no open objections. Only the latest stance per reviewer counts. This gate can be stricter than the decision rule.','eye','Peer review'],
+    delegation:['Delegation','The lead assigns tasks to workers.','The lead posts tasks on the board. Workers claim them and publish results using the task IDs. The phase closes when all tasks are resolved.','network','Delegate'],
+    competition:['Competition','Agents submit competing solutions independently.','The default target is one entry per agent. With evaluators configured, entries need a committed worktree. Without evaluators, publishing a candidate is enough.','flag','Compete'],
+    blackboard_collaboration:['Blackboard collaboration','Agents claim tasks and merge their changes.','Each participant who claimed work must merge into the integration tree. The phase needs a passing smoke check after the last merge.','layers','Integrate'],
+    negotiation:['Negotiation','Agents propose trade-offs and seek agreement.','Peers post accept or reject responses to a proposal. By default all other active agents must agree on one compromise.','chat','Negotiate'],
+    adversarial_reasoning:['Adversarial reasoning','Agents test hypotheses with counterexamples.','Each hypothesis needs a challenge from another agent. Dismiss it or rebut the latest challenge. The phase ends when all hypotheses are resolved.','shield','Challenge'],
+    synthesis:['Synthesis','Combine existing candidates into one answer.','A new submission must cite its parents. A standalone synthesis needs at least two authors by default. After delegation the lead instead cites every completed task.','merge','Synthesize'],
+    emergent:['Emergent','Agents organize themselves and propose the next step.','Agents post roles and claim work. After at least one claim, an agent can ask for evaluation or a decision to signal completion.','branch','Organize']
+  },
+  decision:{
+    delegated:['Delegated','One designated agent makes the final choice.','A unique approval by the delegate wins. With delegation, a single candidate authored by the lead can also qualify when the lead has not approved another or objected to it.','person','Lead decides'],
+    majority:['Majority','The top candidate needs more than half of the votes.','Approvals count on the current revision. A tie for first leaves the decision open even if both pass the threshold.','vote','Majority'],
+    unanimity:['Unanimity','Every required voter must approve.','All required voters must back the same current revision with no unresolved objections.','ok','Unanimity'],
+    weighted:['Weighted','Voters contribute different amounts of voting power.','The unique leader needs more than half of total weight by default. Each unspecified voter has weight 1.','sliders','Weighted vote'],
+    best_of_n:['Best of N','Pick the highest independently scored candidate.','An evaluator ranks the current revisions by score. A high score alone does not guarantee all constraints passed.','flag','Best of N'],
+    truth_wins:['Truth wins','Choose the highest score among verified solutions.','Acceptance requires an independent artifact evaluation confirming that the selected revision satisfies the constraints. A revision needs fresh evidence.','shield','Truth wins'],
+    pareto:['Pareto','Keep the best trade-offs across multiple goals.','A candidate drops out if another is at least as good on every goal and better on one. Several survivors need a tie-break objective to produce a winner.','layers','Pareto'],
+    satisficing:['Satisficing','Accept the earliest verified answer that meets the targets.','An independent artifact evaluation must confirm the current revision meets the constraints and every configured score threshold.','ok','Satisfice'],
+    argument_based:['Argument-based','Choose the strongest case after challenges.','Agents post pro and con arguments tagged with candidate IDs. Attacks can defeat them. A unique positive top score among surviving arguments wins.','chat','Weigh arguments'],
+    agentic_subrun:['Agentic sub-run','An independent judge reviews the candidates in a child run.','A child run with a default budget of 12 turns reviews the candidates and reports its verdict to the parent.','branch','Ask judge'],
+    none:['None','Keep all candidates without picking a winner.','The decision preserves the alternatives and returns no accepted result. You can inspect them or change protocols.','layers','Keep all']
+  },
+  control_policy:{
+    rule_table:['Rule table','Rules propose the next step when a phase ends.','The planner chooses rules based on the opening interaction, decision and evaluators. Rules can change topology, request reviews, evaluate, decide and propose termination.','rule'],
+    static:['Static','Follow a fixed sequence of phases.','A phase script specifies when to evaluate, decide and finish. Without a script there is no automatic transition. Here you can try a one-phase example.','layers'],
+    hybrid:['Hybrid','Apply rules first and vet agent proposals.','The built-in rules cover exploration, deliberation, peer review and artifact evaluation. Agents can propose allowed actions. An evaluator can suggest a switch when no rule fires.','branch'],
+    none:['None (manual)','You direct phase changes and decide when to finish.','There is no automatic policy. You can switch protocols, request evidence, ask for a decision and end the run. Approval mode separately controls who may authorize changes.','person']
+  }
+};
+const examples = [
+  ['Lead and workers','Split the work, combine the parts and let the lead decide.',7,'star','delegation','delegated'],
+  ['Harness defaults','Explore independently, then open a shared review and vote.',3,'mesh','independent_exploration','majority'],
+  ['Team sign-off','Watch a hierarchy open up for a vote after synthesis.',5,'hierarchy','delegation','unanimity'],
+  ['Verified competition','Compare private submissions against independent checks.',4,'isolated','competition','truth_wins','rule_table',true],
+  ['Independent judge','Ask a separate child run to assess competing ideas.',4,'mesh','deliberation','agentic_subrun'],
+  ['Manual exploration','Collect alternatives and choose the next step yourself.',3,'isolated','independent_exploration','none','none']
+];
+function preset(index) {
+  const [,,count,topology,interaction,decision,control_policy='rule_table',evaluator=false]=examples[index];
+  return {count,topology,interaction,decision,control_policy,evaluator,subgraphs:false,weights:false,script:false};
+}
+let state=preset(0), step=0, layer='messages', focusAgent=null, timer=null, comparing=false, showingArchitecture=false;
+const votes=['majority','weighted','unanimity'];
+const scored=['truth_wins','best_of_n','satisficing','pareto'];
+const privateWork=['independent_exploration','competition'];
+const core=['independent_exploration','deliberation','peer_review'];
+const label=(key,id)=>catalog[key][id][0];
+const agents=s=>Array.from({length:s.count},(_,i)=>'opencode-'+(i+1));
+const hasLead=s=>['star','hierarchy'].includes(s.topology)||s.interaction==='delegation'||s.decision==='delegated'||(s.topology==='hybrid'&&s.subgraphs);
+function documentFor(s) {
+  const {count,topology,interaction,decision,control_policy}=s;
+  const config={count,topology,interaction,decision,control_policy:control_policy==='none'?null:control_policy};
+  const ids=agents(s);
+  if (s.evaluator) config.evaluators=[{evaluator_id:'eval:document',category:'artifact'}];
+  if (topology==='hybrid' && s.subgraphs) config.topology_config={subgraphs:[
+    {graph:'star',agents:ids,hub:ids[0]}, {graph:'blackboard',agents:ids}
+  ]};
+  if (decision==='weighted' && s.weights) config.decision_config={weights:{[ids[0]]:2}};
+  if (control_policy==='static' && s.script) config.control_policy_config={phases:[
+    {topology,interaction,decision,evaluate_on_exit:s.evaluator,decide_on_exit:true,terminate_on_decision:true}
+  ]};
+  return config;
+}
+
+// Match sdk/run_config.py::validate_dimension_matrix for the configurations this page emits.
+// Keep runtime advice separate from planner errors and warnings.
+function diagnostics(s) {
+  const {count:n,topology:t,interaction:i,decision:d,control_policy:p,evaluator:e}=s;
+  const list=[];
+  const add=(level,code,message,key,value,fix)=>list.push({level,code,message,key,value,fix});
+  if(t==='singleton'&&n!==1)
+    add('error','singleton_agent_count','Singleton has space for exactly one agent. This roster has '+n+'.','count',1,'Use 1 agent');
+  if(t==='hybrid'&&!s.subgraphs)
+    add('error','hybrid_missing_subgraphs','Hybrid needs at least one subgraph to define permissions. Try a star for messages with a shared board for reviews.','subgraphs',true,'Add star + board');
+  if(scored.includes(d)&&!e&&p!=='none')
+    add('error','evaluator_required_for_decision',label('decision',d)+' needs independent evidence. With an active policy the planner requires an evaluator.','evaluator',true,'Add evaluator');
+  if(t==='isolated'&&!privateWork.includes(i)&&p!=='none')
+    add('error','isolated_incompatible_interaction','Isolated agents cannot coordinate. With a policy, only independent exploration and competition can start here.','interaction','independent_exploration','Explore independently');
+  if(i==='blackboard_collaboration'&&['isolated','singleton'].includes(t))
+    add('error','blackboard_collab_needs_shared_board','Blackboard collaboration needs a shared board where agents can post and claim work.','topology','blackboard','Use blackboard');
+  if(i==='delegation'&&votes.includes(d))
+    add('warn','delegation_with_vote_decision','A vote needs a complete proposal. '+(p==='rule_table'?'The rule table adds lead synthesis, then opens blackboard peer review before voting.':'Arrange synthesis and a shared review before the vote. This policy does not add those steps for you.'),'decision','delegated','Let the lead decide');
+  else if(['star','hierarchy'].includes(t)&&votes.includes(d))
+    add('warn','restricted_topology_with_vote_decision','Workers have limited access to peer submissions. A team vote depends on opening up reviews or changing the voter list.','topology','mesh','Use mesh');
+  if(t==='sparse'&&n>=2)
+    add('warn','sparse_default_ring','No custom edges are set. The planner connects the roster in a one-way ring.');
+  if(d==='weighted'&&!s.weights)
+    add('warn','weighted_missing_weights','Each agent has weight 1 by default, so this vote behaves like a majority vote.','weights',true,'Give agent 1 weight 2');
+  if(d==='argument_based'&&!['deliberation','adversarial_reasoning'].includes(i))
+    add('warn','argument_based_without_argumentation','This phase does not ask for argument posts. The decision needs tagged arguments for and against candidates.','interaction','deliberation','Use deliberation');
+  if(d==='none'&&p==='rule_table')
+    add('warn','none_decision_with_policy',i==='synthesis'?'None normally preserves all candidates. Here the synthesis rule overrides it before the vote.':'Keeping all candidates gives the rule table no accepted winner. It can escalate for a human choice.');
+  return list;
+}
+function guidance(s) {
+  const {count:n,topology:t,interaction:i,decision:d,control_policy:p,evaluator:e}=s;
+  const notes=[];
+  if(i==='delegation'&&p==='static'&&s.script) notes.push('This script goes straight from task results to a decision. Add a synthesis phase if the lead should integrate the parts first.');
+  if(p==='static'&&s.script&&votes.includes(d)&&i!=='peer_review') notes.push('This script requests a vote without opening peer review. Collect approvals during the first phase or add a review step.');
+  if(p==='none'&&t==='isolated'&&!privateWork.includes(i)) notes.push('Manual control bypasses the policy check. Peer communication is still blocked until you change topology.');
+  if(p==='none'&&!e&&scored.includes(d)) notes.push('Manual control allows this plan, but the decision still needs independent evaluation results.');
+  if(p==='static'&&!s.script) notes.push('Static has no phase script yet. Add the example script to request a decision on exit.');
+  if(p==='hybrid'&&!core.includes(i)) notes.push('Hybrid has no built-in exit rule for this phase. Supply a custom rule or an allowed proposal.');
+  if(p==='hybrid'&&core.includes(i)&&!e) notes.push('Hybrid requests an artifact evaluation after peer review. Configure an evaluator to supply the result.');
+  if(n===1&&(['peer_review','deliberation','adversarial_reasoning','delegation','negotiation'].includes(i)||walkthrough(s).some(x=>x.name==='Peer review'))) notes.push('There is no second agent. Delegation, peer critique and default peer review need a teammate.');
+  if(i==='peer_review'&&!['mesh','blackboard'].includes(t)&&!(t==='hybrid'&&s.subgraphs)&&n>1)
+    notes.push('Peer review needs enough agents with access to the same revision. Check the Reviews map.');
+  if(['linear','sparse','star','hierarchy'].includes(t)&&['negotiation','adversarial_reasoning','deliberation','emergent','blackboard_collaboration'].includes(i))
+    notes.push('Board topics are restricted here. Check that the agents can post and claim the material this interaction requires.');
+  if(i==='delegation'&&['linear','sparse'].includes(t)) notes.push('The default board permissions restrict task posts and claims. A star or mesh gives the lead a usable task board.');
+  if(i==='blackboard_collaboration'&&!e) notes.push('The integration needs a passing smoke evaluation to close. Arrange that check before starting.');
+  if(i==='synthesis') notes.push('Synthesis needs existing parent candidates.'+(p==='rule_table'&&d!=='delegated'?' The default synthesis exit rule switches the decision to unanimity.':''));
+  if(p==='rule_table'&&i==='negotiation'&&scored.includes(d)) notes.push('The negotiation rule goes directly to a decision. Arrange independent evidence separately.');
+  return notes;
+}
+function interactionFit(s) {
+  const {topology:t,interaction:i,control_policy:p}=s;
+  const open=['mesh','blackboard'].includes(t)||t==='hybrid'&&s.subgraphs;
+  const lead=t==='star'||t==='hierarchy';
+  if(t==='singleton'&&s.count>1||t==='hybrid'&&!s.subgraphs) return 'Resolve the topology settings to see which connections are available.';
+  if(privateWork.includes(i)) {
+    if(t==='isolated') return 'The agents need only their own work to submit an entry. Isolation keeps competing ideas private until you open a review or request an independent assessment.';
+    if(t==='singleton') return 'One agent can publish a submission. A later peer review would need another agent, even if the decision itself needs no votes.';
+    return 'The interaction asks each agent for its own solution. The topology still allows communication, so choose Isolated to enforce privacy during this phase.';
+  }
+  if(t==='isolated') return 'This interaction needs access to other agents or their work. Isolation blocks both. A different decision rule cannot restore those permissions.';
+  if(i==='delegation') {
+    if(lead) return 'Workers can claim tasks from the lead and the lead can read their results. Workers do not need access to one another’s drafts.'+
+      (p==='rule_table'?' The rule table then asks that same lead to combine the parts.':'');
+    if(open) return 'The lead posts tasks on the shared board. Workers can claim those tasks and see each other’s results. Delegation assigns roles even without a central messaging hub.';
+    return 'The lead needs to post tasks and workers need to claim them. A direct message alone cannot resolve a delegated task.';
+  }
+  if(i==='peer_review'||i==='synthesis'||i==='deliberation') {
+    if(open) return 'Everyone can read the same submissions. Agents can '+({peer_review:'approve or challenge the current revision',synthesis:'combine earlier contributions',deliberation:'critique each other’s proposals'})[i]+' without private messages.';
+    if(lead) return 'The lead can inspect workers’ submissions. Workers cannot inspect the lead’s work. A shared board can open the same revision to everyone.';
+    return 'Review permissions determine which submissions each agent can use. Select Reviews on the map to check who can inspect the same work.';
+  }
+  return open?'Agents can use the same board for '+({negotiation:'offers and responses',adversarial_reasoning:'counterexamples and rebuttals',emergent:'role announcements and claims',blackboard_collaboration:'task claims and integration updates'})[i]+'. Private messages are optional.':
+    'This interaction depends on board access. Check who can write to the required topics before relying on the phase to complete.';
+}
+function status(s) {
+  const checks=diagnostics(s);
+  if(checks.some(x=>x.level==='error')) return ['error','Blocked'];
+  if(checks.length||guidance(s).length) return ['warn','Check setup'];
+  return ['ok','Compatible'];
+}
+
+
+// Walk the built-in policy's proposals, preserving the topology at each step.
+function walkthrough(s) {
+  const {count:n,topology:t,interaction:i,decision:d,control_policy:p,evaluator:e}=s;
+  const steps=[];
+  let graph=t, rule=d;
+  const add=(name,symbol,title,body)=>steps.push({name,symbol,title,body,graph});
+  const interaction=catalog.interaction[i];
+  const leadText=t==='star'?'Only the lead can reach every worker directly. ':t==='hierarchy'?'The root directs the team through its reporting lines. ':'The first agent acts as lead. ';
+  const first=i==='delegation'?leadText+'The lead posts tasks on the board. Workers claim them and publish a result for each task.':interaction[2];
+  add(interaction[4],interaction[3],interaction[0],first);
+  if(p==='none') {
+    add('Your call','person','You choose the next action','No policy reacts to phase completion. You can switch the topology, ask for a review or request '+label('decision',d).toLowerCase()+' as the decision rule.');
+    add('Finish manually','flag','You end the run','You can preserve the results or terminate with a chosen candidate. Truth wins and satisficing still require independent verification for acceptance.');
+    return steps;
+  }
+  if(p==='static'&&!s.script||p==='hybrid'&&!core.includes(i)) {
+    add('Wait','pause','No built-in next step',p==='static'?'Add a phase script to specify what to do on exit.':'The standard hybrid rules do not handle this phase exit. An allowed proposal or a custom rule can move the run forward.');
+    return steps;
+  }
+  const review=(reason,author=false)=>{
+    graph='blackboard';
+    add('Peer review','eye','Review on a shared blackboard',reason+' '+(author?'Everyone, including the author, must approve the combined revision with no open objections.':'By default all non-author peers must approve the same revision with no open objections.'));
+  };
+  const evaluate=()=>add('Evaluate','shield','Request independent evidence',e?'The policy asks for an artifact evaluation. The evaluator reports scores and whether the current revisions meet the constraints.':'This rule requests an artifact evaluation. A result must arrive before the automatic decision can run.');
+  if(p==='static') {
+    if(e) evaluate();
+  } else if(p==='hybrid'||core.includes(i)&&e&&d!=='none') {
+    if(i!=='peer_review') review('The built-in rules open all submissions for shared review.');
+    evaluate();
+    if(!e) return steps;
+  } else if(i==='delegation') {
+    add('Synthesize','merge','The lead combines the results','Workers solved different parts of the task. Once every task is resolved, the rule table asks the lead to publish one integrated candidate citing all the parts.');
+    if(votes.includes(d)) review('The vote needs a common proposal, so the policy opens the lead’s synthesis to the whole team.',true);
+    if(scored.includes(d)) evaluate();
+  } else if(i==='competition'||i==='adversarial_reasoning') {
+    if(scored.includes(d)) evaluate();
+    else if(votes.includes(d)||i==='competition'&&d==='argument_based') review('The policy brings the entries together for peer review.');
+  } else if(i==='negotiation'&&votes.includes(d)) {
+    review('The policy asks peers to confirm the compromise before voting.');
+  } else if(i==='emergent') {
+    add('Proposal','branch','Agents choose how to proceed','The rule table follows the agent’s request. A decision can happen directly, or an artifact evaluation can supply evidence first.');
+  } else if(i==='independent_exploration'||i==='deliberation'&&!['argument_based','agentic_subrun'].includes(d)) {
+    review('The rule table switches to a shared board so peers can assess the work together.');
+  } else if(i==='synthesis'&&d!=='delegated') {
+    rule='unanimity';
+    add('Peer review','eye','Switch to unanimity','The synthesis exit rule replaces the starting decision with unanimity. Everyone, including the author, reviews the combined candidate on the current topology.');
+  }
+  const dec=catalog.decision[rule];
+  const why={
+    majority:'With '+n+' voters, at least '+(Math.floor(n/2)+1)+' approvals are needed. A tie for first leaves the choice open.',
+    weighted:'With '+(n+Number(s.weights))+' total weight, the leader must exceed '+((n+Number(s.weights))/2)+' and avoid a tie.',
+    delegated:i==='delegation'?'The lead is also the delegate. Its unique integrated answer can qualify without a separate team vote.':dec[2],
+    pareto:dec[2]+' This example uses the default composite score.',
+    unanimity:'All '+n+' voters must approve the same current revision with no unresolved objections.'
+  };
+  add(dec[4],dec[3],dec[0]+' decision',why[rule]||dec[2]);
+  if(rule!=='none') add('Finish','flag','If a candidate wins','An accepted decision prompts the policy to propose termination with the winning candidate. In supervised mode you review the proposal before the run ends.');
+  else add('No winner','layers','Keep the alternatives',p==='rule_table'?'The decision returns no winner. The rule table proposes escalation so a human can review the preserved alternatives.':'No accepted decision triggers termination. The candidates remain available.');
+  return steps;
+}
+function fallback(s) {
+  const {control_policy:p,decision:d,interaction:i,evaluator:e}=s;
+  if(p==='none') return 'You control the next move. You can change the decision rule or keep all candidates and end the run.';
+  if(p==='static') return s.script?'The final scripted step resets after rejection. A later phase exit can request a new decision.':'Without a phase script there is no automatic decision or termination.';
+  if(p==='hybrid'||core.includes(i)&&e&&d!=='none') return 'These built-in rules stop automatically only on acceptance. A failed decision has no built-in retry rule.';
+  if(i==='synthesis'&&d!=='delegated') return 'The starting rule changes to unanimity. A failed vote can escalate or trigger another synthesis, depending on the phase count.';
+  if(core.includes(i)&&d!=='none') return 'An early failed decision can trigger synthesis. '+(d==='delegated'?'The delegate gets the combined result.':'The team reviews the combined result under unanimity.')+' A later failure can escalate to a human.';
+  return 'An unresolved decision triggers escalation. A human can inspect the preserved alternatives and choose how to continue.';
+}
+function drawWalk() {
+  const blocked=status(state)[0]==='error';
+  const steps=walkthrough(state);
+  const item=steps[step];
+  $('walk').innerHTML=blocked?
+    '<h2>Run walkthrough</h2><p style="margin-top:10px">Resolve the launch blockers above to see this run step by step.</p>':
+    `<div class="row"><h2>Run walkthrough</h2>
+      <button class="btn primary" id="play">${icon(timer?'pause':'play',13)}${timer?'Pause':step===steps.length-1?'Replay':'Play'}</button></div>
+    <div class="track">${steps.map((x,k)=>`${k?'<span class="arrow">'+icon('arrow',18)+'</span>':''}
+      <button class="step ${k===step?'current':''}" data-step="${k}" aria-pressed="${k===step}">${icon(x.symbol,23)}${x.name}</button>`).join('')}</div>
+    <div class="story" aria-live="polite"><h3><span class="counter">Step ${step+1} of ${steps.length}</span>${item.title}</h3><p>${item.body}</p></div>`;
+}
+function stop() {clearInterval(timer);timer=null}
+function showStep(k) {
+  step=k;
+  focusAgent=null;
+  const active=document.activeElement;
+  const keep=active.closest('#walk')?(active.id?'#play':'[data-step="'+active.dataset.step+'"]'):null;
+  drawWalk();
+  drawMap();
+  if(keep) document.querySelector(keep)?.focus({preventScroll:true});
+}
+$('walk').onclick=event=>{
+  const b=event.target.closest('button');
+  if(!b) return;
+  if(b.id==='play'&&!timer) {
+    const end=walkthrough(state).length-1;
+    timer=setInterval(()=>{
+      if(step+1>=end) stop();
+      showStep(step+1);
+    },4500);
+    showStep(step===end?0:step);
+  } else {
+    stop();
+    showStep(b.id==='play'?step:Number(b.dataset.step));
+  }
+};
+
+// The map encodes outbound permissions. Review edges point from reviewer to author.
+function links(s,t,mode) {
+  const edges=[];
+  for(let a=0;a<s.count;a++) for(let b=0;b<s.count;b++) {
+    if(a===b) continue;
+    const review=mode==='reviews';
+    const allowed={
+      star:a===0||!review&&b===0,
+      hierarchy:a===0||!review&&b===0,
+      mesh:true,blackboard:review,isolated:false,singleton:false,
+      linear:review?a===b+1:b===a+1,
+      sparse:b===(a+1)%s.count||review&&a===(b+1)%s.count,
+      hybrid:s.subgraphs&&(review||a===0||b===0)
+    };
+    if(allowed[t]) edges.push([a,b]);
+  }
+  return edges;
+}
+const smallMap=matchMedia('(max-width:600px)');
+function positions(t,n,w,h) {
+  const small=smallMap.matches, cx=w/2,cy=h/2-9;
+  const row=(k,total)=>total<=1?cx:cx+(k-(total-1)/2)*Math.min(155,(w-128)/(total-1));
+  if(n===1) return [[cx,cy]];
+  if(t==='linear') return Array.from({length:n},(_,k)=>small?[cx,55+k*116]:[row(k,n),cy]);
+  if(t==='hierarchy') return [[cx,65],...Array.from({length:n-1},(_,k)=>small&&n>4?
+    [row(k%3,Math.min(3,n-1-3*Math.floor(k/3))),220+Math.floor(k/3)*139]:[row(k,n-1),h-77])];
+  const center=['star','hybrid'].includes(t);
+  const total=n-Number(center);
+  const radiusX=small?165:total===2?195:total<=4?222:266;
+  const radiusY=small?164:107;
+  const points=Array.from({length:total},(_,k)=>{
+    if(total===1) return [cx+radiusX,cy];
+    const start=total===4?Math.PI*1.25:total%2?-Math.PI/2:-Math.PI;
+    const angle=start+2*Math.PI*k/total;
+    return [cx+Math.cos(angle)*radiusX,cy+Math.sin(angle)*radiusY];
+  });
+  if(center) {
+    if(total===1) return [[cx-radiusX*.65,cy],[cx+radiusX*.65,cy]];
+    points.unshift([cx,cy]);
+  }
+  return points;
+}
+function bot(x,y,index,lead,name,dim) {
+  const big=lead?1.18:1, color=lead?'#6845ec':'#33324e';
+  const width=name.length*7.7+19;
+  return `<g transform="translate(${x} ${y})" class="bot ${focusAgent===index?'selected':''}" opacity="${dim ? .38 : 1}" tabindex="0" role="button" aria-label="Inspect ${name}" aria-pressed="${focusAgent===index}" data-agent="${index}">
+    <g transform="scale(${big})">
+      ${lead?'<circle r="47" fill="#8061f5" opacity=".065"/><circle r="39" fill="#e9e3ff" stroke="#dacfff"/>':''}
+      <circle r="30" fill="#fff" stroke="${lead?'#8966fa':'#cbc8e6'}" stroke-width="1.6" filter="url(#shadow)" class="ring"/>
+      <path d="M0 -10v-6" stroke="${color}" stroke-width="2.3"/><circle cy="-16" r="2.6" fill="${color}"/>
+      <rect x="-18" y="-3" width="36" height="10" rx="3.7" fill="${color}"/>
+      <rect x="-15" y="-10" width="30" height="23" rx="8" fill="${lead?'url(#violet)':'url(#slate)'}" stroke="white" stroke-width="1.25"/>
+      <path d="M-5 -1v5M5 -1v5" stroke="white" stroke-width="3.5" stroke-linecap="round"/>
+    </g>
+    <g transform="translate(0 ${lead?53:46})"><rect x="${-width/2}" y="-12" width="${width}" height="24" rx="7" fill="${lead?'#6845ec':'#fcfcff'}"/>
+      <text text-anchor="middle" fill="${lead?'white':'#34354e'}" y="5">${name}</text>
+    </g>
+  </g>`;
+}
+function drawMap() {
+  const s=state, t=walkthrough(s)[step].graph;
+  const n=s.count, lead=hasLead(s), small=smallMap.matches;
+  const w=small?458:800,h=small?(t==='linear'?n*116+24:510):346;
+  const board=t==='blackboard'&&layer==='messages'&&n>1;
+  const edges=links(s,t,layer),points=positions(t,n,w,h);
+  const isLead=k=>lead&&k===0;
+  const name=k=>isLead(k)?'Lead':(lead?'Worker '+k:'Agent '+(k+1));
+  const [level,msg]=status(s);
+  $('mapTitle').textContent=label('topology',t)+' topology';
+  $('status').className='status '+(level==='ok'?'':level);
+  $('status').innerHTML=icon(level,14)+msg;
+  for(const key of ['messages','reviews']) $(key).setAttribute('aria-pressed',layer===key);
+  const full=$('map').classList.contains('full');
+  $('expand').innerHTML=icon(full?'close':'expand',16);
+  $('expand').title=full?'Close expanded map':'Expand map';
+  $('expand').setAttribute('aria-label',$('expand').title);
+  const reachable=edges.filter(([a])=>a===focusAgent).map(([,b])=>b);
+  const mutual=(a,b)=>edges.some(([src,dst])=>src===b&&dst===a);
+  let two=false,one=false;
+  const line=(a,b,shared=false)=>{
+    const double=!shared&&mutual(a,b);
+    if(double&&a>b) return '';
+    if(double) two=true;
+    else if(!shared) one=true;
+    const [x,y]=points[a],[u,v]=shared?[w/2,h/2-9]:points[b];
+    const len=Math.hypot(u-x,v-y),dx=(u-x)/len,dy=(v-y)/len;
+    const start=isLead(a)?43:36,end=shared?43:isLead(b)?43:36;
+    const d=`M ${x+dx*start} ${y+dy*start} L ${u-dx*end} ${v-dy*end}`;
+    const dim=focusAgent!==null&&a!==focusAgent&&(!double||b!==focusAgent);
+    const dense=edges.length>18&&focusAgent===null;
+    const moving=!dense&&!dim&&!shared&&!matchMedia('(prefers-reduced-motion: reduce)').matches;
+    return `<g opacity="${dim ? .1 : dense ? .55 : 1}"><path d="${d}" stroke="#9983f4" stroke-width="1.6" fill="none"
+       ${shared?'stroke-dasharray="5 5"':'marker-end="url(#tip)"'} ${double?'marker-start="url(#tip)"':''}/>
+      ${moving?`<circle r="4.3" fill="#7955f4" stroke="white" stroke-width="1.3"><animateMotion path="${d}" begin="-${(a+b)*.59}s" dur="${double?6:3}s" ${double?'keyPoints="0;1;0" keyTimes="0;0.5;1" calcMode="linear"':''} repeatCount="indefinite"/></circle>`:''}</g>`;
+  };
+  const lines=board?points.map((_,k)=>line(k,-1,true)).join(''):edges.map(([a,b])=>line(a,b)).join('');
+  $('graph').innerHTML=`<svg viewBox="0 0 ${w} ${h}" role="group" aria-label="${label('topology',t)} ${layer} map">
+    <defs>
+      <marker id="tip" markerWidth="7" markerHeight="7" refX="5" refY="3" orient="auto-start-reverse"><path d="M1 1L5 3 1 5" stroke="#8b71ed" stroke-width="1.15" stroke-linecap="round" fill="none"/></marker>
+      <filter id="shadow" x="-35%" y="-35%" width="170%" height="180%"><feDropShadow dx="0" dy="3" stdDeviation="3" flood-color="#3b2b87" flood-opacity=".12"/></filter>
+      <linearGradient id="slate" x2="0" y2="1"><stop stop-color="#565673"/><stop offset="1" stop-color="#29283f"/></linearGradient>
+      <linearGradient id="violet" x2="0" y2="1"><stop stop-color="#9275fb"/><stop offset="1" stop-color="#5a35df"/></linearGradient>
+    </defs>${lines}
+    ${board?`<g transform="translate(${w/2} ${h/2-9})"><rect x="-43" y="-26" width="86" height="52" rx="10" fill="#eee9ff" stroke="#b09af8"/><text fill="#5537c4" font-size="15" font-weight="600" y="5" text-anchor="middle">Board</text></g>`:''}
+    ${points.map(([x,y],k)=>bot(x,y,k,isLead(k),name(k),!board&&focusAgent!==null&&focusAgent!==k&&!reachable.includes(k))).join('')}</svg>`;
+  const legend=layer==='reviews'?'Reviewer to author':'One-way message';
+  $('legend').innerHTML=(two?`<span>${icon('both')} ${layer==='reviews'?'Mutual review':'Two-way messaging'}</span>`:'')+
+    (one?`<span>${icon('arrow')} ${legend}</span>`:'')+
+    (!edges.length?`<span>${icon(board?'layers':'minus')} ${board?'Shared board only':layer==='reviews'?'No peer reviews':'No direct messages'}</span>`:'')+
+    `<span>${icon('cursor',15)} Select an agent to inspect</span>`;
+  $('inspect').hidden=focusAgent===null;
+  if(focusAgent!==null) {
+    const peers=reachable.map(name).join(', ')||'No peers';
+    $('inspect').innerHTML=`<div class="row"><b>${name(focusAgent)} · ${agents(s)[focusAgent]}</b><button aria-label="Close inspector">${icon('close')}</button></div>
+      <p>${layer==='messages'?'Can message':'Can review work by'} — ${peers}. ${catalog.topology[t][2]}</p>`;
+  }
+}
+function selectAgent(k) {
+  if(timer) {stop();drawWalk()}
+  focusAgent=focusAgent===k?null:k;
+  drawMap();
+  document.querySelector('[data-agent="'+k+'"]')?.focus({preventScroll:true});
+}
+$('graph').onclick=event=>{
+  const node=event.target.closest('[data-agent]');
+  if(node) selectAgent(Number(node.dataset.agent));
+};
+$('graph').onkeydown=event=>{
+  if([' ','Enter'].includes(event.key)) {event.preventDefault();event.target.dispatchEvent(new MouseEvent('click',{bubbles:true}))}
+};
+$('inspect').onclick=event=>{if(event.target.closest('button')) selectAgent(focusAgent)};
+for(const key of ['messages','reviews']) $(key).onclick=()=>{layer=key;drawMap()};
+$('expand').onclick=()=>{ $('map').classList.toggle('full');drawMap() };
+smallMap.addEventListener('change',drawMap);
+
+
+function help(key) {
+  return `<button class="help" data-help="${key}" aria-label="About ${dimensions[key]?.[0]||key}" title="${dimensions[key]?.[1]||'Learn more'}">${icon('help',14)}</button>`;
+}
+function toggle(key,title,description) {
+  return `<div class="toggle"><div><div class="label">${title}${help(key)}</div>
+    <p>${description}</p></div><button role="switch" aria-label="${title}" aria-checked="${state[key]}" data-toggle="${key}" class="switch"></button></div>`;
+}
+function drawSettings() {
+  const s=state;
+  const errors=diagnostics(s).filter(d=>d.level==='error');
+  const field=key=>{
+    const [name,short,,symbol]=catalog[key][s[key]];
+    const description=key==='decision'&&s.decision==='weighted'?(s.weights?'Agent 1 has weight 2. Everyone else has 1.':'Every voter has weight 1 until you set weights.'):short;
+    return `<div class="field"><div class="label" id="label-${key}">${dimensions[key][0]}${help(key)}</div>
+      <button class="control ${errors.some(d=>d.key===key)?'invalid':''}" id="field-${key}" data-field="${key}" aria-haspopup="true" aria-expanded="false" aria-label="${dimensions[key][0]}, ${name}">${icon(symbol,19)}${name}${icon('down',16)}</button><p>${description}</p></div>`;
+  };
+  $('settings').innerHTML=`<header class="row"><h2 class="group">${icon('sliders',20)}Configuration</h2>
+    <button class="subtle" id="reset">${icon('reset',15)}Reset</button></header>
+    <div class="agents row"><div class="label">Agents${help('agents')}</div><div class="stepper">
+      <button aria-label="Remove agent" data-count="-1" ${s.count===1?'disabled':''}>${icon('minus',15)}</button>
+      <b aria-live="polite">${s.count}</b><button aria-label="Add agent" data-count="1" ${s.count===7?'disabled':''}>${icon('plus',15)}</button>
+    </div></div>
+    ${Object.keys(dimensions).map(field).join('')}
+    ${toggle('evaluator','Independent evaluator',s.evaluator?'Document checks enabled':'Score and verify candidates')}
+    ${s.topology==='hybrid'?toggle('subgraphs','Example subgraphs','Star messages and a shared board'):''}
+    ${s.decision==='weighted'?toggle('weights','Custom weights','Double the first agent’s vote'):''}
+    ${s.control_policy==='static'?toggle('script','Example phase script','Decide after the opening phase'):''}`;
+}
+function drawNotes() {
+  const s=state;
+  const checks=diagnostics(s), errors=checks.filter(x=>x.level==='error');
+  const notes=guidance(s);
+  const items=errors.length?errors:checks;
+  $('issues').innerHTML=items.map((item,k)=>`<div class="notice ${item.level}">${icon(item.level,19)}<div>
+    <h3>${item.level==='error'?'Launch blocked':'Planner note'}</h3>
+    <p>${item.message}</p>${item.key?`<button class="btn" data-fix="${k}">${item.fix}</button>`:''}</div></div>`).join('')+
+    (!errors.length&&notes.length?`<div class="notice warn">${icon('warn',19)}<div><h3>During the run</h3>${notes.map(note=>'<p>'+note+'</p>').join('')}</div></div>`:'');
+  $('issues').onclick=event=>{
+    const b=event.target.closest('[data-fix]');
+    if(b) {const item=items[b.dataset.fix];change({[item.key]:item.value})}
+  };
+  const alternative=s.interaction==='delegation'?(s.decision==='delegated'?'majority':'delegated'):
+    s.evaluator?(s.decision==='truth_wins'?'best_of_n':'truth_wins'):(s.decision==='majority'?'agentic_subrun':'majority');
+  const edited={...s,decision:alternative};
+  const recommended=s.evaluator?'best_of_n':s.interaction==='delegation'?'delegated':'majority';
+  const cause=s.evaluator?'an evaluator is configured':s.interaction==='delegation'?'the lead can decide after combining the work':'the team can decide by vote without an evaluator';
+  $('details').innerHTML=`<h2>How the choices fit together</h2><div class="notes">
+    <article><h3>${label('topology',s.topology)} × ${label('interaction',s.interaction)}</h3><p>${interactionFit(s)}</p>
+      <button class="try" data-help="topology">Compare topologies ${icon('arrow',15)}</button></article>
+    <article><h3>Why this decision?</h3><p>${s.decision===recommended?'This matches the planner’s default':'You selected '+label('decision',s.decision)+'. The default is '+label('decision',recommended)} because ${cause}. ${catalog.decision[s.decision][2]}</p>
+      <button class="try" data-help="decision">Compare decision rules ${icon('arrow',15)}</button></article>
+    <article><h3>What if nobody wins?</h3><p>${fallback(s)}</p>
+      <button class="try" data-help="control_policy">Compare policies ${icon('arrow',15)}</button></article>
+    </div>`;
+  if(!errors.length) {
+    $('details').insertAdjacentHTML('beforeend',`<div class="inspect" style="border-radius:10px;border:0;margin-top:18px">
+      <h3>What if you switch to ${label('decision',alternative)}?</h3>
+      <p>${catalog.decision[alternative][1]} ${walkthrough(edited).map(item=>item.name).join(' → ')}</p>
+      <button class="try" id="tryDecision">Try ${label('decision',alternative)} ${icon('arrow',15)}</button></div>`);
+    $('tryDecision').onclick=()=>{change({decision:alternative});$('map').scrollIntoView({block:'center'})};
+  }
+}
+function draw() {
+  const hash=showingArchitecture?'#architecture':comparing?'#matrix':'';
+  if(location.hash!==hash) {
+    // Sandboxed previews may prohibit rewriting the URL. Navigation remains local.
+    try {history.replaceState(null,'',location.href.split('#')[0]+hash)}
+    catch(error) {if(error.name!=='SecurityError') throw error}
+  }
+  $('architecture').hidden=$('archActions').hidden=!showingArchitecture;
+  $('guideFooter').hidden=$('examples').hidden=showingArchitecture;
+  $('archTab').setAttribute('aria-pressed',showingArchitecture);
+  $('explorer').hidden=comparing||showingArchitecture;
+  $('matrix').hidden=!comparing;
+  $('explore').setAttribute('aria-pressed',!comparing&&!showingArchitecture);
+  $('compare').setAttribute('aria-pressed',comparing);
+  if(showingArchitecture) {
+    $('title').textContent='System architecture';
+    $('subtitle').textContent='Follow a request through Swarm Harness and explore the code and tests behind each component.';
+    return;
+  }
+  $('title').textContent=comparing?'Compatibility matrix':'Swarm explorer';
+  $('subtitle').textContent=comparing?'Select a pairing to see its constraints and the resulting steps.':'Change the configuration to see how agents communicate, collaborate and decide.';
+  drawSettings();drawNotes();drawMap();drawWalk();
+  if(comparing) drawMatrix();
+}
+function change(patch) {
+  stop();closeMenu();
+  showingArchitecture=false;
+  state={...state,...patch};
+  step=0;focusAgent=null;
+  draw();
+}
+function switchView(value,architecture=false) {
+  stop();closeMenu();comparing=value;showingArchitecture=architecture;draw();
+}
+$('archTab').onclick=()=>switchView(false,true);
+$('explore').onclick=()=>switchView(false);
+$('compare').onclick=()=>switchView(true);
+const menu=$('menu');
+let opener;
+function closeMenu(focus=false) {
+  menu.hidden=true;
+  if(opener) {
+    opener.setAttribute('aria-expanded','false');
+    if(focus) opener.focus({preventScroll:true});
+  }
+  opener=null;
+}
+function choose(field,button) {
+  if(opener===button) {closeMenu();return}
+  closeMenu();
+  opener=button;
+  const existing=diagnostics(state);
+  const existingNotes=guidance(state);
+  menu.innerHTML=Object.entries(catalog[field]).map(([id,[name,short,,symbol]])=>{
+    const candidate={...state,[field]:id};
+    const checks=diagnostics(candidate);
+    const issue=checks.find(x=>x.level==='error'&&(!existing.some(y=>y.code===x.code)||x.key===field||id===state[field]))||
+      checks.find(x=>!existing.some(y=>y.code===x.code));
+    const note=guidance(candidate).find(item=>!existingNotes.includes(item));
+    const summary={
+      evaluator_required_for_decision:'Requires an independent evaluator.',
+      isolated_incompatible_interaction:'Isolated agents cannot coordinate in this phase.',
+      blackboard_collab_needs_shared_board:'Requires a shared board.',
+      hybrid_missing_subgraphs:'Choose subgraphs to enable this topology.',
+      delegation_with_vote_decision:candidate.control_policy==='rule_table'?'Adds synthesis and shared review before the vote.':'Arrange a joint review before voting.',
+      restricted_topology_with_vote_decision:'Voters have limited access to peer submissions.',
+      weighted_missing_weights:'All voters have equal weight by default.',
+      argument_based_without_argumentation:'Agents need to post arguments explicitly.',
+      sparse_default_ring:'Uses a one-way ring by default.'
+    };
+    let hint=issue?(issue.level==='error'?'Blocked · ':'Note · ')+(summary[issue.code]||issue.message):note;
+    const valid=!checks.some(x=>x.level==='error');
+    if(valid&&!hint&&field!=='topology') hint=walkthrough(candidate).map(x=>x.name).join(' → ');
+    if(valid&&!hint&&existing.some(x=>x.level==='error')) hint='Clears launch blockers';
+    return `<button class="option ${state[field]===id?'chosen':''}" data-choice="${id}">
+      ${icon(symbol,18)}<span>${name}<p>${short}</p>${hint?`<strong class="${issue?.level||(note?'warn':'accent')}">${hint}</strong>`:''}</span>
+      ${state[field]===id?icon('check'):''}</button>`;
+  }).join('');
+  const rect=button.getBoundingClientRect();
+  menu.dataset.anchor=rect.top;
+  const width=Math.min(398,innerWidth-24);
+  const below=innerHeight-rect.bottom-12,above=rect.top-12;
+  const down=below>=345||below>above;
+  const height=Math.min(470,Math.max(above,below)-6);
+  Object.assign(menu.style,{left:Math.max(12,Math.min(innerWidth-width-12,rect.left))+'px',width:width+'px',
+    maxHeight:height+'px',top:down?rect.bottom+5+'px':'auto',bottom:down?'auto':innerHeight-rect.top+5+'px'});
+  menu.hidden=false;
+  button.setAttribute('aria-expanded','true');
+  menu.querySelector('.chosen').focus({preventScroll:true});
+  menu.scrollTop=Math.max(0,menu.querySelector('.chosen').offsetTop-85);
+  menu.onclick=event=>{
+    const option=event.target.closest('[data-choice]');
+    if(option) {change({[field]:option.dataset.choice});$('field-'+field).focus({preventScroll:true})}
+  };
+}
+menu.onkeydown=event=>{
+  if(['ArrowDown','ArrowUp','Home','End'].includes(event.key)) {
+    event.preventDefault();
+    const options=[...menu.children];
+    const index=options.indexOf(document.activeElement);
+    const target=event.key==='Home'?0:event.key==='End'?options.length-1:(index+(event.key==='ArrowDown'?1:-1)+options.length)%options.length;
+    options[target].focus();
+  }
+};
+document.addEventListener('pointerdown',e=>{if(!menu.hidden&&!menu.contains(e.target)&&!opener.contains(e.target))closeMenu()});
+document.addEventListener('focusin',e=>{if(!menu.hidden&&!menu.contains(e.target)&&!opener.contains(e.target))closeMenu()});
+document.addEventListener('keydown',e=>{
+  if(e.key==='Escape'&&!$('dialog').open) {
+    if(!menu.hidden) closeMenu(true);
+    else if($('map').classList.contains('full')) $('expand').click();
+    else if(showingArchitecture&&traceIndex>=0) trace(-1);
+    else if(!comparing&&!showingArchitecture&&focusAgent!==null) selectAgent(focusAgent);
+  }
+});
+window.addEventListener('resize',()=>closeMenu());
+window.addEventListener('scroll',()=>{
+  if(opener&&Math.abs(opener.getBoundingClientRect().top-Number(menu.dataset.anchor))>3) closeMenu();
+},{passive:true});
+$('settings').onclick=event=>{
+  const b=event.target.closest('button');
+  if(!b) return;
+  if(b.id==='reset') {layer='messages';change(preset(0));$('reset').focus({preventScroll:true})}
+  if(b.dataset.count) {
+    change({count:state.count+Number(b.dataset.count)});
+    document.querySelector('[data-count="'+b.dataset.count+'"]').focus({preventScroll:true});
+  }
+  if(b.dataset.toggle) {
+    const key=b.dataset.toggle;
+    change({[key]:!state[key]});
+    document.querySelector('[data-toggle="'+key+'"]').focus({preventScroll:true});
+  }
+  if(b.dataset.field) choose(b.dataset.field,b);
+};
+
+const terms={
+  agents:['Agents','Participants in a run. This diagram supports one to seven example agents. The actual harness takes its roster from your configuration.'],
+  lead:['Lead','The first agent in roster order leads unless configured otherwise. The lead can serve as hub, root, delegator, synthesizer and decision delegate.'],
+  candidate:['Candidate','A proposed solution. Publishing a new revision changes which approvals and evaluation results count.'],
+  board:['Blackboard','A place to post information and claim work. Several topologies allow some board access. The blackboard topology makes the board the main communication channel.'],
+  evaluator:['Independent evaluator','Checks artifacts and reports scores and constraint results. Enabling this example configures the built-in document evaluator. A policy still has to request an evaluation or use results supplied separately.'],
+  subgraphs:['Example subgraphs','Hybrid topology combines permissions. This example layers a star and a blackboard across the same roster, so only the hub and workers exchange direct messages but everyone can review.'],
+  weights:['Custom weights','In the example the first agent has two votes’ worth of weight and all others have one. Configure decision_config.weights to choose different values.'],
+  script:['Example phase script','The example static script decides on exit, evaluates first if enabled and proposes termination if accepted. There is no automatic peer review or lead synthesis in this script.'],
+  approval:['Approval mode','A separate permission gate. Supervised runs require your approval for structural proposals. Autonomous runs can apply them automatically.']
+};
+const dialog=$('dialog');
+function modal(title,html) {
+  stop();drawWalk();closeMenu();
+  dialog.innerHTML=`<header class="row"><h2 id="dialogTitle">${title}</h2><button class="square" id="dismiss" aria-label="Close">${icon('close')}</button></header>
+    <div class="content">${html}</div>`;
+  $('dismiss').onclick=()=>dialog.close();
+  dialog.showModal();
+  dialog.scrollTop=0;
+}
+dialog.onclick=event=>{if(event.target===dialog)dialog.close()};
+function glossary(key) {
+  if(terms[key]) {modal(terms[key][0],'<p>'+terms[key][1]+'</p>');return}
+  const keys=key?[key]:Object.keys(dimensions);
+  const architectureTerms=!key&&showingArchitecture?`<section><h3 class="section">System architecture</h3>
+    ${Object.entries(components).map(([id,item])=>`<article class="entry"><div class="row"><h3>${item.title}</h3>
+    <button class="try" data-inspect="${id}">Locate on map ${icon('arrow',15)}</button></div><p>${item.summary}</p></article>`).join('')}</section>`:'';
+  const entries=architectureTerms+keys.map(field=>`<section><h3 class="section">${dimensions[field][0]}</h3><p>${dimensions[field][1]}</p>
+    ${Object.entries(catalog[field]).map(([id,[name,short,long]])=>`<article class="entry"><div class="row"><h3>${name}</h3>
+      <button class="try" data-use="${field}" data-id="${id}">${state[field]===id?'Selected '+icon('check',15):'Try in explorer '+icon('arrow',15)}</button></div>
+      <code>${id}</code><p>${short} ${long}</p></article>`).join('')}</section>`).join('');
+  modal(key?dimensions[key][0]:'Glossary',(key?'':'<input id="search" type="search" placeholder="Find a term or configuration key" aria-label="Search glossary">')+entries+
+    (key?'':'<section><h3 class="section">Other terms</h3>'+Object.values(terms).map(([name,desc])=>`<article class="entry"><h3>${name}</h3><p>${desc}</p></article>`).join('')+'</section><p id="empty" hidden>No matching terms.</p>'));
+  if(!key) {
+    $('search').focus();
+    $('search').oninput=()=>{
+      const q=$('search').value.toLowerCase().trim();
+      dialog.querySelectorAll('article').forEach(el=>el.hidden=!el.textContent.toLowerCase().includes(q));
+      dialog.querySelectorAll('section').forEach(el=>el.hidden=!el.querySelector('article:not([hidden])'));
+      $('empty').hidden=!!dialog.querySelector('section:not([hidden])');
+    };
+  }
+}
+document.addEventListener('click',event=>{
+  const b=event.target.closest('button');
+  if(!b)return;
+  if(b.dataset.help) glossary(b.dataset.help);
+  if(b.dataset.inspect) {
+    dialog.close();
+    trace(-1);
+    inspectPart(b.dataset.inspect);
+    centerPart();
+    $('viewport').scrollIntoView({block:'center'});
+  }
+  if(b.dataset.use) {dialog.close();comparing=false;change({[b.dataset.use]:b.dataset.id});$('settings').scrollIntoView({block:'nearest'})}
+  if(b.dataset.example) {dialog.close();comparing=false;layer='messages';change(preset(Number(b.dataset.example)))}
+});
+$('glossary').onclick=()=>glossary();
+$('examples').onclick=()=>modal('Load an example',examples.map(([name,description],k)=>
+  `<button class="option" data-example="${k}">${icon(catalog.topology[examples[k][3]][3],21)}<span>${name}<p>${description}</p></span>${icon('arrow')}</button>`).join(''));
+$('config').onclick=()=>{
+  const text=JSON.stringify(documentFor(state),null,2);
+  modal('Configuration preview',`<p>These are the initial settings for <code>swarm.json</code>. The roster uses the harness defaults. Check models and permissions before launching.</p>
+    <pre id="json"></pre><div id="checks"></div><button class="btn primary" id="copy">${icon('copy')} Copy JSON</button>`);
+  $('json').textContent=text;
+  $('checks').innerHTML=diagnostics(state).map(x=>`<div class="entry"><code>${x.code}</code><p>${x.message}</p></div>`).join('');
+  $('copy').onclick=async()=>{
+    try {await navigator.clipboard.writeText(text);$('copy').textContent='Copied'}
+    catch {
+      const selection=getSelection();
+      selection.selectAllChildren($('json'));
+      $('copy').textContent=document.execCommand('copy')?'Copied':'Selected · press Ctrl/Cmd + C';
+    }
+  };
+};
+
+
+// Only the row and column change. All remaining inputs stay at their displayed values.
+const axes=[['interaction','topology'],['decision','interaction'],['decision','control_policy']];
+let pair=0;
+function drawMatrix() {
+  const [rows,cols]=axes[pair];
+  const options=(set,current)=>Object.entries(set).map(([id,[name]])=>
+    `<option value="${id}" ${String(current)===id?'selected':''}>${name}</option>`).join('');
+  const fixed=Object.keys(dimensions).filter(k=>k!==rows&&k!==cols);
+  const fields={
+    count:['Agents',Object.fromEntries(Array.from({length:7},(_,k)=>[k+1,[k+1]]))],
+    evaluator:['Evaluator',{false:['Off'],true:['On']}],
+    ...Object.fromEntries(fixed.map(key=>[key,[dimensions[key][0],catalog[key]]]))
+  };
+  const sets=[];
+  $('matrix').innerHTML=`<div class="row"><h2>Compare options</h2>
+      <select id="axes" aria-label="Matrix dimensions">${options(axes.map(([a,b])=>[dimensions[a][0]+' × '+dimensions[b][0]]),pair)}</select></div>
+    <div class="fields">${Object.entries(fields).map(([key,[name,set]])=>`<label>${name}<select data-fixed="${key}">${options(set,state[key])}</select></label>`).join('')}</div>
+    <div class="legend"><span class="ok">${icon('ok')}Compatible</span><span class="warn">${icon('warn')}Allowed with notes</span><span class="error">${icon('error')}Blocked</span></div>
+    <div class="scroll"><table aria-label="Setup compatibility"><thead><tr><th scope="col">${dimensions[rows][0]}</th>
+      ${Object.values(catalog[cols]).map(([title])=>'<th scope="col">'+title+'</th>').join('')}</tr></thead>
+    <tbody>${Object.entries(catalog[rows]).map(([r,[title]])=>`<tr><th scope="row">${title}</th>
+      ${Object.keys(catalog[cols]).map(c=>{
+        const candidate={...state,[rows]:r,[cols]:c};
+        const [level,msg]=status(candidate);
+        const description=title+' × '+label(cols,c)+' · '+msg;
+        const idx=sets.push(candidate)-1;
+        return `<td><button class="${level}" data-cell="${idx}" aria-label="${description}" title="${description}">${icon(level,17)}</button></td>`;
+      }).join('')}</tr>`).join('')}</tbody></table></div><div class="inspect" id="pairing" aria-live="polite"></div>`;
+  const scroller=$('matrix').querySelector('.scroll');
+  scroller.classList.toggle('overflow',scroller.scrollWidth>scroller.clientWidth);
+  $('axes').onchange=event=>{pair=Number(event.target.value);drawMatrix();$('axes').focus()};
+  $('matrix').querySelectorAll('[data-fixed]').forEach(select=>{
+    select.onchange=()=>{
+      const key=select.dataset.fixed;
+      change({[key]:key==='count'?Number(select.value):key==='evaluator'?select.value==='true':select.value});
+      document.querySelector('[data-fixed="'+key+'"]').focus({preventScroll:true});
+    };
+  });
+  function preview(index) {
+    const s=sets[index];
+    $('matrix').querySelector('.picked')?.classList.remove('picked');
+    $('matrix').querySelector('[data-cell="'+index+'"]').classList.add('picked');
+    const notes=[...diagnostics(s).map(x=>x.message),...guidance(s)];
+    $('pairing').innerHTML=`<div class="row"><h3>${label(rows,s[rows])} × ${label(cols,s[cols])} · ${status(s)[1]}</h3>
+      <button class="btn primary" id="apply">Open in explorer ${icon('arrow')}</button></div>
+      <p>${pair===0?interactionFit(s):catalog[rows][s[rows]][1]+' '+catalog[cols][s[cols]][1]}</p>
+      ${notes.map(x=>'<p>'+x+'</p>').join('')}
+      ${status(s)[0]==='error'?'':'<p><b>'+walkthrough(s).map(x=>x.name).join(' → ')+'</b></p>'}`;
+    $('apply').onclick=()=>{comparing=false;change(s);window.scrollTo(0,0)};
+  }
+  $('matrix').onclick=event=>{
+    const b=event.target.closest('[data-cell]');
+    if(b) {
+      preview(Number(b.dataset.cell));
+      $('pairing').scrollIntoView({block:'nearest'});
+    }
+  };
+  preview(sets.findIndex(s=>s[rows]===state[rows]&&s[cols]===state[cols]));
+  const picked=$('matrix').querySelector('.picked');
+  if(picked.offsetLeft+picked.offsetWidth>scroller.clientWidth)
+    scroller.scrollLeft= picked.getBoundingClientRect().left-scroller.getBoundingClientRect().left-scroller.clientWidth/2;
+}
+// Architecture describes runtime collaboration. Package paths start at src/swarmh/.
+const components = {
+  clients:{
+    title:'Clients',caption:'CLI · Web · TUI',icon:'monitor',tone:'sky',group:'User interfaces',
+    summary:'People submit objectives and follow progress through the same local daemon. Clients can reconnect by reading a snapshot and the events since their last update.',
+    parts:[
+      ['CLI and terminal','clients/cli/main.py','The command line launches runs. The terminal cockpit uses the SDK to follow them.'],
+      ['Web cockpit','clients/web/static/app.js','A browser talks to a local WebSocket endpoint. The daemon serves the static files.'],
+      ['Launch planner','sdk/run_config.py','The CLI and the daemon’s run.plan method resolve the same defaults and compatibility rules shown in Explorer.']
+    ],
+    tests:['unit/test_dimension_matrix_planning','arch/test_web_client','integration/test_web_endpoint']
+  },
+  api:{
+    title:'Control API',caption:'JSON-RPC gateway',icon:'server',tone:'sky',group:'Entry point',
+    summary:'The gateway binds each connection to an actor. It routes commands to the kernel and streams committed events back to subscribers.',
+    parts:[
+      ['Requests and subscriptions','core/api/gateway.py','The gateway handles submissions, snapshots, replay and subscriptions. A client cannot choose a different actor in its request.'],
+      ['Client protocol','sdk/client.py','SwarmClient exposes the RPC methods to Python clients. The browser uses the wire protocol directly.'],
+      ['Local transports','adapters/control_websocket/server.py','The browser uses loopback WebSockets. The control socket adapter provides a Unix socket for local clients.']
+    ],
+    tests:['integration/test_control_gateway','unit/test_wire_protocol','unit/test_websocket_codec']
+  },
+  agents:{
+    title:'Agent bridge',caption:'MCP tools · briefs',icon:'robot',tone:'sky',group:'Agent interface',
+    summary:'Each participant gets a menu of tools based on its authority. The swarmh-mcp bridge translates a tool call into a request to the same API the human clients use.',
+    parts:[
+      ['MCP server','clients/agent_tool/mcp_server.py','The agent talks to this local server over standard input and output. It can ask for its current brief.'],
+      ['Tool mapping','core/api/mcp.py','A tool such as candidate_publish maps to the candidate.publish primitive. The gateway checks the caller’s authority.'],
+      ['Agent surface','adapters/surface/renderer.py','The harness receives launch instructions and a tool configuration tailored to its capabilities.']
+    ],
+    tests:['contract/test_agent_mcp_bridge','unit/test_authority_mcp_projection','unit/test_agent_brief']
+  },
+  domain:{
+    title:'Domain',caption:'Types · ports · events',icon:'code',tone:'iris',group:'Shared contracts',
+    summary:'The domain defines the language shared by the kernel, planes, plugins and adapters. A port describes a capability so the same runtime can use a real implementation or a fake.',
+    parts:[
+      ['Commands and parameters','core/domain/generated_primitives.py','The root primitives.yaml file defines supported operations. Run task primitives:gen to refresh generated types, client metadata and documentation.'],
+      ['Ports','core/domain/ports.py','SessionPort, StoragePort, EvaluatorPort and WorkspacePort describe what the runtime needs from the outside world.'],
+      ['Events and projections','core/domain/projections.py','An event records a fact. A projection is a view rebuilt from those facts, such as the roster or candidate list.']
+    ],
+    tests:['unit/test_domain_vocabulary','arch/test_registry_parity','contract/test_event_contract']
+  },
+  kernel:{
+    title:'Run kernel',caption:'Command bus · events',icon:'chip',tone:'iris',group:'Core runtime',
+    summary:'Every change to a run goes through the command bus. It checks permissions, dispatches work and records the result. The three planes coordinate through those events.',
+    parts:[
+      ['Command bus','core/kernel/bus.py','Validates the request, checks for duplicates and stale revisions, then calls the registered handler. External effects run after the commit.'],
+      ['Authority and approvals','core/kernel/authority.py','The guard considers actor permissions, locks, budget and approval mode before allowing, deferring or denying a command.'],
+      ['Scheduler','core/kernel/scheduler.py','Coordinates timed work and phase transitions. A policy proposal goes back through the command bus.'],
+      ['State and replay','core/kernel/replay.py','The event log can reconstruct a run at a chosen sequence number without launching agents again.']
+    ],
+    tests:['module/test_command_bus_pipeline','arch/test_only_bus_mutates','unit/test_replay']
+  },
+  storage:{
+    title:'Event store',caption:'SQLite · JSONL',icon:'database',tone:'gold',group:'Persistence',
+    summary:'The kernel commits the event history, current views and pending effects together. A restarted daemon can rebuild the views and reconcile unfinished work.',
+    parts:[
+      ['Durable commits','adapters/storage_sqlite/adapter.py','SQLite records the transaction. Each run also has a repairable events.jsonl mirror.'],
+      ['Reconciliation','core/kernel/reconciliation.py','Pending effects are checked against external state to decide what still needs to happen.'],
+      ['In-memory store','adapters/storage_memory/adapter.py','Tests can exercise the storage contract without a database on disk.']
+    ],
+    tests:['contract/test_storage_sqlite','module/test_bus_persistence','integration/test_crash_recovery']
+  },
+  execution:{
+    title:'Execution',caption:'Agents · interactions',icon:'network',tone:'teal',group:'Execution plane',
+    summary:'This plane starts agents, routes messages and records their work. Topology determines access. The interaction protocol decides when the agents have contributed enough.',
+    parts:[
+      ['Agent sessions','core/planes/execution/agent_manager.py','Plans session operations and applies them through the session adapter. Health and staleness monitors watch for problems.'],
+      ['Topology and routing','core/planes/execution/topology.py','The topology service rebuilds the active communication graph. The message router enforces its permissions.'],
+      ['Shared state','core/planes/execution/shared_state.py','Processes blackboard posts, task claims, hypotheses, candidates and reviews.'],
+      ['Interaction engine','core/planes/execution/interaction_engine.py','Feeds events to protocol plugins. When the phase completes, the control policy can propose a transition.']
+    ],
+    tests:['module/test_topology_matrix_full','module/test_interaction_engine','integration/test_execution_plane_integration']
+  },
+  control:{
+    title:'Control',caption:'Policies · decisions',icon:'sliders',tone:'teal',group:'Control plane',
+    summary:'This plane coordinates the objective, decides what happens next and handles termination. A policy proposes actions. A decision protocol determines whether a candidate wins.',
+    parts:[
+      ['Objective and configuration','core/planes/control/objective_manager.py','Handles intake, approvals and application of the selected setup. It can consult lessons from past runs.'],
+      ['Control policy','core/planes/control/policy_engine.py','Applies the active policy to events. A phase exit might trigger a change to the review topology.'],
+      ['Decision engine','core/planes/control/decision_engine.py','Passes the available evidence to the decision plugin and records its verdict.'],
+      ['Lifecycle','core/planes/control/lifecycle_manager.py','Handles run termination and enforces independent verification for truth-based acceptance.']
+    ],
+    tests:['module/test_control_policy_engine','module/test_decision_engine','module/test_lifecycle_termination']
+  },
+  evaluation:{
+    title:'Evaluation',caption:'Evidence · diagnostics',icon:'shield',tone:'teal',group:'Evaluation plane',
+    summary:'Independent evaluators check the work. The results become evidence for the control plane. Process diagnostics separately look for problems in how the swarm works.',
+    parts:[
+      ['Evaluation gateway','core/planes/evaluation/gateway.py','Sends requests to evaluators and returns their results through the internal evaluation.completed command.'],
+      ['Artifact checks','adapters/evaluator_document/adapter.py','The document evaluator checks submitted content against rules and reports scores and constraint results.'],
+      ['Process diagnostics','core/planes/evaluation/diagnostics.py','Examines the run trace for patterns such as stagnation. Policies can opt into reactions to those signals.']
+    ],
+    tests:['module/test_evaluation_gateway','contract/test_evaluator_contract','integration/test_process_diagnostics']
+  },
+  adapters:{
+    title:'Adapters',caption:'Sessions · Git · I/O',icon:'plug',tone:'iris',group:'External systems',
+    summary:'Adapters implement domain ports. They connect the daemon to agent harnesses, worktrees, evaluators and storage. Tests can substitute deterministic implementations.',
+    parts:[
+      ['Session adapter','adapters/session_hc/adapter.py','The hc adapter starts, monitors and stops sessions. Harness drivers supply launch settings for Claude, Codex, OpenCode, Pi and Agy.'],
+      ['Git workspaces','adapters/workspace_git/adapter.py','Isolates agent changes in worktrees and supports snapshots, merges and promotion.'],
+      ['Fake sessions','adapters/session_fake/adapter.py','A deterministic local substitute lets tests drive lifecycle and communication without model calls.']
+    ],
+    tests:['contract/test_session_contract','contract/test_workspace_contract','integration/test_git_forest']
+  },
+  plugins:{
+    title:'Plugins',caption:'Protocol behavior',icon:'grid',tone:'iris',group:'Configurable behavior',
+    summary:'Plugins implement the strategies selected in Explorer. They receive context and return effects or proposals. The kernel retains authority over state changes.',
+    parts:[
+      ['Plugin contract','core/domain/plugins.py','Defines the context and lifecycle for activation, event handling and deactivation.'],
+      ['Plugin registry','core/kernel/plugins.py','The daemon registers implementations by kind and ID so the engines can resolve a chosen strategy.'],
+      ['Example policy','plugins/policy/rule_table.py','Matches events against rules. The launch planner can supply more specific rules for the selected interaction and decision.']
+    ],
+    tests:['arch/test_plugin_purity','contract/test_plugin_contract','contract/test_decision_protocols_m9']
+  },
+  learning:{
+    title:'Learning',caption:'History · advice',icon:'book',tone:'gold',group:'After a run',
+    summary:'After termination, the learning service reads committed events into a separate history ledger. Lessons can guide future objectives without changing the completed run.',
+    parts:[
+      ['Ingestion','core/daemon/learning.py','Subscribes to termination events and sends finished histories to the run registry. A failure here leaves the run intact.'],
+      ['Distillation','core/learning/distiller.py','Derives lessons and estimates of past performance from the ledger.'],
+      ['Retrieval','core/learning/retrieval.py','Returns relevant advice to objective intake through the intake advisor port.']
+    ],
+    tests:['unit/test_rsi_distiller_retrieval','contract/test_ledger_contract','integration/test_rsi_ledger_daemon']
+  },
+  daemon:{
+    title:'swarmhd',caption:'Daemon',icon:'server',tone:'iris',group:'Composition root',
+    summary:'The local daemon owns the runtime. It connects the gateway, kernel, three planes and learning service to the configured plugins and adapters.',
+    parts:[
+      ['Local server','core/daemon/serve.py','Starts the endpoints and chooses real or fake sessions, workspace support and evaluators.'],
+      ['Runtime assembly','core/daemon/runtime.py','Builds the command bus and scheduler, registers handlers and connects ports. The planes never import one another.'],
+      ['Startup recovery','core/daemon/recovery.py','Reconstructs active runs and checks which sessions survived the restart.']
+    ],
+    tests:['integration/test_bootstrap_integration','integration/test_real_daemon_wiring','integration/test_end_to_end_loop_fakes']
+  }
+};
+
+
+// Solid connectors show runtime activity. The dashed rail represents shared abstractions.
+const routes=[
+  ['clients api','M300 75 H363'],
+  ['agents api','M700 75 H637'],
+  ['api kernel','M500 123 V170'],
+  ['domain kernel','M300 225 H370','shared'],
+  ['kernel storage','M630 225 H693'],
+  ['kernel execution','M422 273 V284 Q422 300 406 300 H186 Q170 300 170 316 V320','both'],
+  ['kernel control','M500 273 V320','both'],
+  ['kernel evaluation','M578 273 V284 Q578 300 594 300 H814 Q830 300 830 316 V320','both'],
+  ['storage learning','M960 225 H968 Q985 225 985 242 V508 Q985 525 968 525 H965'],
+  ['adapters plugins execution control evaluation','M170 423 V477 M500 423 V477 M170 450 H814 Q830 450 830 434 V423','shared']
+];
+const traceSteps=[
+  ['agents','An agent submits a solution','In this example, the last agent in an exploration phase calls candidate_publish. The MCP bridge sends the tool request to the daemon.'],
+  ['api','The gateway identifies the agent','The API maps the tool to candidate.publish and binds the command to the authenticated agent.'],
+  ['kernel','The command bus checks the request','The kernel validates the parameters, checks for a retry or stale revision and verifies authority before calling a handler.'],
+  ['execution','Execution prepares the new revision','The shared state handler checks the submission and returns a candidate.published event to the bus.'],
+  ['storage','The kernel commits the event','The bus persists the event and updated views together. Subscribers can now react to the committed revision.'],
+  ['execution','The exploration phase completes','The interaction engine sees enough distinct authors. It signals phase.exit_condition_met through the kernel.'],
+  ['control','The rule table opens peer review','The policy proposes a shared blackboard and peer review. Assume the required approvals are granted and the reviewers approve the same revision.'],
+  ['evaluation','An evaluator checks the artifact','This example has an evaluator configured. After review, the policy requests evidence. The gateway returns scores through evaluation.completed.'],
+  ['control','The decision selects a winner','Best of N uses the independent scores. An accepted winner triggers a proposal to terminate. The bus records the approved outcome.'],
+  ['learning','The finished run becomes history','After run.terminated, the learning service can derive lessons for later runs. The original event log stays intact.']
+];
+let selectedPart='kernel',zoom=100,traceIndex=-1;
+const viewport=$('viewport'),scene=$('scene');
+function glyph(item) {
+  return `<span class="archGlyph ${item.tone}">${icon(item.icon,24)}</span>`;
+}
+function buildDiagram() {
+  const marker=(id,color)=>`<marker id="${id}" orient="auto-start-reverse" markerWidth="7" markerHeight="7" viewBox="0 0 8 8" refX="6" refY="4"><path d="M1 1L6 4 1 7" stroke="${color}" fill="none" stroke-width="1.5" stroke-linecap="round"/></marker>`;
+  scene.innerHTML=`<svg class="wiring" aria-hidden="true" viewBox="0 0 1000 600" preserveAspectRatio="none">
+    <defs>${marker('wire','#9798b5')}${marker('activeWire','#8054f4')}</defs>
+    ${routes.map(([,d,kind])=>`<path d="${d}" fill="none" stroke-linejoin="round" stroke-width="2.5" ${kind==='shared'?'stroke-dasharray="6 6"':''}/>`).join('')}
+    </svg>`+Object.entries(components).filter(([id])=>id!=='daemon').map(([id,item],k)=>
+      `<button data-node="${id}" class="archNode" style="left:${17+33*(k%3)}%;top:${12.5+25*Math.floor(k/3)}%">${glyph(item)}
+      <span><b>${item.title}</b><small>${item.caption}</small><span class="sourceHint">${item.parts[0][1].split('/').pop()}</span></span></button>`).join('');
+}
+function inspectPart(id) {
+  selectedPart=id;
+  const item=components[id];
+  document.querySelectorAll('[data-node]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.node===id));
+  scene.querySelectorAll('.wiring>path').forEach((path,index)=>{
+    const [nodes,,kind]=routes[index];
+    const highlighted=nodes.split(' ').includes(id);
+    const arrow=highlighted?'url(#activeWire)':'url(#wire)';
+    path.setAttribute('stroke',highlighted?'#8054f4':'#9798b5');
+    if(kind!=='shared') path.setAttribute('marker-end',arrow);
+    if(kind==='both') path.setAttribute('marker-start',arrow);
+  });
+  $('component').innerHTML=`<div class="group">${glyph(item)}<div><small>${item.group}</small><h2>${item.title}</h2></div></div>
+    <p>${item.summary}</p>
+    <h3>Inside this component</h3>
+    ${item.parts.map(([name,path,text])=>`<details><summary>${name}</summary><p>${text}</p><code>src/swarmh/${path}</code></details>`).join('')}
+    <h3 class="group">${icon('flask')} Related tests</h3>
+    ${item.tests.map(path=>`<button class="testFile" data-copy="uv run pytest tests/${path}.py" title="Copy pytest command" aria-label="Copy pytest command for ${path}"><span>${path}.py</span>${icon('copy',15)}</button>`).join('')}
+    <button class="try" data-tests>Explore test setup ${icon('arrow',15)}</button>`;
+}
+function centerPart() {
+  const target=scene.querySelector('[data-node="'+selectedPart+'"]');
+  viewport.scrollLeft=(target?.offsetLeft??scene.offsetWidth/2)-viewport.clientWidth/2;
+  viewport.scrollTop=(target?.offsetTop??scene.offsetHeight/2)-viewport.clientHeight/2;
+}
+function setZoom(value) {
+  zoom=Math.min(250,Math.max(100,value));
+  scene.classList.toggle('zoomed',zoom>=150);
+  scene.style.width=scene.style.height=zoom+'%';
+  $('magnification').textContent=zoom+'%';
+  $('zoomOut').disabled=zoom===100;
+  $('zoomIn').disabled=zoom===250;
+  $('mapHint').textContent=zoom===100?'Select a component':'Drag to pan';
+  scene.style.cursor=zoom===100?'':'grab';
+  centerPart();
+}
+$('zoomIn').onclick=()=>setZoom(zoom+25);
+$('zoomOut').onclick=()=>setZoom(zoom-25);
+$('fit').onclick=()=>setZoom(100);
+viewport.onkeydown=e=>{
+  if(['+','=','-','0'].includes(e.key)&&!e.ctrlKey&&!e.metaKey) {
+    e.preventDefault();
+    setZoom(e.key==='0'?100:zoom+(e.key==='-'?-25:25));
+  }
+};
+let drag;
+scene.onpointerdown=e=>{
+  if(zoom===100||e.pointerType!=='mouse'||e.button!==0) return;
+  drag={x:e.clientX,y:e.clientY,left:viewport.scrollLeft,top:viewport.scrollTop};
+};
+scene.onpointermove=e=>{
+  if(!drag||!e.buttons) return;
+  const dx=e.clientX-drag.x,dy=e.clientY-drag.y;
+  if(Math.abs(dx)+Math.abs(dy)<5&&!scene.hasPointerCapture(e.pointerId)) return;
+  scene.setPointerCapture(e.pointerId);
+  viewport.scrollLeft=drag.left-dx;
+  viewport.scrollTop=drag.top-dy;
+};
+scene.onpointercancel=scene.onpointerup=scene.onpointerleave=()=>{drag=null};
+function trace(index) {
+  traceIndex=index;
+  $('trace').hidden=index<0;
+  $('traceRun').innerHTML=index<0?icon('play',14)+'Trace a command':icon('close',15)+'Close trace';
+  if(index<0) return;
+  const [id,title,body]=traceSteps[index];
+  inspectPart(id);
+  centerPart();
+  const last=index===traceSteps.length-1;
+  $('trace').innerHTML=`<div class="row"><span class="counter">Step ${index+1} of ${traceSteps.length} · ${components[id].title}</span>
+    <div class="group"><button class="subtle" id="previous" ${index===0?'disabled':''}>Back</button>
+    <button id="forward" class="btn primary">${last?'Done':'Next '+icon('arrow',14)}</button></div></div>
+    <h3>${title}</h3><p>${body}</p>`;
+  $('previous').onclick=()=>{trace(index-1);$(index===1?'forward':'previous').focus({preventScroll:true})};
+  $('forward').onclick=()=>{trace(last?-1:index+1);$(last?'traceRun':'forward').focus({preventScroll:true})};
+}
+$('traceRun').onclick=()=>trace(traceIndex===-1?0:-1);
+$('architecture').addEventListener('click',event=>{
+  const b=event.target.closest('button');
+  if(!b) return;
+  if(b.dataset.node) {
+    trace(-1);
+    inspectPart(b.dataset.node);
+    if(innerWidth<=875) $('component').scrollIntoView({block:'nearest'});
+  }
+  if(b.hasAttribute('data-tests')) showTests();
+  if(b.dataset.copy) copyTestCommand(b);
+});
+function showTests() {
+  $('testsTitle').focus({preventScroll:true});
+  $('testing').scrollIntoView({block:'start'});
+}
+$('jumpTests').onclick=showTests;
+$('jumpMap').onclick=()=>{viewport.focus({preventScroll:true});$('archTab').scrollIntoView({block:'start'})};
+async function copyTestCommand(button) {
+  const text=button.dataset.copy;
+  try {
+    await navigator.clipboard.writeText(text);
+    const old=button.innerHTML;
+    button.innerHTML=icon('check')+'Command copied';
+    button.disabled=true;
+    setTimeout(()=>{button.innerHTML=old;button.disabled=false},1500);
+  } catch {
+    modal('Copy test command','<p>Run this from the repository root.</p><pre id="manualCopy"></pre>');
+    $('manualCopy').textContent=text;
+    getSelection().selectAllChildren($('manualCopy'));
+  }
+}
+
+// Snapshot from pytest --collect-only at 6dab56f. Counts are by directory to avoid marker overlap.
+const suites={
+  unit:['Unit',433,'#704be7','Included in check and check:fast','Fast checks for individual rules, authority, projections, configuration and replay.','task test:unit'],
+  module:['Module',153,'#a18afb','Included in check','Exercises individual engines on fakes, including scheduling, the command pipeline and recovery.','uv run pytest tests/module'],
+  contract:['Contract',152,'#4381e7','Included in check','Checks that plugins and adapters obey shared interfaces. Six schema tests run again at the end of the gate.','uv run pytest tests/contract'],
+  arch:['Architecture',49,'#109c8d','Included in check and check:fast','Checks module boundaries, plugin purity, the single write path and generated metadata. The arch task also enforces 17 import contracts.','task arch'],
+  integration:['Integration',189,'#e69835','Included in check','Wires the planes together with fake sessions. Exercises real local infrastructure such as SQLite, Git worktrees and the web endpoint.','task test:integration'],
+  checker:['Checker',12,'#85899e','Separate regression tests','Reproduces issues found during milestone reviews, including revision handling, workspace recovery and judge sub-runs.','uv run pytest tests/checker'],
+  e2e:['End to end',8,'#ce6998','Optional local sessions','Runs session conformance against hc and a Codex launch and stop check. Missing executables cause skips. These tests do not send prompts to live models.','task test:e2e']
+};
+function selectSuite(id) {
+  const [title,count,,scope,description,cmd]=suites[id];
+  document.querySelectorAll('[data-suite]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.suite===id));
+  $('suiteDetails').innerHTML=`<div class="row"><h3>${title} · ${count} tests</h3>
+    <button class="copyCommand" title="Copy command" data-copy="${cmd}">${cmd} ${icon('copy',15)}</button></div>
+    <p><b>${scope}.</b> ${description}</p>`;
+}
+function buildTests() {
+  $('distribution').innerHTML=Object.values(suites).map(([,count,color])=>`<i style="flex:${count};--color:${color}"></i>`).join('');
+  $('suites').innerHTML=Object.entries(suites).map(([id,[title,count,color]])=>
+    `<button data-suite="${id}" style="--color:${color}">${title} <span>${count}</span></button>`).join('');
+  $('suites').onclick=e=>{
+    const button=e.target.closest('button');
+    if(button) selectSuite(button.dataset.suite);
+  };
+  selectSuite('arch');
+  $('gates').innerHTML=`
+    <article><h3>Local development</h3>
+      <p><code>task setup</code> installs pinned dependencies with uv and the pre-commit hook.</p>
+      <p><code>task check:fast</code> runs Ruff formatting and lint checks, strict mypy, unit tests and architecture guards before a commit.</p>
+      <p><code>task test</code> runs the core and integration suites. Run <code>task arch</code> separately for dependency rules.</p></article>
+    <article><h3>Full check</h3>
+      <p><code>task check</code> starts with formatting, lint and type checks, followed by 738 unit, module and contract cases, 49 architecture tests and 189 integration tests.</p>
+      <p><code>task test:event-contract</code> repeats the six schema cases. They are already counted in the contract suite.</p>
+      <p><code>task test:bench</code> and <code>task test:cross</code> have no tagged cases in this snapshot.</p></article>
+    <article><h3>Continuous integration</h3>
+      <p>GitHub Actions runs the full check on Ubuntu and macOS with Python 3.11 and 3.12. It publishes JUnit reports on pull requests and pushes to <code>main</code> and <code>m*</code> branches.</p>
+      <p>A separate Python 3.12 job runs <code>task package:smoke</code> on both systems to build and install the wheel.</p>
+      <p>Refresh the counts locally with <code>uv run pytest --collect-only -q</code>.</p></article>`;
+}
+buildDiagram();
+inspectPart(selectedPart);
+setZoom(100);
+buildTests();
+function openLocation() {
+  switchView(location.hash==='#matrix',location.hash==='#architecture');
+}
+window.addEventListener('hashchange',openLocation);
+openLocation();
+})();
+</script>
+</body>
+</html>

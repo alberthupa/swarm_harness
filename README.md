@@ -40,6 +40,7 @@ See the [install guide](docs/runbooks/install.md),
 
 ## Documentation
 
+- [Swarm explorer](docs/guides/swarm-explorer.html) — open the standalone HTML file in a browser to compare configurations, inspect agent permissions and step through policy decisions offline. The Architecture tab maps the runtime, links components to their tests and explains the local and CI checks.
 - [docs/guides/mcp-and-tool-packs.md](docs/guides/mcp-and-tool-packs.md) — `swarmh-mcp`, `swarmh_brief`, per-harness surface tiers, `pack.yaml` tool packs (`swarmh pack`), and `swarmh doctor --surface`.
 - [docs/architecture/agent-surface.md](docs/architecture/agent-surface.md) — authority-projected MCP menus (`CommandBus.authorize_spec`), 3-slot `SurfaceProfile` + shared `SurfaceRenderer`, pulled `agent.brief`, and `.importlinter` boundaries.
 - [docs/architecture/module-map.md](docs/architecture/module-map.md) — package layout, ports, and enforced hexagonal boundaries.
