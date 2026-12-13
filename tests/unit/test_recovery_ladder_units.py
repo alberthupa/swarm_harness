@@ -6,7 +6,7 @@ from typing import Any
 
 import pytest
 
-from swarm_harness.core.domain import (
+from swarmh.core.domain import (
     Actor,
     ActorKind,
     Event,
@@ -16,9 +16,9 @@ from swarm_harness.core.domain import (
     RunId,
     StalenessThresholds,
 )
-from swarm_harness.core.kernel import ManualClock
-from swarm_harness.core.kernel.plugins import ReadOnlyPluginContext
-from swarm_harness.plugins.policy import RecoveryLadder, StaticPhaseScriptPolicy
+from swarmh.core.kernel import ManualClock
+from swarmh.core.kernel.plugins import ReadOnlyPluginContext
+from swarmh.plugins.policy import RecoveryLadder, StaticPhaseScriptPolicy
 
 RUN = RunId("run_ladder")
 

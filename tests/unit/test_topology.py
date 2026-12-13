@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from swarm_harness.core.domain import (
+from swarmh.core.domain import (
     ALL_TOPOLOGIES,
     V1_ACTIVE_TOPOLOGIES,
     Actor,
@@ -21,9 +21,9 @@ from swarm_harness.core.domain import (
     TopologyViolationError,
     build_topology_graph,
 )
-from swarm_harness.core.kernel import CommandBus, PluginRegistry
-from swarm_harness.core.planes.execution import TopologyService
-from swarm_harness.plugins.topology import (
+from swarmh.core.kernel import CommandBus, PluginRegistry
+from swarmh.core.planes.execution import TopologyService
+from swarmh.plugins.topology import (
     create_all_topology_plugins,
     create_v1_topology_plugins,
 )

@@ -6,9 +6,9 @@ from collections.abc import Iterator
 
 import pytest
 
-from swarm_harness.adapters.session_fake import FakeSessionAdapter, FakeSessionScript
-from swarm_harness.adapters.session_hc import HcSessionAdapter
-from swarm_harness.core.domain import RunId, SessionSpawnSpec, SessionState
+from swarmh.adapters.session_fake import FakeSessionAdapter, FakeSessionScript
+from swarmh.adapters.session_hc import HcSessionAdapter
+from swarmh.core.domain import RunId, SessionSpawnSpec, SessionState
 from tests.contract.mock_hc_server import MockHcFramedServer
 from tests.contract.session_conformance import (
     SessionConformanceContext,

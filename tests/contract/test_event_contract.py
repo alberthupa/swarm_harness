@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from swarm_harness.core.domain import (
+from swarmh.core.domain import (
     CORE_EVENT_SCHEMAS,
     Actor,
     ActorKind,

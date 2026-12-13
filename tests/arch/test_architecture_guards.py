@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-DOMAIN_DIR = REPO_ROOT / "src" / "swarm_harness" / "core" / "domain"
+DOMAIN_DIR = REPO_ROOT / "src" / "swarmh" / "core" / "domain"
 
 FORBIDDEN_DOMAIN_TOP_LEVEL_IMPORTS: frozenset[str] = frozenset(
     {
@@ -77,8 +77,8 @@ def _run_import_linter_on_copy(
     injected_code: str,
 ) -> subprocess.CompletedProcess[str]:
     """Copy the real package + .importlinter into tmp_path, inject code, and run lint-imports."""
-    src_copy = tmp_path / "src" / "swarm_harness"
-    shutil.copytree(REPO_ROOT / "src" / "swarm_harness", src_copy)
+    src_copy = tmp_path / "src" / "swarmh"
+    shutil.copytree(REPO_ROOT / "src" / "swarmh", src_copy)
     shutil.copy2(REPO_ROOT / ".importlinter", tmp_path / ".importlinter")
 
     target_file = src_copy / relative_target
@@ -135,22 +135,22 @@ def test_ast_guard_catches_forbidden_domain_imports(tmp_path: Path) -> None:
     [
         (
             "core/domain/_bad_import.py",
-            "import swarm_harness.adapters.session_hc\n",
+            "import swarmh.adapters.session_hc\n",
             "Domain imports nothing internal",
         ),
         (
             "core/planes/execution/_bad_cross_plane.py",
-            "import swarm_harness.core.planes.control\n",
+            "import swarmh.core.planes.control\n",
             "Planes are isolated from each other",
         ),
         (
             "core/kernel/_bad_daemon_import.py",
-            "import swarm_harness.core.daemon\n",
+            "import swarmh.core.daemon\n",
             "Nothing imports the daemon composition root",
         ),
         (
             "clients/cli/_bad_core_import.py",
-            "import swarm_harness.core.kernel\n",
+            "import swarmh.core.kernel\n",
             "Clients communicate via wire protocol only",
         ),
         (
@@ -160,32 +160,32 @@ def test_ast_guard_catches_forbidden_domain_imports(tmp_path: Path) -> None:
         ),
         (
             "core/planes/execution/_bad_plugin_import.py",
-            "import swarm_harness.plugins.interaction\n",
+            "import swarmh.plugins.interaction\n",
             "Planes import only kernel and domain internally",
         ),
         (
             "plugins/interaction/_bad_cross_plugin.py",
-            "import swarm_harness.plugins.topology\n",
+            "import swarmh.plugins.topology\n",
             "Dimension plugins are mutually independent",
         ),
         (
             "core/planes/control/_bad_eval_import.py",
-            "import swarm_harness.core.planes.evaluation\n",
+            "import swarmh.core.planes.evaluation\n",
             "Planes are isolated from each other",
         ),
         (
             "core/planes/evaluation/_bad_control_import.py",
-            "import swarm_harness.core.planes.control\n",
+            "import swarmh.core.planes.control\n",
             "Planes are isolated from each other",
         ),
         (
             "plugins/decision/_bad_policy_import.py",
-            "import swarm_harness.plugins.policy\n",
+            "import swarmh.plugins.policy\n",
             "Dimension plugins are mutually independent",
         ),
         (
             "adapters/evaluator_shell/_bad_fake_import.py",
-            "import swarm_harness.adapters.evaluator_fake\n",
+            "import swarmh.adapters.evaluator_fake\n",
             "Concrete adapters are independent leaves",
         ),
     ],
@@ -208,7 +208,7 @@ def test_import_linter_rejects_forbidden_imports(
 @pytest.mark.arch
 def test_only_storage_sqlite_adapter_imports_sqlite3() -> None:
     """Port completeness guard: concrete sqlite3 driver lives only in adapters/storage_sqlite."""
-    src_root = REPO_ROOT / "src" / "swarm_harness"
+    src_root = REPO_ROOT / "src" / "swarmh"
     violations: list[str] = []
     for py_file in sorted(src_root.rglob("*.py")):
         rel = py_file.relative_to(src_root).as_posix()
@@ -234,9 +234,9 @@ def test_only_adapters_import_subprocess_pty_or_fcntl() -> None:
     """Port completeness guard: process spawning & OS file locks live strictly in adapters/.
 
     One named exception (ADR 0017): `clients/launcher.py`, where a user-facing client starts
-    swarmd as its own process or hands the terminal to `hc attach` (arch §14).
+    swarmhd as its own process or hands the terminal to `hc attach` (arch §14).
     """
-    src_root = REPO_ROOT / "src" / "swarm_harness"
+    src_root = REPO_ROOT / "src" / "swarmh"
     forbidden = frozenset({"subprocess", "pty", "fcntl", "webbrowser"})
     allowed = {"clients/launcher.py"}
     violations: list[str] = []
@@ -262,7 +262,7 @@ def test_only_adapters_import_subprocess_pty_or_fcntl() -> None:
 @pytest.mark.arch
 def test_only_session_hc_adapter_references_hc_transport() -> None:
     """Only adapters/session_hc may speak to `hc` directly (arch §1.2 rule 1, §10.6)."""
-    src_root = REPO_ROOT / "src" / "swarm_harness"
+    src_root = REPO_ROOT / "src" / "swarmh"
     hc_symbols = frozenset({"HcFramedClient", "SubprocessHcTransport", "HcSessionAdapter"})
     violations: list[str] = []
     for py_file in sorted(src_root.rglob("*.py")):
@@ -287,7 +287,7 @@ def test_only_session_hc_adapter_references_hc_transport() -> None:
 @pytest.mark.arch
 def test_only_adapters_probe_the_host_for_health() -> None:
     """M6-T2 boundary: host inspection (`shutil`) for preflight lives in adapters (ADR 0010)."""
-    src_root = REPO_ROOT / "src" / "swarm_harness"
+    src_root = REPO_ROOT / "src" / "swarmh"
     violations: list[str] = []
     for py_file in sorted(src_root.rglob("*.py")):
         rel = py_file.relative_to(src_root).as_posix()
@@ -307,7 +307,7 @@ def test_only_adapters_probe_the_host_for_health() -> None:
 @pytest.mark.arch
 def test_only_health_monitor_submits_preflight_verdicts() -> None:
     """M6-T2 boundary: `health.checked` is dispatched only by the execution-plane HealthMonitor."""
-    src_root = REPO_ROOT / "src" / "swarm_harness"
+    src_root = REPO_ROOT / "src" / "swarmh"
     allowed = {"core/planes/execution/health_monitor.py"}
     violations: list[str] = []
     for py_file in sorted(src_root.rglob("*.py")):
@@ -328,7 +328,7 @@ def test_only_health_monitor_submits_preflight_verdicts() -> None:
 
 def test_only_run_recovery_records_recovery_epochs() -> None:
     """M6-T5 boundary: only RunRecovery dispatches `run.recovered` (it bumps the id epoch)."""
-    src_root = REPO_ROOT / "src" / "swarm_harness"
+    src_root = REPO_ROOT / "src" / "swarmh"
     allowed = {"core/daemon/recovery.py"}
     violations: list[str] = []
     for py_file in sorted(src_root.rglob("*.py")):
@@ -358,7 +358,7 @@ def test_internal_command_ids_go_through_the_epoch_helper() -> None:
     helper (`kernel/ids.py`) and RunRecovery (which keys its own command on the new epoch) may
     build them; everything else must call `internal_command_ids`.
     """
-    src_root = REPO_ROOT / "src" / "swarm_harness" / "core"
+    src_root = REPO_ROOT / "src" / "swarmh" / "core"
     allowed = {"kernel/ids.py", "daemon/recovery.py"}
     offenders: list[str] = []
     for py in sorted(src_root.rglob("*.py")):
@@ -382,10 +382,10 @@ def test_internal_command_ids_go_through_the_epoch_helper() -> None:
 def test_every_workspace_and_tree_primitive_has_a_typed_handler(tmp_path: Path) -> None:
     """M7-T3: no `tree.*` / `workspace.*` primitive may fall through to `handler_not_implemented`
     or to the generic read-only snapshot handler; each is validated against the forest."""
-    from swarm_harness.adapters.workspace_fake import FakeWorkspaceAdapter
-    from swarm_harness.core.domain import PrimitiveCategory
-    from swarm_harness.core.kernel import CommandBus
-    from swarm_harness.core.planes.execution import WorkspaceManager
+    from swarmh.adapters.workspace_fake import FakeWorkspaceAdapter
+    from swarmh.core.domain import PrimitiveCategory
+    from swarmh.core.kernel import CommandBus
+    from swarmh.core.planes.execution import WorkspaceManager
 
     bus = CommandBus()
     WorkspaceManager(bus, FakeWorkspaceAdapter(tmp_path))
@@ -467,7 +467,7 @@ def find_filesystem_mutations(src_root: Path) -> list[str]:
 @pytest.mark.arch
 def test_only_adapters_mutate_the_filesystem() -> None:
     """M7 boundary: worktrees, views and any other file writes are adapter work."""
-    violations = find_filesystem_mutations(REPO_ROOT / "src" / "swarm_harness")
+    violations = find_filesystem_mutations(REPO_ROOT / "src" / "swarmh")
     assert violations == [], f"filesystem mutation outside adapters/: {violations}"
 
 
@@ -524,6 +524,7 @@ _RUN_STATE_READS = frozenset(
         "clock",
         "effect_dispatcher",
         "has_handler",
+        "authorize_spec",
     }
 )
 # Writes that live outside those two classes (event log, plugin/internal recording helpers).
@@ -546,7 +547,7 @@ def _class_methods(path: Path, class_name: str) -> frozenset[str]:
     raise AssertionError(msg)
 
 
-_SRC = REPO_ROOT / "src" / "swarm_harness"
+_SRC = REPO_ROOT / "src" / "swarmh"
 _STORAGE_METHODS = _class_methods(_SRC / "core" / "domain" / "ports.py", "StoragePort")
 _BUS_METHODS = _class_methods(_SRC / "core" / "kernel" / "bus.py", "CommandBus")
 _RUN_STATE_WRITES = ((_STORAGE_METHODS | _BUS_METHODS) - _RUN_STATE_READS) | _EXTRA_RUN_STATE_WRITES
@@ -570,7 +571,7 @@ def find_run_state_writes(root: Path) -> list[str]:
 @pytest.mark.arch
 def test_learning_never_writes_run_state() -> None:
     """M10 boundary: the run ledger is derived; learning cannot touch the event store or bus."""
-    learning = REPO_ROOT / "src" / "swarm_harness" / "core" / "learning"
+    learning = REPO_ROOT / "src" / "swarmh" / "core" / "learning"
     assert find_run_state_writes(learning) == []
 
 

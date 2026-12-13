@@ -1,0 +1,307 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>Swarm Harness — web cockpit</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="bar">
+    <h1>Swarm Harness <span class="sub">web cockpit</span></h1>
+    <span id="conn" class="pill pill-off">disconnected</span>
+    <span id="actor" class="muted"></span>
+    <span id="toast" class="toast" role="status" hidden></span>
+  </header>
+
+  <section id="login" class="card login" hidden>
+    <h2>Connect to swarmhd</h2>
+    <p class="muted">Open the link printed by <code>swarmh web</code>, or paste the user token from
+      <code>&lt;state&gt;/tokens/user.token</code>. The token is kept only in this tab.</p>
+    <form id="login-form">
+      <input id="token" type="password" autocomplete="off" placeholder="token" required>
+      <button type="submit">Connect</button>
+    </form>
+    <p id="login-error" class="error"></p>
+  </section>
+
+  <main id="app" hidden>
+    <aside class="side">
+      <div class="side-head">
+        <h2>Runs</h2>
+        <button id="refresh-runs" type="button" title="Refresh the run list">↻</button>
+      </div>
+      <input id="run-filter" type="search" placeholder="filter runs" autocomplete="off">
+      <ul id="runs" class="runs"></ul>
+      <button id="open-launch" type="button" class="primary">+ New run</button>
+    </aside>
+
+    <section class="main">
+      <nav id="run-tabs" class="run-tabs" aria-label="Open runs"></nav>
+
+      <!-- Launch: define a run and start it (what `swarmh new` + `swarmh start` do) -->
+      <section id="launch" hidden>
+        <form id="launch-form" class="launch">
+          <div class="card">
+            <h2 id="l-title">New run</h2>
+            <p id="l-sub" class="muted">Define the aim and how the swarm is organised. Empty fields
+              keep the default shown in grey; a pasted config file sits between the two.</p>
+            <label class="field wide"><span>Aim</span>
+              <textarea id="l-aim" rows="3" required
+                placeholder="what the swarm should achieve"></textarea></label>
+            <div class="fields">
+              <label class="field"><span>Run id</span>
+                <input id="l-id" autocomplete="off" placeholder="generated" pattern="[A-Za-z0-9_.\-]+"></label>
+              <label class="field"><span>Approval mode</span>
+                <select id="l-mode">
+                  <option value="">default (supervised)</option>
+                  <option value="supervised">supervised — you approve structural steps</option>
+                  <option value="autonomous">autonomous — the policy runs to the end</option>
+                  <option value="manual">manual — nothing happens without you</option>
+                </select></label>
+              <label class="field grow2"><span>Working directory</span>
+                <input id="l-cwd" autocomplete="off" placeholder="directory the agents work in"></label>
+            </div>
+          </div>
+
+          <div class="card">
+            <h3>Agents</h3>
+            <div class="toolbar">
+              <label class="check"><input type="radio" name="l-roster" id="l-roster-count" value="count" checked> identical agents</label>
+              <label class="check"><input type="radio" name="l-roster" id="l-roster-list" value="list"> one row per agent</label>
+            </div>
+            <div id="l-count-box" class="fields">
+              <label class="field"><span>Count</span>
+                <input id="l-count" type="number" min="1" max="32" placeholder="3"></label>
+              <label class="field"><span>Harness</span>
+                <input id="l-harness" list="l-harnesses" autocomplete="off" placeholder="opencode"></label>
+              <label class="field grow2"><span>Model</span>
+                <input id="l-model" autocomplete="off" placeholder="harness default"></label>
+              <label class="field"><span>Effort</span>
+                <input id="l-effort" list="l-efforts" autocomplete="off" placeholder="—"></label>
+            </div>
+            <div id="l-list-box" hidden>
+              <div id="l-agents"></div>
+              <button id="l-add-agent" type="button" class="mini">+ agent</button>
+            </div>
+            <datalist id="l-harnesses"></datalist>
+            <datalist id="l-efforts">
+              <option value="low"></option><option value="medium"></option>
+              <option value="high"></option><option value="max"></option>
+            </datalist>
+          </div>
+
+          <div class="card">
+            <h3>Protocols</h3>
+            <div class="fields">
+              <label class="field"><span>Topology</span>
+                <input id="l-topology" list="l-topologies" autocomplete="off"></label>
+              <label id="l-lead-box" class="field" hidden><span>Orchestrator / Lead</span>
+                <select id="l-lead">
+                  <option value="">auto (first agent)</option>
+                </select></label>
+              <label class="field"><span>Interaction</span>
+                <input id="l-interaction" list="l-interactions" autocomplete="off"></label>
+              <label class="field"><span>Decision</span>
+                <input id="l-decision" list="l-decisions" autocomplete="off"></label>
+              <label class="field"><span>Control policy</span>
+                <input id="l-policy" list="l-policies" autocomplete="off"></label>
+              <label class="field"><span>Permission profile</span>
+                <input id="l-permission" list="l-permissions" autocomplete="off"></label>
+            </div>
+            <label class="check"><input id="l-bypass" type="checkbox"> Bypass harness permissions for all agents (full access)</label>
+            <datalist id="l-topologies"></datalist>
+            <datalist id="l-interactions"></datalist>
+            <datalist id="l-decisions"></datalist>
+            <datalist id="l-policies"></datalist>
+            <datalist id="l-permissions"></datalist>
+            <p class="muted small">Control policy <code>none</code> means manual control: nothing
+              proposes phase changes, decisions or termination.</p>
+          </div>
+
+          <div class="card">
+            <h3>Config file (optional)</h3>
+            <p class="muted small">Paste or load a <code>swarm.yaml</code> / <code>swarm.json</code>
+              (as for <code>swarmh start --config</code>): agents, evaluators,
+              <code>topology_config</code>, <code>interaction_config</code>,
+              <code>control_policy_config</code>, … Fields filled in above override it.</p>
+            <div class="toolbar">
+              <input id="l-file" type="file" accept=".yaml,.yml,.json,text/plain,application/json">
+              <button id="l-clear-config" type="button" class="mini">Clear</button>
+            </div>
+            <textarea id="l-config" rows="8" spellcheck="false" class="mono"
+              placeholder="count: 3&#10;harness: opencode&#10;decision: majority&#10;control_policy: rule_table"></textarea>
+          </div>
+
+          <div class="card">
+            <h3>What will be launched</h3>
+            <div id="l-preview"></div>
+            <p id="l-error" class="error"></p>
+            <div class="row">
+              <button id="l-start" type="submit" class="primary">Create &amp; start</button>
+              <button id="l-draft" type="button">Create draft only</button>
+            </div>
+            <ol id="l-steps" class="steps"></ol>
+          </div>
+        </form>
+      </section>
+
+      <div id="run" hidden>
+        <div class="run-head card">
+          <div class="grow">
+            <div id="run-aim" class="aim"></div>
+            <div id="run-chips" class="chips"></div>
+          </div>
+          <div class="run-side">
+            <div id="run-seq" class="mono muted"></div>
+            <div id="run-actions" class="run-actions"></div>
+          </div>
+        </div>
+
+        <div id="attention" class="attention"></div>
+
+        <div class="replay card">
+          <label for="scrub">Replay</label>
+          <input id="scrub" type="range" min="0" max="0" value="0">
+          <span id="scrub-label" class="mono">live</span>
+          <button id="scrub-live" type="button">Live</button>
+        </div>
+
+        <nav id="tabs" class="tabs" role="tablist">
+          <button type="button" role="tab" data-tab="overview">Overview <span id="count-overview" class="count"></span></button>
+          <button type="button" role="tab" data-tab="results">Results <span id="count-results" class="count"></span></button>
+          <button type="button" role="tab" data-tab="control">Control plane <span id="count-control" class="count"></span></button>
+          <button type="button" role="tab" data-tab="blackboard">Blackboard <span id="count-blackboard" class="count"></span></button>
+          <button type="button" role="tab" data-tab="events">Events <span id="count-events" class="count"></span></button>
+          <button type="button" role="tab" data-tab="agents">Agents <span id="count-agents" class="count"></span></button>
+          <button type="button" role="tab" data-tab="commands">Commands</button>
+        </nav>
+
+        <!-- Overview: what the run is for, who works on it, and what waits for the human -->
+        <section id="tab-overview" class="tab" hidden>
+          <div class="card"><h3>Pending approvals</h3><div id="ov-approvals"></div></div>
+          <div class="grid">
+            <div class="card"><h3>Objective</h3><div id="ov-objective"></div></div>
+            <div class="card"><h3>Progress</h3><div id="ov-progress"></div></div>
+            <div class="card"><h3>Agents</h3><div id="ov-agents"></div></div>
+            <div class="card"><h3>Budget</h3><div id="ov-budget"></div></div>
+          </div>
+          <div class="card"><h3>Latest activity</h3><div id="ov-activity"></div></div>
+        </section>
+
+        <!-- Results: what the swarm produced and how it got there -->
+        <section id="tab-results" class="tab" hidden>
+          <div class="card"><h3>Outcome</h3><div id="rs-verdict"></div></div>
+          <div class="card"><h3>Candidates</h3><div id="rs-candidates"></div></div>
+          <div class="card"><h3>Decisions</h3><div id="rs-decisions"></div></div>
+          <div class="card"><h3>Hypotheses</h3><div id="rs-hypotheses"></div></div>
+          <div class="card"><h3>Evaluation</h3><div id="rs-evaluation"></div></div>
+          <div class="card"><h3>Final report</h3><div id="rs-report"></div></div>
+        </section>
+
+        <!-- Control plane: the five dimensions, the phases so far, and the policy driving them -->
+        <section id="tab-control" class="tab" hidden>
+          <div class="card"><h3>Current protocols</h3><div id="cp-dimensions"></div></div>
+          <div class="card"><h3>Phases</h3><div id="cp-phases"></div></div>
+          <div class="card"><h3>Control policy</h3><div id="cp-policy"></div></div>
+          <div class="grid">
+            <div class="card"><h3>Approvals granted</h3><div id="cp-approved"></div></div>
+            <div class="card"><h3>Escalations</h3><div id="cp-escalations"></div></div>
+            <div class="card"><h3>Topology history</h3><div id="cp-topology"></div></div>
+            <div class="card"><h3>Runtime state</h3><div id="cp-state"></div></div>
+          </div>
+          <div class="card"><h3>Objective &amp; configuration revisions</h3><div id="cp-revisions"></div></div>
+        </section>
+
+        <!-- Blackboard: the messages, nothing else -->
+        <section id="tab-blackboard" class="tab" hidden>
+          <div class="card">
+            <div class="toolbar">
+              <input id="bb-search" type="search" placeholder="search messages" autocomplete="off">
+              <select id="bb-topic" title="Topic"><option value="">all topics</option></select>
+              <select id="bb-author" title="Author"><option value="">all authors</option></select>
+              <label class="check"><input id="bb-direct" type="checkbox"> direct messages</label>
+              <label class="check"><input id="bb-newest" type="checkbox"> newest first</label>
+            </div>
+            <div id="bb-posts" class="posts"></div>
+          </div>
+        </section>
+
+        <!-- Events: the whole log, one foldable row per event -->
+        <section id="tab-events" class="tab" hidden>
+          <div class="card">
+            <div class="toolbar">
+              <input id="ev-search" type="search" placeholder="search type, actor, payload" autocomplete="off">
+              <select id="ev-group" title="Event family"><option value="">all events</option></select>
+              <label class="check"><input id="ev-noise" type="checkbox"> ticks &amp; heartbeats</label>
+              <label class="check"><input id="ev-oldest" type="checkbox"> oldest first</label>
+              <button id="ev-expand" type="button">Expand all</button>
+              <button id="ev-collapse" type="button">Collapse all</button>
+              <span id="ev-count" class="muted small"></span>
+            </div>
+            <div id="feed" class="feed"></div>
+            <button id="ev-more" type="button" hidden>Show more</button>
+          </div>
+        </section>
+
+        <!-- Agents: who runs, on which harness and model, with which launch settings -->
+        <section id="tab-agents" class="tab" hidden>
+          <div class="card"><h3>Roster</h3><div id="ag-roster"></div></div>
+          <div class="grid">
+            <div class="card"><h3>Health &amp; limits</h3><div id="ag-health"></div></div>
+            <div class="card"><h3>Workspace</h3><div id="ag-workspace"></div></div>
+          </div>
+        </section>
+
+        <!-- Commands: every public primitive from the registry -->
+        <section id="tab-commands" class="tab" hidden>
+          <div class="card">
+            <h3>Command palette</h3>
+            <form id="palette" class="palette">
+              <div class="row">
+                <input id="prim" list="prims" placeholder="primitive (from the registry)"
+                       autocomplete="off" required>
+                <datalist id="prims"></datalist>
+                <select id="mode">
+                  <option value="command">command</option>
+                  <option value="proposal">proposal</option>
+                </select>
+              </div>
+              <p id="prim-desc" class="muted"></p>
+              <div id="params"></div>
+              <input id="justification" placeholder="justification (optional)">
+              <div class="row">
+                <button id="preview" type="button">Preview</button>
+                <button type="submit">Submit</button>
+              </div>
+            </form>
+            <pre id="reply" class="reply"></pre>
+          </div>
+          <div class="card"><h3>Primitive registry</h3><div id="registry"></div></div>
+        </section>
+      </div>
+    </section>
+  </main>
+
+  <dialog id="stop-dialog">
+    <form id="stop-form" method="dialog">
+      <h2>Stop run <span id="stop-run-id" class="mono"></span></h2>
+      <p class="muted">Ends the run, stops and removes every agent session, and writes the final
+        report. This cannot be undone.</p>
+      <label class="field wide"><span>Outcome</span><select id="stop-outcome"></select></label>
+      <label class="field wide" id="stop-candidate-box"><span>Selected candidate</span>
+        <select id="stop-candidate"></select></label>
+      <label class="field wide"><span>Reason</span>
+        <input id="stop-reason" autocomplete="off" placeholder="optional"></label>
+      <p id="stop-error" class="error"></p>
+      <div class="row">
+        <button id="stop-confirm" type="submit" class="bad">Stop run</button>
+        <button id="stop-cancel" type="button">Cancel</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script src="app.js"></script>
+</body>
+</html>

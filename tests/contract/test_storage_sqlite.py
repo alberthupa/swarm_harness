@@ -9,8 +9,8 @@ from pathlib import Path
 
 import pytest
 
-from swarm_harness.adapters.storage_sqlite import SqliteStorageAdapter
-from swarm_harness.core.domain import (
+from swarmh.adapters.storage_sqlite import SqliteStorageAdapter
+from swarmh.core.domain import (
     Actor,
     ActorKind,
     CommandId,
@@ -23,7 +23,7 @@ from swarm_harness.core.domain import (
     PendingEffect,
     RunId,
 )
-from swarm_harness.core.kernel import ReplayEngine, fold_events
+from swarmh.core.kernel import ReplayEngine, fold_events
 
 
 def _event(run_id: RunId, seq: int, event_type: str = "topology.reconfigured") -> Event:
@@ -185,8 +185,8 @@ def test_sqlite_hard_process_kill_mid_commit_leaves_consistent_db(tmp_path: Path
 
     child_script = (
         "import os\n"
-        "from swarm_harness.adapters.storage_sqlite import SqliteStorageAdapter\n"
-        "from swarm_harness.core.domain import (\n"
+        "from swarmh.adapters.storage_sqlite import SqliteStorageAdapter\n"
+        "from swarmh.core.domain import (\n"
         "    Actor, ActorKind, CommitBatch, Event, EventId, PendingEffect, RunId\n"
         ")\n"
         "def crash(stage):\n"

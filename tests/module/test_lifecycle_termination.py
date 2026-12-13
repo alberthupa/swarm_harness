@@ -8,11 +8,11 @@ from typing import Any
 
 import pytest
 
-from swarm_harness.adapters.evaluator_fake import FakeEvaluatorAdapter
-from swarm_harness.adapters.harness_codex import CodexHarnessDriver
-from swarm_harness.adapters.session_fake import FakeSessionAdapter
-from swarm_harness.adapters.storage_sqlite import SqliteStorageAdapter
-from swarm_harness.core.domain import (
+from swarmh.adapters.evaluator_fake import FakeEvaluatorAdapter
+from swarmh.adapters.harness_codex import CodexHarnessDriver
+from swarmh.adapters.session_fake import FakeSessionAdapter
+from swarmh.adapters.storage_sqlite import SqliteStorageAdapter
+from swarmh.core.domain import (
     Actor,
     ActorKind,
     CommandId,
@@ -23,7 +23,7 @@ from swarm_harness.core.domain import (
     PrimitiveMode,
     RunId,
 )
-from swarm_harness.core.kernel import (
+from swarmh.core.kernel import (
     CommandBus,
     CompositeEffectDispatcher,
     KernelScheduler,
@@ -32,21 +32,21 @@ from swarm_harness.core.kernel import (
     ReportPersistEffectDispatcher,
     fold_events,
 )
-from swarm_harness.core.planes.control import (
+from swarmh.core.planes.control import (
     FINAL_REPORT_BLOB_KEY,
     DecisionEngine,
     LifecycleManager,
     ObjectiveManager,
 )
-from swarm_harness.core.planes.evaluation import EvaluationGateway
-from swarm_harness.core.planes.execution import (
+from swarmh.core.planes.evaluation import EvaluationGateway
+from swarmh.core.planes.execution import (
     AgentManager,
     MessageRouter,
     SharedStateService,
     TopologyService,
 )
-from swarm_harness.plugins.decision import create_builtin_decision_plugins
-from swarm_harness.plugins.topology import create_v1_topology_plugins
+from swarmh.plugins.decision import create_builtin_decision_plugins
+from swarmh.plugins.topology import create_v1_topology_plugins
 
 
 def _env(

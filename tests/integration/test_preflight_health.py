@@ -10,12 +10,12 @@ from typing import Any
 
 import pytest
 
-from swarm_harness.adapters.harness_fake import FakeHarnessDriver
-from swarm_harness.adapters.health_fake import FakeHealthChecker
-from swarm_harness.adapters.session_fake import FakeSessionAdapter
-from swarm_harness.adapters.storage_sqlite import SqliteStorageAdapter
-from swarm_harness.core.daemon import SwarmDaemon
-from swarm_harness.core.domain import (
+from swarmh.adapters.harness_fake import FakeHarnessDriver
+from swarmh.adapters.health_fake import FakeHealthChecker
+from swarmh.adapters.session_fake import FakeSessionAdapter
+from swarmh.adapters.storage_sqlite import SqliteStorageAdapter
+from swarmh.core.daemon import SwarmDaemon
+from swarmh.core.domain import (
     Actor,
     ActorKind,
     CommandId,
@@ -27,7 +27,7 @@ from swarm_harness.core.domain import (
     PrimitiveMode,
     RunId,
 )
-from swarm_harness.core.kernel import ManualClock, ReplayEngine
+from swarmh.core.kernel import ManualClock, ReplayEngine
 
 USER = Actor(kind=ActorKind.USER, id="albert")
 INTAKE = Actor(kind=ActorKind.SWARM_AGENT, id="intake-1")

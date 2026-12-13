@@ -10,7 +10,7 @@ from typing import Any
 
 import pytest
 
-from swarm_harness.core.domain import (
+from swarmh.core.domain import (
     Actor,
     ActorKind,
     AgentDirective,
@@ -160,12 +160,12 @@ def test_plugin_purity_harness_accepts_pure_effects_and_rejects_impure_output() 
 @pytest.mark.arch
 def test_all_builtin_plugins_return_only_pure_effects_under_frozen_context() -> None:
     """Every built-in topology, interaction, decision, and policy plugin must be strictly pure."""
-    from swarm_harness.core.kernel import ReadOnlyPluginContext
-    from swarm_harness.plugins.decision import create_all_decision_plugins
-    from swarm_harness.plugins.diagnostic import create_builtin_diagnostic_plugins
-    from swarm_harness.plugins.interaction import create_builtin_interaction_plugins
-    from swarm_harness.plugins.policy import create_builtin_policy_plugins
-    from swarm_harness.plugins.topology import create_all_topology_plugins
+    from swarmh.core.kernel import ReadOnlyPluginContext
+    from swarmh.plugins.decision import create_all_decision_plugins
+    from swarmh.plugins.diagnostic import create_builtin_diagnostic_plugins
+    from swarmh.plugins.interaction import create_builtin_interaction_plugins
+    from swarmh.plugins.policy import create_builtin_policy_plugins
+    from swarmh.plugins.topology import create_all_topology_plugins
 
     class _Clock:
         def now(self) -> datetime:

@@ -7,7 +7,7 @@ from typing import Any
 
 import pytest
 
-from swarm_harness.core.domain import (
+from swarmh.core.domain import (
     Actor,
     ActorKind,
     Event,
@@ -18,8 +18,8 @@ from swarm_harness.core.domain import (
     ProposedPrimitive,
     RunId,
 )
-from swarm_harness.core.kernel import ReadOnlyPluginContext
-from swarm_harness.plugins.policy import (
+from swarmh.core.kernel import ReadOnlyPluginContext
+from swarmh.plugins.policy import (
     DEFAULT_ADAPTIVE_RULES,
     HybridControlPolicy,
     PolicyRule,

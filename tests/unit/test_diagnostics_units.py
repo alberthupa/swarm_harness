@@ -6,9 +6,9 @@ from collections.abc import Mapping
 
 import pytest
 
-from swarm_harness.core.domain import Actor, ActorKind, Event, EventId, RunId
-from swarm_harness.plugins.diagnostic import approx_tokens, jaccard
-from swarm_harness.plugins.policy import (
+from swarmh.core.domain import Actor, ActorKind, Event, EventId, RunId
+from swarmh.plugins.diagnostic import approx_tokens, jaccard
+from swarmh.plugins.policy import (
     DEFAULT_ADAPTIVE_RULES,
     DIAGNOSTIC_ADAPTIVE_RULES,
     evaluate_rule_table,

@@ -8,9 +8,9 @@ from typing import Any
 
 import pytest
 
-from swarm_harness.adapters.evaluator_fake import FakeEvaluatorAdapter
-from swarm_harness.adapters.evaluator_shell import ShellEvaluatorAdapter
-from swarm_harness.core.domain import (
+from swarmh.adapters.evaluator_fake import FakeEvaluatorAdapter
+from swarmh.adapters.evaluator_shell import ShellEvaluatorAdapter
+from swarmh.core.domain import (
     Actor,
     ActorKind,
     CommandId,
@@ -20,12 +20,12 @@ from swarm_harness.core.domain import (
     PrimitiveMode,
     RunId,
 )
-from swarm_harness.core.kernel import CommandBus, KernelScheduler, PluginRegistry
-from swarm_harness.core.planes.evaluation import EvaluationGateway
-from swarm_harness.core.planes.execution.router import MessageRouter
-from swarm_harness.core.planes.execution.shared_state import SharedStateService
-from swarm_harness.core.planes.execution.topology import TopologyService
-from swarm_harness.plugins.topology import create_v1_topology_plugins
+from swarmh.core.kernel import CommandBus, KernelScheduler, PluginRegistry
+from swarmh.core.planes.evaluation import EvaluationGateway
+from swarmh.core.planes.execution.router import MessageRouter
+from swarmh.core.planes.execution.shared_state import SharedStateService
+from swarmh.core.planes.execution.topology import TopologyService
+from swarmh.plugins.topology import create_v1_topology_plugins
 
 
 def _env(
@@ -327,7 +327,7 @@ def test_clean_room_context_default_candidate_dirs_is_immutable_mapping() -> Non
     """Finding #5: CleanRoomContext uses a frozen MappingProxyType default, not a tuple."""
     from types import MappingProxyType
 
-    from swarm_harness.core.planes.evaluation import CleanRoomContext
+    from swarmh.core.planes.evaluation import CleanRoomContext
 
     ctx = CleanRoomContext()
     assert isinstance(ctx.candidate_dirs, MappingProxyType)

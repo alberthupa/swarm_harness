@@ -11,8 +11,8 @@ from typing import Any
 
 import pytest
 
-from swarm_harness.adapters.storage_memory import InMemoryStorageAdapter
-from swarm_harness.core.domain import (
+from swarmh.adapters.storage_memory import InMemoryStorageAdapter
+from swarmh.core.domain import (
     Actor,
     ActorKind,
     CommandId,
@@ -24,7 +24,7 @@ from swarm_harness.core.domain import (
     PrimitiveMode,
     RunId,
 )
-from swarm_harness.core.kernel import (
+from swarmh.core.kernel import (
     ApprovalGate,
     CommandBus,
     KernelScheduler,

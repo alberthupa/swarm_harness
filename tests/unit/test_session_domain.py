@@ -6,7 +6,7 @@ import json
 
 import pytest
 
-from swarm_harness.core.domain import (
+from swarmh.core.domain import (
     LABEL_SWARM_AGENT,
     LABEL_SWARM_HARNESS,
     LABEL_SWARM_RUN,
@@ -83,7 +83,7 @@ def test_resolved_launch_settings_round_trip_and_comparison() -> None:
         permission_profile="workspace_write",
         argv=("codex", "--no-daemon", "--model", "gpt-6.2-sol"),
         flags={"sandbox": "workspace-write", "ask_for_approval": "on-request"},
-        env_keys=("OPENAI_API_KEY", "SWARM_AGENT_ID"),
+        env_keys=("OPENAI_API_KEY", "SWARMH_AGENT_ID"),
         cwd="/tmp/ws-a",
         mcp_enabled=True,
         cwd_rebind_strategy=CwdRebindStrategy.SYMLINK_LIVE,
@@ -100,7 +100,7 @@ def test_resolved_launch_settings_round_trip_and_comparison() -> None:
         permission_profile="workspace_write",
         argv=("codex", "--no-daemon", "--model", "gpt-6.2-sol"),
         flags={"ask_for_approval": "on-request", "sandbox": "workspace-write"},
-        env_keys=("SWARM_AGENT_ID",),
+        env_keys=("SWARMH_AGENT_ID",),
         cwd="/tmp/ws-b",
         mcp_enabled=True,
         cwd_rebind_strategy=CwdRebindStrategy.SYMLINK_LIVE,

@@ -1,4 +1,4 @@
-"""Approval gates wired into swarmd: real timer loop and restart recovery (M8-T5)."""
+"""Approval gates wired into swarmhd: real timer loop and restart recovery (M8-T5)."""
 
 from __future__ import annotations
 
@@ -8,9 +8,9 @@ from pathlib import Path
 
 import pytest
 
-from swarm_harness.core.daemon.serve import LocalSwarmd
-from swarm_harness.core.domain import Actor, ActorKind
-from swarm_harness.sdk import SwarmClient
+from swarmh.core.daemon.serve import LocalSwarmd
+from swarmh.core.domain import Actor, ActorKind
+from swarmh.sdk import SwarmClient
 
 RUN = "run_gates_01"
 AGENT_TOKEN = "agent-secret"
@@ -24,18 +24,18 @@ def _start(state: Path) -> LocalSwarmd:
     ).start()
 
 
-def _client(swarmd: LocalSwarmd, token: str | None = None) -> SwarmClient:
-    secret = token or (swarmd.paths.tokens / "user.token").read_text(encoding="utf-8").strip()
-    return SwarmClient.connect_unix(str(swarmd.paths.socket), token=secret, timeout=10)
+def _client(swarmhd: LocalSwarmd, token: str | None = None) -> SwarmClient:
+    secret = token or (swarmhd.paths.tokens / "user.token").read_text(encoding="utf-8").strip()
+    return SwarmClient.connect_unix(str(swarmhd.paths.socket), token=secret, timeout=10)
 
 
 @pytest.mark.integration
 def test_supervised_timeout_fires_from_the_daemon_timer_loop(tmp_path: Path) -> None:
-    swarmd = _start(tmp_path / "state")
-    loop = threading.Thread(target=swarmd.run_until_stopped, daemon=True)
+    swarmhd = _start(tmp_path / "state")
+    loop = threading.Thread(target=swarmhd.run_until_stopped, daemon=True)
     loop.start()
     try:
-        with _client(swarmd) as user, _client(swarmd, AGENT_TOKEN) as agent:
+        with _client(swarmhd) as user, _client(swarmhd, AGENT_TOKEN) as agent:
             user.submit(RUN, "run.create", {"aim": "timeout", "approval_mode": "supervised"})
             user.submit(RUN, "approval.configure", {"auto_approve_after_seconds": 0.3})
             sub = user.subscribe(RUN)
@@ -47,7 +47,7 @@ def test_supervised_timeout_fires_from_the_daemon_timer_loop(tmp_path: Path) -> 
                 seen.append(sub.next(timeout=5)["type"])
             assert seen[-3:] == ["approval.granted", "topology.reconfigured", "approval.executed"]
     finally:
-        swarmd.close()
+        swarmhd.close()
         loop.join(timeout=5)
 
 

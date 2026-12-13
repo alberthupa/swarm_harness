@@ -6,7 +6,7 @@ from typing import Any
 
 import pytest
 
-from swarm_harness.core.domain import (
+from swarmh.core.domain import (
     Actor,
     ActorKind,
     Event,
@@ -18,7 +18,7 @@ from swarm_harness.core.domain import (
     validate_tree_id,
     view_path,
 )
-from swarm_harness.core.kernel import fold_events
+from swarmh.core.kernel import fold_events
 
 RUN = RunId("run_units")
 SVC = Actor(kind=ActorKind.SERVICE, id="workspace_manager")

@@ -1,142 +1,142 @@
 [importlinter]
-root_package = swarm_harness
+root_package = swarmh
 include_external_packages = True
 
 [importlinter:contract:domain-imports-nothing-internal]
 name = Domain imports nothing internal
 type = forbidden
 source_modules =
-    swarm_harness.core.domain
+    swarmh.core.domain
 forbidden_modules =
-    swarm_harness.core.kernel
-    swarm_harness.core.planes
-    swarm_harness.core.learning
-    swarm_harness.core.api
-    swarm_harness.core.daemon
-    swarm_harness.plugins
-    swarm_harness.adapters
-    swarm_harness.clients
+    swarmh.core.kernel
+    swarmh.core.planes
+    swarmh.core.learning
+    swarmh.core.api
+    swarmh.core.daemon
+    swarmh.plugins
+    swarmh.adapters
+    swarmh.clients
 
 [importlinter:contract:kernel-imports-only-domain]
 name = Kernel imports only domain internally
 type = forbidden
 source_modules =
-    swarm_harness.core.kernel
+    swarmh.core.kernel
 forbidden_modules =
-    swarm_harness.core.planes
-    swarm_harness.core.learning
-    swarm_harness.core.api
-    swarm_harness.core.daemon
-    swarm_harness.plugins
-    swarm_harness.adapters
-    swarm_harness.clients
+    swarmh.core.planes
+    swarmh.core.learning
+    swarmh.core.api
+    swarmh.core.daemon
+    swarmh.plugins
+    swarmh.adapters
+    swarmh.clients
 
 [importlinter:contract:planes-import-only-kernel-and-domain]
 name = Planes import only kernel and domain internally
 type = forbidden
 source_modules =
-    swarm_harness.core.planes
+    swarmh.core.planes
 forbidden_modules =
-    swarm_harness.core.learning
-    swarm_harness.core.api
-    swarm_harness.core.daemon
-    swarm_harness.plugins
-    swarm_harness.adapters
-    swarm_harness.clients
+    swarmh.core.learning
+    swarmh.core.api
+    swarmh.core.daemon
+    swarmh.plugins
+    swarmh.adapters
+    swarmh.clients
 
 [importlinter:contract:plane-isolation]
 name = Planes are isolated from each other
 type = independence
 modules =
-    swarm_harness.core.planes.execution
-    swarm_harness.core.planes.control
-    swarm_harness.core.planes.evaluation
+    swarmh.core.planes.execution
+    swarmh.core.planes.control
+    swarmh.core.planes.evaluation
 
 [importlinter:contract:plugins-import-only-domain]
 name = Plugins import only domain internally
 type = forbidden
 source_modules =
-    swarm_harness.plugins
+    swarmh.plugins
 forbidden_modules =
-    swarm_harness.core.kernel
-    swarm_harness.core.planes
-    swarm_harness.core.learning
-    swarm_harness.core.api
-    swarm_harness.core.daemon
-    swarm_harness.adapters
-    swarm_harness.clients
+    swarmh.core.kernel
+    swarmh.core.planes
+    swarmh.core.learning
+    swarmh.core.api
+    swarmh.core.daemon
+    swarmh.adapters
+    swarmh.clients
 
 [importlinter:contract:adapters-import-only-domain]
 name = Adapters import only domain internally
 type = forbidden
 source_modules =
-    swarm_harness.adapters
+    swarmh.adapters
 forbidden_modules =
-    swarm_harness.core.kernel
-    swarm_harness.core.planes
-    swarm_harness.core.learning
-    swarm_harness.core.api
-    swarm_harness.core.daemon
-    swarm_harness.plugins
-    swarm_harness.clients
+    swarmh.core.kernel
+    swarmh.core.planes
+    swarmh.core.learning
+    swarmh.core.api
+    swarmh.core.daemon
+    swarmh.plugins
+    swarmh.clients
 
 [importlinter:contract:learning-imports-only-domain]
 name = Learning imports only domain internally
 type = forbidden
 source_modules =
-    swarm_harness.core.learning
+    swarmh.core.learning
 forbidden_modules =
-    swarm_harness.core.kernel
-    swarm_harness.core.planes
-    swarm_harness.core.api
-    swarm_harness.core.daemon
-    swarm_harness.plugins
-    swarm_harness.adapters
-    swarm_harness.clients
+    swarmh.core.kernel
+    swarmh.core.planes
+    swarmh.core.api
+    swarmh.core.daemon
+    swarmh.plugins
+    swarmh.adapters
+    swarmh.clients
 
 [importlinter:contract:api-imports-only-kernel-and-domain]
 name = API gateway imports only kernel and domain internally
 type = forbidden
 source_modules =
-    swarm_harness.core.api
+    swarmh.core.api
 forbidden_modules =
-    swarm_harness.core.planes
-    swarm_harness.core.learning
-    swarm_harness.core.daemon
-    swarm_harness.plugins
-    swarm_harness.adapters
-    swarm_harness.clients
+    swarmh.core.planes
+    swarmh.core.learning
+    swarmh.core.daemon
+    swarmh.plugins
+    swarmh.adapters
+    swarmh.clients
 
 [importlinter:contract:clients-wire-protocol-only]
 name = Clients communicate via wire protocol only
 type = forbidden
 source_modules =
-    swarm_harness.clients
+    swarmh.clients
 forbidden_modules =
-    swarm_harness.core
-    swarm_harness.plugins
-    swarm_harness.adapters
+    swarmh.core
+    swarmh.plugins
+    swarmh.adapters
 
 [importlinter:contract:composition-root-never-imported]
 name = Nothing imports the daemon composition root
 type = forbidden
 source_modules =
-    swarm_harness.core.domain
-    swarm_harness.core.kernel
-    swarm_harness.core.planes
-    swarm_harness.core.learning
-    swarm_harness.core.api
-    swarm_harness.plugins
-    swarm_harness.adapters
-    swarm_harness.clients
+    swarmh.core.domain
+    swarmh.core.kernel
+    swarmh.core.planes
+    swarmh.core.learning
+    swarmh.core.api
+    swarmh.plugins
+    swarmh.adapters
+    swarmh.clients
 forbidden_modules =
-    swarm_harness.core.daemon
+    swarmh.core.daemon
 
 [importlinter:contract:domain-no-tech-dependencies]
 name = Domain never imports tech dependencies
 type = forbidden
 source_modules =
-    swarm_harness.core.domain
+    swarmh.core.domain
 forbidden_modules =
     sqlite3
     urllib
@@ -153,68 +153,68 @@ forbidden_modules =
 name = Concrete adapters are independent leaves
 type = independence
 modules =
-    swarm_harness.adapters.session_hc
-    swarm_harness.adapters.session_fake
-    swarm_harness.adapters.harness_agy
-    swarm_harness.adapters.harness_claude
-    swarm_harness.adapters.harness_codex
-    swarm_harness.adapters.harness_fake
-    swarm_harness.adapters.harness_opencode
-    swarm_harness.adapters.harness_pi
-    swarm_harness.adapters.health_fake
-    swarm_harness.adapters.health_local
-    swarm_harness.adapters.storage_memory
-    swarm_harness.adapters.storage_sqlite
-    swarm_harness.adapters.evaluator_fake
-    swarm_harness.adapters.evaluator_document
-    swarm_harness.adapters.evaluator_shell
-    swarm_harness.adapters.workspace_fake
-    swarm_harness.adapters.workspace_git
-    swarm_harness.adapters.control_socket
-    swarm_harness.adapters.control_websocket
-    swarm_harness.adapters.export_tabular
+    swarmh.adapters.session_hc
+    swarmh.adapters.session_fake
+    swarmh.adapters.harness_agy
+    swarmh.adapters.harness_claude
+    swarmh.adapters.harness_codex
+    swarmh.adapters.harness_fake
+    swarmh.adapters.harness_opencode
+    swarmh.adapters.harness_pi
+    swarmh.adapters.health_fake
+    swarmh.adapters.health_local
+    swarmh.adapters.storage_memory
+    swarmh.adapters.storage_sqlite
+    swarmh.adapters.evaluator_fake
+    swarmh.adapters.evaluator_document
+    swarmh.adapters.evaluator_shell
+    swarmh.adapters.workspace_fake
+    swarmh.adapters.workspace_git
+    swarmh.adapters.control_socket
+    swarmh.adapters.control_websocket
+    swarmh.adapters.export_tabular
 
 [importlinter:contract:plugins-are-independent-dimensions]
 name = Dimension plugins are mutually independent
 type = independence
 modules =
-    swarm_harness.plugins.topology
-    swarm_harness.plugins.interaction
-    swarm_harness.plugins.decision
-    swarm_harness.plugins.evaluator
-    swarm_harness.plugins.diagnostic
-    swarm_harness.plugins.health
-    swarm_harness.plugins.policy
+    swarmh.plugins.topology
+    swarmh.plugins.interaction
+    swarmh.plugins.decision
+    swarmh.plugins.evaluator
+    swarmh.plugins.diagnostic
+    swarmh.plugins.health
+    swarmh.plugins.policy
 
 [importlinter:contract:presets-are-pure-data]
 name = Presets are pure data and import nothing internal
 type = forbidden
 source_modules =
-    swarm_harness.presets
+    swarmh.presets
 forbidden_modules =
-    swarm_harness.core
-    swarm_harness.plugins
-    swarm_harness.adapters
-    swarm_harness.clients
+    swarmh.core
+    swarmh.plugins
+    swarmh.adapters
+    swarmh.clients
 
 [importlinter:contract:sdk-is-wire-protocol-only]
 name = Client SDK (wire protocol + generated surface) imports nothing internal
 type = forbidden
 source_modules =
-    swarm_harness.sdk
+    swarmh.sdk
 forbidden_modules =
-    swarm_harness.core
-    swarm_harness.plugins
-    swarm_harness.adapters
-    swarm_harness.clients
-    swarm_harness.presets
+    swarmh.core
+    swarmh.plugins
+    swarmh.adapters
+    swarmh.clients
+    swarmh.presets
 
 [importlinter:contract:clients-hold-no-authoritative-state]
 name = Clients never open a store or run a harness themselves
 type = forbidden
 source_modules =
-    swarm_harness.clients
-    swarm_harness.sdk
+    swarmh.clients
+    swarmh.sdk
 forbidden_modules =
     sqlite3
     yaml
@@ -223,6 +223,6 @@ forbidden_modules =
 name = The composition root never imports a client (it only serves the web client's static files)
 type = forbidden
 source_modules =
-    swarm_harness.core.daemon
+    swarmh.core.daemon
 forbidden_modules =
-    swarm_harness.clients
+    swarmh.clients

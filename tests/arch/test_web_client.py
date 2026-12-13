@@ -5,7 +5,7 @@
 - **Registry-driven.** The page names a primitive only as data it passes on, and only the same
   few the CLI/TUI shortcuts name; its palette comes from `registry.describe`.
 - **Static only.** The shipped directory holds HTML/CSS/JS and nothing executable server-side;
-  the page has no inline script or handler (so the strict CSP holds) and never turns swarmd
+  the page has no inline script or handler (so the strict CSP holds) and never turns swarmhd
   data into HTML.
 """
 
@@ -16,10 +16,10 @@ from pathlib import Path
 
 import pytest
 
-from swarm_harness.core.kernel.registry import load_primitive_registry
+from swarmh.core.kernel.registry import load_primitive_registry
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-SRC = REPO_ROOT / "src" / "swarm_harness"
+SRC = REPO_ROOT / "src" / "swarmh"
 STATIC = SRC / "clients" / "web" / "static"
 APP_JS = STATIC / "app.js"
 INDEX = STATIC / "index.html"
@@ -35,14 +35,20 @@ def web_methods(js: str) -> frozenset[str]:
 def gateway_methods() -> frozenset[str]:
     """Method names the gateway dispatches on (`method == "x"` / `method in {...}`).
 
-    Plus the read-only extension swarmd's composition root registers for every client
-    (`run.plan`, the launch resolution `swarm start` runs locally).
+    Plus the read-only extension swarmhd's composition root registers for every client
+    (`run.plan`, the launch resolution `swarmh start` runs locally).
     """
     source = (SRC / "core" / "api" / "gateway.py").read_text(encoding="utf-8")
     body = source.split("def _call_locked", 1)[1].split("def _extension", 1)[0]
     serve = (SRC / "core" / "daemon" / "serve.py").read_text(encoding="utf-8")
     extensions = re.findall(r'"([a-z_.]+)": ExtensionMethod\(', serve)
-    assert extensions == ["run.plan"], extensions
+    assert extensions == [
+        "run.plan",
+        "agent.brief",
+        "pack.list",
+        "pack.add",
+        "surface.doctor",
+    ], extensions
     return frozenset(re.findall(r'"([A-Za-z_./]+)"', body)) | frozenset(extensions)
 
 
@@ -78,7 +84,7 @@ def test_web_client_names_only_the_primitives_the_cli_and_tui_shortcuts_name() -
             for py in (SRC / "clients").rglob("*.py")
         )
     )
-    # Envelopes: the `new` / `approve` / `deny` shortcuts, the `swarm start` sequence, and the
+    # Envelopes: the `new` / `approve` / `deny` shortcuts, the `swarmh start` sequence, and the
     # run lifecycle buttons (pause / resume / stop). `agent.heartbeat` is the event type both
     # cockpits keep out of the panels' refresh (it shares its name with a primitive).
     assert in_web == {
@@ -119,5 +125,5 @@ def test_web_page_is_csp_clean_and_never_renders_data_as_html() -> None:
     for sink in ("innerHTML", "outerHTML", "insertAdjacentHTML", "document.write", "eval("):
         assert sink not in js, f"app.js uses {sink}"
     assert not re.search(r"new\s+Function\s*\(", js)
-    # The page holds no authority: it never sends an actor (swarmd binds it from the token).
+    # The page holds no authority: it never sends an actor (swarmhd binds it from the token).
     assert not re.search(r"\bactor\s*:", js)

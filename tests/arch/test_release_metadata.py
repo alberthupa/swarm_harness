@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-import swarm_harness
+import swarmh
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
@@ -32,7 +32,7 @@ def _project() -> dict[str, object]:
 @pytest.mark.arch
 def test_version_is_consistent_across_package_changelog_and_release_notes() -> None:
     version = str(_project()["version"])
-    assert swarm_harness.__version__ == version
+    assert swarmh.__version__ == version
     changelog = (REPO_ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
     assert re.search(rf"^## \[{re.escape(version)}\]", changelog, flags=re.M)
     assert (REPO_ROOT / "docs" / "releases" / f"v{version}.md").is_file()

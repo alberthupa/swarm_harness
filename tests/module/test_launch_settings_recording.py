@@ -7,17 +7,17 @@ from pathlib import Path
 
 import pytest
 
-from swarm_harness.adapters.harness_codex import (
+from swarmh.adapters.harness_codex import (
     CODEX_DEFAULT_EFFORT,
     CODEX_DEFAULT_MODEL,
     CodexHarnessDriver,
 )
-from swarm_harness.adapters.session_fake import (
+from swarmh.adapters.session_fake import (
     FakeSessionAdapter,
     default_fake_capability_descriptor,
 )
-from swarm_harness.adapters.storage_sqlite import SqliteStorageAdapter
-from swarm_harness.core.domain import (
+from swarmh.adapters.storage_sqlite import SqliteStorageAdapter
+from swarmh.core.domain import (
     Actor,
     ActorKind,
     CommandId,
@@ -36,7 +36,7 @@ from swarm_harness.core.domain import (
     TrustReconciliationReport,
     compare_agent_settings,
 )
-from swarm_harness.core.kernel import (
+from swarmh.core.kernel import (
     CommandBus,
     ReplayEngine,
     SessionSpawnEffectDispatcher,

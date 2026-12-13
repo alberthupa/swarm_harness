@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from swarm_harness.core.domain import (
+from swarmh.core.domain import (
     Actor,
     ActorKind,
     CommandId,
@@ -12,7 +12,7 @@ from swarm_harness.core.domain import (
     PrimitiveMode,
     RunId,
 )
-from swarm_harness.core.kernel import CommandBus
+from swarmh.core.kernel import CommandBus
 
 
 def test_replaying_command_id_returns_recorded_outcome_without_duplicate_events() -> None:

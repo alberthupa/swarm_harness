@@ -7,12 +7,12 @@ from typing import Any
 
 import pytest
 
-from swarm_harness.adapters.evaluator_document import (
+from swarmh.adapters.evaluator_document import (
     DocumentRulesEvaluator,
     InMemoryDocuments,
     workspace_loader,
 )
-from swarm_harness.core.domain import (
+from swarmh.core.domain import (
     CandidateId,
     EvalId,
     EvaluationRequest,
@@ -21,9 +21,9 @@ from swarm_harness.core.domain import (
     PhaseId,
     RunId,
 )
-from swarm_harness.core.kernel import ManualClock
-from swarm_harness.core.kernel.plugins import ReadOnlyPluginContext
-from swarm_harness.plugins.decision.builtin import UnanimityDecisionPlugin
+from swarmh.core.kernel import ManualClock
+from swarmh.core.kernel.plugins import ReadOnlyPluginContext
+from swarmh.plugins.decision.builtin import UnanimityDecisionPlugin
 
 RUN = RunId("run_docs")
 

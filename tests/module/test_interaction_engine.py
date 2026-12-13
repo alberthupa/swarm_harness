@@ -6,12 +6,12 @@ from collections.abc import Sequence
 
 import pytest
 
-from swarm_harness.adapters.session_fake import (
+from swarmh.adapters.session_fake import (
     FakeSessionAdapter,
     default_fake_capability_descriptor,
 )
-from swarm_harness.adapters.storage_memory import InMemoryStorageAdapter
-from swarm_harness.core.domain import (
+from swarmh.adapters.storage_memory import InMemoryStorageAdapter
+from swarmh.core.domain import (
     Actor,
     ActorKind,
     CommandId,
@@ -28,16 +28,16 @@ from swarm_harness.core.domain import (
     TrustLease,
     TrustReconciliationReport,
 )
-from swarm_harness.core.kernel import CommandBus, PluginRegistry
-from swarm_harness.core.planes.execution import (
+from swarmh.core.kernel import CommandBus, PluginRegistry
+from swarmh.core.planes.execution import (
     AgentManager,
     InteractionProtocolEngine,
     MessageRouter,
     SharedStateService,
     TopologyService,
 )
-from swarm_harness.plugins.interaction import create_builtin_interaction_plugins
-from swarm_harness.plugins.topology import create_v1_topology_plugins
+from swarmh.plugins.interaction import create_builtin_interaction_plugins
+from swarmh.plugins.topology import create_v1_topology_plugins
 
 
 class _SimpleDriver:

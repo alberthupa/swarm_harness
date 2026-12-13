@@ -1,5 +1,5 @@
 """M10 integration on fakes: post-run ledger ingest, rebuildability, intake advice, adoptions,
-and the `ledger.*` wire methods + `swarm ledger` CLI against a real swarmd."""
+and the `ledger.*` wire methods + `swarmh ledger` CLI against a real swarmhd."""
 
 from __future__ import annotations
 
@@ -11,15 +11,15 @@ from typing import Any
 
 import pytest
 
-from swarm_harness.adapters.evaluator_fake import FakeEvaluatorAdapter
-from swarm_harness.adapters.harness_fake import FakeHarnessDriver
-from swarm_harness.adapters.session_fake import FakeSessionAdapter
-from swarm_harness.adapters.storage_memory import InMemoryLedgerAdapter
-from swarm_harness.adapters.storage_sqlite import SqliteLedgerAdapter, SqliteStorageAdapter
-from swarm_harness.clients.cli.main import EXIT_OK, main
-from swarm_harness.core.daemon import LearningService, SwarmDaemon
-from swarm_harness.core.daemon.serve import LocalSwarmd
-from swarm_harness.core.domain import (
+from swarmh.adapters.evaluator_fake import FakeEvaluatorAdapter
+from swarmh.adapters.harness_fake import FakeHarnessDriver
+from swarmh.adapters.session_fake import FakeSessionAdapter
+from swarmh.adapters.storage_memory import InMemoryLedgerAdapter
+from swarmh.adapters.storage_sqlite import SqliteLedgerAdapter, SqliteStorageAdapter
+from swarmh.clients.cli.main import EXIT_OK, main
+from swarmh.core.daemon import LearningService, SwarmDaemon
+from swarmh.core.daemon.serve import LocalSwarmd
+from swarmh.core.domain import (
     LEDGER_TABLES,
     Actor,
     ActorKind,
@@ -34,8 +34,8 @@ from swarm_harness.core.domain import (
     PriorRow,
     RunId,
 )
-from swarm_harness.core.kernel import ManualClock, ReplayEngine
-from swarm_harness.sdk import RpcError, SwarmClient
+from swarmh.core.kernel import ManualClock, ReplayEngine
+from swarmh.sdk import RpcError, SwarmClient
 
 USER = Actor(ActorKind.USER, "albert")
 INTAKE = Actor(ActorKind.SWARM_AGENT, "intake-1")
@@ -322,48 +322,48 @@ def test_a_failing_ledger_never_blocks_intake(tmp_path: Path) -> None:
 
 
 @pytest.fixture
-def swarmd(tmp_path: Path) -> Iterator[LocalSwarmd]:
+def swarmhd(tmp_path: Path) -> Iterator[LocalSwarmd]:
     server = LocalSwarmd(tmp_path / "state", session="fake").start()
     yield server
     server.close()
 
 
-def _swarm(swarmd: LocalSwarmd, *argv: str) -> tuple[int, str]:
+def _swarm(swarmhd: LocalSwarmd, *argv: str) -> tuple[int, str]:
     out = io.StringIO()
-    code = main(["--state-dir", str(swarmd.paths.state_dir), "--no-autostart", *argv], out=out)
+    code = main(["--state-dir", str(swarmhd.paths.state_dir), "--no-autostart", *argv], out=out)
     return code, out.getvalue()
 
 
 @pytest.mark.integration
-def test_swarmd_ledger_methods_and_cli(swarmd: LocalSwarmd, tmp_path: Path) -> None:
-    assert _swarm(swarmd, "new", "Fix the flaky crash", "--run-id", "run_w1")[0] == EXIT_OK
-    code, text = _swarm(swarmd, "run.terminate", "--run", "run_w1", "--outcome", "aborted")
+def test_swarmd_ledger_methods_and_cli(swarmhd: LocalSwarmd, tmp_path: Path) -> None:
+    assert _swarm(swarmhd, "new", "Fix the flaky crash", "--run-id", "run_w1")[0] == EXIT_OK
+    code, text = _swarm(swarmhd, "run.terminate", "--run", "run_w1", "--outcome", "aborted")
     assert code == EXIT_OK, text
-    assert swarmd.paths.ledger.exists()
+    assert swarmhd.paths.ledger.exists()
 
-    code, text = _swarm(swarmd, "--json", "ledger", "runs")
+    code, text = _swarm(swarmhd, "--json", "ledger", "runs")
     assert code == EXIT_OK, text
     rows = json.loads(text)["rows"]
     assert [(r["run_id"], r["outcome"], r["task_category"]) for r in rows] == [
         ("run_w1", "aborted", "bugfix")
     ]
-    code, text = _swarm(swarmd, "ledger", "runs")
+    code, text = _swarm(swarmhd, "ledger", "runs")
     assert "run_w1" in text and "aborted" in text
 
     out_dir = tmp_path / "export"
-    code, text = _swarm(swarmd, "ledger", "export", "--out", str(out_dir), "--tables", "runs")
+    code, text = _swarm(swarmhd, "ledger", "export", "--out", str(out_dir), "--tables", "runs")
     assert code == EXIT_OK, text
     assert (out_dir / "runs.csv").read_text(encoding="utf-8").startswith("run_id,parent_run_id")
 
-    code, text = _swarm(swarmd, "--json", "ledger", "advise", "--aim", "speed up the parser")
+    code, text = _swarm(swarmhd, "--json", "ledger", "advise", "--aim", "speed up the parser")
     assert code == EXIT_OK and json.loads(text)["task_category"] == "performance"
 
-    code, text = _swarm(swarmd, "ledger", "status")
+    code, text = _swarm(swarmhd, "ledger", "status")
     assert json.loads(text)["runs"] == 1
 
     # Exports write files on the daemon's host: the operator token may read, not export.
-    op_token = (swarmd.paths.tokens / "operator.token").read_text(encoding="utf-8").strip()
-    with SwarmClient.connect_unix(str(swarmd.paths.socket), token=op_token) as client:
+    op_token = (swarmhd.paths.tokens / "operator.token").read_text(encoding="utf-8").strip()
+    with SwarmClient.connect_unix(str(swarmhd.paths.socket), token=op_token) as client:
         assert client.call("ledger.query", {"table": "runs"})["rows"]
         with pytest.raises(RpcError, match="only the user"):
             client.call("ledger.export", {"out_dir": str(tmp_path / "x")})

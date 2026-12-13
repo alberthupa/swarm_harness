@@ -15,12 +15,12 @@ from typing import Any
 
 import pytest
 
-from swarm_harness.adapters.evaluator_fake import FakeEvaluatorAdapter
-from swarm_harness.adapters.harness_fake import FakeHarnessDriver
-from swarm_harness.adapters.session_fake import FakeSessionAdapter
-from swarm_harness.adapters.storage_memory import InMemoryStorageAdapter
-from swarm_harness.core.daemon import SwarmDaemon
-from swarm_harness.core.domain import (
+from swarmh.adapters.evaluator_fake import FakeEvaluatorAdapter
+from swarmh.adapters.harness_fake import FakeHarnessDriver
+from swarmh.adapters.session_fake import FakeSessionAdapter
+from swarmh.adapters.storage_memory import InMemoryStorageAdapter
+from swarmh.core.daemon import SwarmDaemon
+from swarmh.core.domain import (
     Actor,
     ActorKind,
     CommandId,
@@ -148,7 +148,7 @@ def test_findings_are_recorded_out_of_band_with_a_suggested_trigger(trace: Trace
 
 
 def test_restart_restores_diagnostic_bookkeeping_and_never_raises_twice(tmp_path: Path) -> None:
-    from swarm_harness.adapters.storage_sqlite import SqliteStorageAdapter
+    from swarmh.adapters.storage_sqlite import SqliteStorageAdapter
 
     storage = SqliteStorageAdapter(tmp_path / "store")
     t = Trace({"steps": []})

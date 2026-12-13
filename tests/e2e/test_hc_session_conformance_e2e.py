@@ -16,8 +16,8 @@ from pathlib import Path
 
 import pytest
 
-from swarm_harness.adapters.session_hc import HcSessionAdapter
-from swarm_harness.core.domain import RunId, SessionSpawnSpec
+from swarmh.adapters.session_hc import HcSessionAdapter
+from swarmh.core.domain import RunId, SessionSpawnSpec
 from tests.contract.session_conformance import (
     SessionConformanceContext,
     assert_capability_descriptor_populated,

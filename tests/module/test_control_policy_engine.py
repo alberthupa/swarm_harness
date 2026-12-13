@@ -7,7 +7,7 @@ from typing import Any
 
 import pytest
 
-from swarm_harness.core.domain import (
+from swarmh.core.domain import (
     Actor,
     ActorKind,
     AgentDirective,
@@ -25,9 +25,9 @@ from swarm_harness.core.domain import (
     PrimitiveMode,
     RunId,
 )
-from swarm_harness.core.kernel import CommandBus, KernelScheduler, PluginRegistry
-from swarm_harness.core.planes.control.policy_engine import ControlPolicyEngine
-from swarm_harness.plugins.policy import create_builtin_policy_plugins
+from swarmh.core.kernel import CommandBus, KernelScheduler, PluginRegistry
+from swarmh.core.planes.control.policy_engine import ControlPolicyEngine
+from swarmh.plugins.policy import create_builtin_policy_plugins
 
 
 def _env(

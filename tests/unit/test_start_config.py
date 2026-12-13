@@ -1,4 +1,4 @@
-"""Unit tests for `swarm start` JSON/YAML run-config loader and agent resolution."""
+"""Unit tests for `swarmh start` JSON/YAML run-config loader and agent resolution."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from swarm_harness.clients.cli.config import (
+from swarmh.clients.cli.config import (
     DEFAULT_AGENT_COUNT,
     DEFAULT_CONTROL_POLICY,
     DEFAULT_DECISION,
@@ -182,7 +182,7 @@ def test_agents_json_and_error_cases() -> None:
 def test_termination_guide_config_examples_all_parse_and_resolve() -> None:
     import re
 
-    from swarm_harness.clients.cli.config import parse_config_text
+    from swarmh.clients.cli.config import parse_config_text
 
     guide = Path(__file__).resolve().parents[2] / "docs" / "guides" / "termination.md"
     text = guide.read_text(encoding="utf-8")
@@ -199,7 +199,7 @@ def test_termination_guide_config_examples_all_parse_and_resolve() -> None:
 
 @pytest.mark.unit
 def test_plan_start_resolves_a_config_document_and_overrides_like_swarm_start() -> None:
-    from swarm_harness.sdk.run_config import plan_start
+    from swarmh.sdk.run_config import plan_start
 
     plan = plan_start(run_id="run_x", aim="solve it", working_dir="/work")
     cfg = plan["config"]
@@ -249,19 +249,19 @@ def test_plan_start_resolves_a_config_document_and_overrides_like_swarm_start() 
 
 @pytest.mark.unit
 def test_agent_prompts_and_interaction_directives_include_runnable_swarm_bash_commands() -> None:
-    from swarm_harness.core.domain import AgentDirective, RunId
-    from swarm_harness.core.kernel import ManualClock, ReadOnlyPluginContext
-    from swarm_harness.plugins.interaction.argumentation import SynthesisPlugin
-    from swarm_harness.plugins.interaction.independent_exploration import (
+    from swarmh.core.domain import AgentDirective, RunId
+    from swarmh.core.kernel import ManualClock, ReadOnlyPluginContext
+    from swarmh.plugins.interaction.argumentation import SynthesisPlugin
+    from swarmh.plugins.interaction.independent_exploration import (
         IndependentExplorationPlugin,
     )
-    from swarm_harness.plugins.interaction.peer_review import PeerReviewPlugin
-    from swarm_harness.sdk.run_config import agent_system_prompt, agent_task_prompt
+    from swarmh.plugins.interaction.peer_review import PeerReviewPlugin
+    from swarmh.sdk.run_config import agent_system_prompt, agent_task_prompt
 
     sys_p = agent_system_prompt("run_abc", "nemotron", ["ds", "nemotron"], "/work")
     task_p = agent_task_prompt("run_abc", "nemotron", "solve")
-    assert "shell/bash" in sys_p and "swarm candidate.approve --run run_abc" in sys_p
-    assert "shell/bash" in task_p and "swarm candidate.publish --run run_abc" in task_p
+    assert "shell/bash" in sys_p and "swarmh candidate.approve --run run_abc" in sys_p
+    assert "shell/bash" in task_p and "swarmh candidate.publish --run run_abc" in task_p
 
     ctx = ReadOnlyPluginContext(
         run_id=RunId("run_abc"),
@@ -273,12 +273,31 @@ def test_agent_prompts_and_interaction_directives_include_runnable_swarm_bash_co
     pr = PeerReviewPlugin().on_activate(ctx, {})
     sy = SynthesisPlugin().on_activate(ctx, {})
     for effects, expected_snippet in (
-        (ie, "swarm candidate.publish --run run_abc"),
-        (pr, "swarm candidate.approve --run run_abc"),
-        (sy, "swarm candidate.publish --run run_abc"),
+        (ie, "swarmh candidate.publish --run run_abc"),
+        (pr, "swarmh candidate.approve --run run_abc"),
+        (sy, "swarmh candidate.publish --run run_abc"),
     ):
         assert len(effects) == 1 and isinstance(effects[0], AgentDirective)
         assert "shell/bash" in effects[0].text
         assert expected_snippet in effects[0].text
     assert isinstance(sy[0], AgentDirective)
     assert "--parent-candidate-ids" in sy[0].text
+
+
+@pytest.mark.unit
+def test_bypass_permissions_overrides_each_profile_for_a_mixed_roster() -> None:
+    from swarmh.sdk.run_config import plan_start
+
+    roster = [
+        {"harness": h, "options": {"permission_profile": "read_only"}}
+        for h in ("codex", "claude", "agy", "opencode", "pi")
+    ]
+    config = json.dumps({"agents": roster})
+    for enabled in (False, True):
+        plan = plan_start(run_id="r", config_text=config, overrides={"bypass_permissions": enabled})
+        assert [a["options"]["permission_profile"] for a in plan["config"]["agents"]] == [
+            "full_access" if enabled else "read_only"
+        ] * len(roster)
+
+    with pytest.raises(RunConfigError, match="must be a boolean"):
+        plan_start(run_id="r", overrides={"bypass_permissions": "false"})

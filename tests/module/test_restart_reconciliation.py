@@ -6,8 +6,8 @@ from pathlib import Path
 
 import pytest
 
-from swarm_harness.adapters.storage_sqlite import SqliteStorageAdapter
-from swarm_harness.core.domain import (
+from swarmh.adapters.storage_sqlite import SqliteStorageAdapter
+from swarmh.core.domain import (
     Actor,
     ActorKind,
     CommandId,
@@ -23,7 +23,7 @@ from swarm_harness.core.domain import (
     PrimitiveMode,
     RunId,
 )
-from swarm_harness.core.kernel import (
+from swarmh.core.kernel import (
     CommandBus,
     EmittedEvent,
     HandlerOutput,

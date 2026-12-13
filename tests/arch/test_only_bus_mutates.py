@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 
-from swarm_harness.core.domain import (
+from swarmh.core.domain import (
     Actor,
     ActorKind,
     BusOnlyMutationError,
@@ -20,11 +20,11 @@ from swarm_harness.core.domain import (
     PrimitiveMode,
     RunId,
 )
-from swarm_harness.core.kernel import CommandBus, InMemoryEventLog, KernelStateStore
-from swarm_harness.core.kernel.eventlog import _BusWriteToken
+from swarmh.core.kernel import CommandBus, InMemoryEventLog, KernelStateStore
+from swarmh.core.kernel.eventlog import _BusWriteToken
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-SRC_ROOT = REPO_ROOT / "src" / "swarm_harness"
+SRC_ROOT = REPO_ROOT / "src" / "swarmh"
 
 # Only core/kernel/bus.py is permitted to mint write tokens or invoke token-gated writes.
 ALLOWED_MUTATION_FILES: frozenset[str] = frozenset(
@@ -129,7 +129,7 @@ def test_ast_bus_guard_catches_direct_mutation_attempt(tmp_path: Path) -> None:
     rogue = tmp_path / "core" / "planes" / "execution" / "rogue.py"
     rogue.parent.mkdir(parents=True)
     rogue.write_text(
-        "from swarm_harness.core.kernel.eventlog import _BusWriteToken\n"
+        "from swarmh.core.kernel.eventlog import _BusWriteToken\n"
         "def bypass(log):\n"
         "    log._append_with_token(_BusWriteToken())\n",
         encoding="utf-8",

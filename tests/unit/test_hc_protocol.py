@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from swarm_harness.adapters.session_hc import (
+from swarmh.adapters.session_hc import (
     CHANNEL_RPC,
     FRAME_HEADER,
     FRAME_KIND_DATA,
@@ -14,8 +14,8 @@ from swarm_harness.adapters.session_hc import (
     default_codex_capability_descriptor,
     encode_frame,
 )
-from swarm_harness.adapters.session_hc.protocol import translate_hc_error
-from swarm_harness.core.domain import (
+from swarmh.adapters.session_hc.protocol import translate_hc_error
+from swarmh.core.domain import (
     LABEL_SWARM_AGENT,
     LABEL_SWARM_HARNESS,
     LABEL_SWARM_RUN,

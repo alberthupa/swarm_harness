@@ -18,12 +18,12 @@ from typing import Any
 
 import pytest
 
-from swarm_harness.adapters.evaluator_document import DocumentRulesEvaluator, InMemoryDocuments
-from swarm_harness.adapters.harness_fake import FakeHarnessDriver
-from swarm_harness.adapters.session_fake import FakeSessionAdapter
-from swarm_harness.adapters.storage_sqlite import SqliteStorageAdapter
-from swarm_harness.core.daemon import SwarmDaemon
-from swarm_harness.core.domain import (
+from swarmh.adapters.evaluator_document import DocumentRulesEvaluator, InMemoryDocuments
+from swarmh.adapters.harness_fake import FakeHarnessDriver
+from swarmh.adapters.session_fake import FakeSessionAdapter
+from swarmh.adapters.storage_sqlite import SqliteStorageAdapter
+from swarmh.core.daemon import SwarmDaemon
+from swarmh.core.domain import (
     Actor,
     ActorKind,
     CommandId,
@@ -35,8 +35,8 @@ from swarm_harness.core.domain import (
     PrimitiveMode,
     RunId,
 )
-from swarm_harness.core.kernel import ManualClock, ReplayEngine
-from swarm_harness.presets import load_preset
+from swarmh.core.kernel import ManualClock, ReplayEngine
+from swarmh.presets import load_preset
 
 DOC = "project-brief"
 DRAFT_1 = "# Project brief\n\nScope: planes.\n\n## Open questions\n- Where does hc end?\n"

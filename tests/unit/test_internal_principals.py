@@ -6,7 +6,7 @@ from typing import Any
 
 import pytest
 
-from swarm_harness.core.domain import (
+from swarmh.core.domain import (
     Actor,
     ActorKind,
     CommandId,
@@ -19,7 +19,7 @@ from swarm_harness.core.domain import (
     PrimitiveSpec,
     RunId,
 )
-from swarm_harness.core.kernel import (
+from swarmh.core.kernel import (
     AuthorityGuard,
     CommandBus,
     InMemoryAuthorityStateView,

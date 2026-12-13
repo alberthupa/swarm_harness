@@ -11,9 +11,9 @@ from typing import Any
 
 import pytest
 
-from swarm_harness.adapters.session_fake import FakeSessionAdapter
-from swarm_harness.adapters.storage_memory import InMemoryStorageAdapter
-from swarm_harness.core.domain import (
+from swarmh.adapters.session_fake import FakeSessionAdapter
+from swarmh.adapters.storage_memory import InMemoryStorageAdapter
+from swarmh.core.domain import (
     Actor,
     ActorKind,
     CommandId,
@@ -24,10 +24,10 @@ from swarm_harness.core.domain import (
     RunId,
     TopologyOperation,
 )
-from swarm_harness.core.kernel import CommandBus, PluginRegistry
-from swarm_harness.core.kernel.projections import fold_events
-from swarm_harness.core.planes.execution import AgentManager, MessageRouter, TopologyService
-from swarm_harness.plugins.topology import create_all_topology_plugins
+from swarmh.core.kernel import CommandBus, PluginRegistry
+from swarmh.core.kernel.projections import fold_events
+from swarmh.core.planes.execution import AgentManager, MessageRouter, TopologyService
+from swarmh.plugins.topology import create_all_topology_plugins
 from tests.module.test_message_router import _SimpleFakeDriver
 
 AGENTS = ("lead", "ada", "bo", "cy")

@@ -10,9 +10,9 @@ from pathlib import Path
 
 import pytest
 
-from swarm_harness.adapters.storage_memory import InMemoryStorageAdapter
-from swarm_harness.adapters.storage_sqlite import SqliteStorageAdapter
-from swarm_harness.core.domain import (
+from swarmh.adapters.storage_memory import InMemoryStorageAdapter
+from swarmh.adapters.storage_sqlite import SqliteStorageAdapter
+from swarmh.core.domain import (
     Actor,
     ActorKind,
     CommandId,
@@ -25,7 +25,7 @@ from swarm_harness.core.domain import (
     RunId,
     StoragePort,
 )
-from swarm_harness.core.kernel import (
+from swarmh.core.kernel import (
     CommandBus,
     CommandContext,
     EmittedEvent,

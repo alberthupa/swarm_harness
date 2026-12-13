@@ -12,7 +12,7 @@ from typing import Any
 
 import pytest
 
-from swarm_harness.core.domain import (
+from swarmh.core.domain import (
     Actor,
     ActorKind,
     Emit,
@@ -23,8 +23,8 @@ from swarm_harness.core.domain import (
     ProposedPrimitive,
     RunId,
 )
-from swarm_harness.core.kernel import validate_plugin_effects
-from swarm_harness.plugins.interaction import (
+from swarmh.core.kernel import validate_plugin_effects
+from swarmh.plugins.interaction import (
     AdversarialReasoningPlugin,
     BlackboardCollaborationPlugin,
     CompetitionPlugin,

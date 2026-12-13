@@ -265,6 +265,12 @@ primitives:
         type: array
         items_type: object
         required: false
+      - name: topology_config
+        type: object
+        required: false
+        description: >-
+          Declarative topology inputs forwarded to topology.reconfigure
+          (parents, edges, hub, stages, subgraphs, blackboard_slices, allow_peer_candidate_read).
       - name: interaction_config
         type: object
         required: false

@@ -6,7 +6,7 @@ from datetime import UTC, datetime
 
 import pytest
 
-from swarm_harness.core.domain import (
+from swarmh.core.domain import (
     Actor,
     ActorKind,
     BusOnlyMutationError,
@@ -18,7 +18,7 @@ from swarm_harness.core.domain import (
     PrimitiveMode,
     RunId,
 )
-from swarm_harness.core.kernel import CommandBus, EmittedEvent, HandlerOutput
+from swarmh.core.kernel import CommandBus, EmittedEvent, HandlerOutput
 
 
 class _FixedClock:

@@ -7,7 +7,7 @@ from typing import Any
 
 import pytest
 
-from swarm_harness.core.domain import (
+from swarmh.core.domain import (
     LEDGER_TABLES,
     ROW_TYPES,
     Actor,
@@ -17,7 +17,7 @@ from swarm_harness.core.domain import (
     PhaseId,
     RunId,
 )
-from swarm_harness.core.learning import (
+from swarmh.core.learning import (
     classify_task,
     extract_run_entry,
     iso_to_ms,

@@ -18,12 +18,12 @@ from typing import Any
 
 import pytest
 
-from swarm_harness.adapters.harness_fake import FakeHarnessDriver
-from swarm_harness.adapters.session_fake import FakeSessionAdapter
-from swarm_harness.adapters.storage_memory import InMemoryStorageAdapter
-from swarm_harness.adapters.workspace_fake import FakeWorkspaceAdapter
-from swarm_harness.core.daemon import SwarmDaemon
-from swarm_harness.core.domain import (
+from swarmh.adapters.harness_fake import FakeHarnessDriver
+from swarmh.adapters.session_fake import FakeSessionAdapter
+from swarmh.adapters.storage_memory import InMemoryStorageAdapter
+from swarmh.adapters.workspace_fake import FakeWorkspaceAdapter
+from swarmh.core.daemon import SwarmDaemon
+from swarmh.core.domain import (
     Actor,
     ActorKind,
     CommandId,
@@ -37,7 +37,7 @@ from swarm_harness.core.domain import (
     RunId,
     WorkspaceProjection,
 )
-from swarm_harness.core.planes.execution import CWD_REBIND_REASON
+from swarmh.core.planes.execution import CWD_REBIND_REASON
 
 RUN = RunId("run_m7_rebind")
 USER = Actor(kind=ActorKind.USER, id="albert")

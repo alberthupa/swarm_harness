@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from swarm_harness.core.domain import (
+from swarmh.core.domain import (
     Actor,
     ActorKind,
     ApprovalMode,
@@ -19,8 +19,8 @@ from swarm_harness.core.domain import (
     PrimitiveSpec,
     RunId,
 )
-from swarm_harness.core.kernel.authority import AuthorityGuard, InMemoryAuthorityStateView
-from swarm_harness.core.kernel.registry import load_primitive_registry
+from swarmh.core.kernel.authority import AuthorityGuard, InMemoryAuthorityStateView
+from swarmh.core.kernel.registry import load_primitive_registry
 
 
 def _make_envelope(

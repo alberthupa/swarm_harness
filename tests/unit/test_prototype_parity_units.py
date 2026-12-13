@@ -7,8 +7,8 @@ from typing import Any
 
 import pytest
 
-from swarm_harness.adapters.harness_fake import FakeHarnessDriver
-from swarm_harness.core.domain import (
+from swarmh.adapters.harness_fake import FakeHarnessDriver
+from swarmh.core.domain import (
     INTERACTION_CLOCK_TIMER_KIND,
     Actor,
     ActorKind,
@@ -23,11 +23,11 @@ from swarm_harness.core.domain import (
     RunId,
     resolve_revision_stances,
 )
-from swarm_harness.core.kernel import ReadOnlyPluginContext
-from swarm_harness.plugins.decision import UnanimityDecisionPlugin
-from swarm_harness.plugins.interaction import PeerReviewPlugin
-from swarm_harness.plugins.policy import StaticPhaseScriptPolicy
-from swarm_harness.presets import available_presets, load_preset
+from swarmh.core.kernel import ReadOnlyPluginContext
+from swarmh.plugins.decision import UnanimityDecisionPlugin
+from swarmh.plugins.interaction import PeerReviewPlugin
+from swarmh.plugins.policy import StaticPhaseScriptPolicy
+from swarmh.presets import available_presets, load_preset
 
 RUN = RunId("run_unit_m6")
 
@@ -150,6 +150,10 @@ def test_peer_review_author_is_current_revision_publisher() -> None:
     cand = _cand(rev=2, rev_authors={1: "ada", 2: "bo"}, approvals={"di": (2, 5)})
     ctx = _ctx(_review_state(cand))
     plugin.on_activate(ctx, {})
+    requests = plugin.on_event(
+        ctx, _ev("candidate.published", {"candidate_id": "doc", "revision": 2}, actor="bo")
+    )
+    assert [e.to for e in requests if isinstance(e, AgentDirective)] == ["ada", "di"]
     assert _exit_effects(plugin.on_event(ctx, _ev("candidate.approved", {}))) == []
 
     cand = _cand(rev=2, rev_authors={1: "ada", 2: "bo"}, approvals={"di": (2, 5), "ada": (2, 6)})
@@ -163,7 +167,12 @@ def test_peer_review_count_author_requires_every_active_agent() -> None:
     plugin = PeerReviewPlugin()
     partial = _cand(rev=1, rev_authors={1: "ada"}, approvals={"bo": (1, 2), "di": (1, 3)})
     ctx = _ctx(_review_state(partial))
-    plugin.on_activate(ctx, {"count_author_approval": True})
+    requests = plugin.on_activate(ctx, {"candidate_ids": ["doc"], "count_author_approval": True})
+    author_requests = [e.text for e in requests if isinstance(e, AgentDirective) and e.to == "ada"]
+    assert len(author_requests) == 1
+    assert "review revisions you published" in author_requests[0]
+    expected_approve = f"swarmh candidate.approve --run {RUN} --candidate-id doc --revision 1"
+    assert expected_approve in author_requests[0]
     assert _exit_effects(plugin.on_event(ctx, _ev("candidate.approved", {}))) == []
 
     full = _cand(

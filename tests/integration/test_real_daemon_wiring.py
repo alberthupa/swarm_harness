@@ -1,4 +1,4 @@
-"""Integration tests for LocalSwarmd real-agent wiring, event pump, and `swarm start`."""
+"""Integration tests for LocalSwarmd real-agent wiring, event pump, and `swarmh start`."""
 
 from __future__ import annotations
 
@@ -12,10 +12,10 @@ from typing import Any
 
 import pytest
 
-from swarm_harness.adapters.session_fake import FakeSessionAdapter
-from swarm_harness.clients.cli.main import EXIT_OK
-from swarm_harness.clients.cli.main import main as cli_main
-from swarm_harness.core.daemon.serve import LocalSwarmd
+from swarmh.adapters.session_fake import FakeSessionAdapter
+from swarmh.clients.cli.main import EXIT_OK
+from swarmh.clients.cli.main import main as cli_main
+from swarmh.core.daemon.serve import LocalSwarmd
 
 
 def _wait_until(pred: object, *, timeout_s: float = 5.0) -> bool:
@@ -38,11 +38,11 @@ def test_local_swarmd_start_event_pump_and_agent_token_callback(
     work_dir.mkdir()
     sessions = FakeSessionAdapter()
 
-    swarmd = LocalSwarmd(state_dir, session="fake", session_port=sessions).start()
-    loop = threading.Thread(target=swarmd.run_until_stopped, daemon=True)
+    swarmhd = LocalSwarmd(state_dir, session="fake", session_port=sessions).start()
+    loop = threading.Thread(target=swarmhd.run_until_stopped, daemon=True)
     loop.start()
     try:
-        # 1. `swarm new` captures working_dir.
+        # 1. `swarmh new` captures working_dir.
         out = io.StringIO()
         code = cli_main(
             [
@@ -59,9 +59,9 @@ def test_local_swarmd_start_event_pump_and_agent_token_callback(
             out=out,
         )
         assert code == EXIT_OK
-        assert "swarm start run_real_wire" in out.getvalue()
+        assert "swarmh start run_real_wire" in out.getvalue()
 
-        # 2. `swarm start` proposes + approves objective & config and spawns both agents.
+        # 2. `swarmh start` proposes + approves objective & config and spawns both agents.
         start_out = io.StringIO()
         code = cli_main(
             [
@@ -92,11 +92,11 @@ def test_local_swarmd_start_event_pump_and_agent_token_callback(
         assert by_agent["bo"].cwd == str(work_dir.resolve())
 
         ada_env = sessions.spawn_env(by_agent["ada"].session_id)
-        assert ada_env["SWARM_STATE_DIR"] == str(state_dir.resolve())
-        assert ada_env["SWARM_AUTH_FILE"] == "agents/ada.token"
-        assert ada_env["SWARM_TOKEN"] == "agents/ada.token"
-        assert ada_env["SWARM_RUN_ID"] == "run_real_wire"
-        assert ada_env["SWARM_AGENT_ID"] == "ada"
+        assert ada_env["SWARMH_STATE_DIR"] == str(state_dir.resolve())
+        assert ada_env["SWARMH_AUTH_FILE"] == "agents/ada.token"
+        assert ada_env["SWARMH_TOKEN"] == "agents/ada.token"
+        assert ada_env["SWARMH_RUN_ID"] == "run_real_wire"
+        assert ada_env["SWARMH_AGENT_ID"] == "ada"
 
         # 3. Live session event pump populates session_id and live status in roster projection.
         def _roster_synced() -> bool:
@@ -117,7 +117,7 @@ def test_local_swarmd_start_event_pump_and_agent_token_callback(
         sessions.simulate_working(by_agent["ada"].session_id)
         assert _wait_until(
             lambda: (
-                swarmd.daemon.bus.state_store.projections(
+                swarmhd.daemon.bus.state_store.projections(
                     by_agent["ada"].run_id  # type: ignore[arg-type]
                 )
                 .roster.agents["ada"]
@@ -127,11 +127,11 @@ def test_local_swarmd_start_event_pump_and_agent_token_callback(
             timeout_s=3.0,
         )
 
-        # 4. Agent uses SWARM_AUTH_FILE alone (even if harness strips *TOKEN* env vars)
+        # 4. Agent uses SWARMH_AUTH_FILE alone (even if harness strips *TOKEN* env vars)
         #    and authenticates as `swarm_agent:ada`.
-        monkeypatch.setenv("SWARM_STATE_DIR", ada_env["SWARM_STATE_DIR"])
-        monkeypatch.delenv("SWARM_TOKEN", raising=False)
-        monkeypatch.setenv("SWARM_AUTH_FILE", ada_env["SWARM_AUTH_FILE"])
+        monkeypatch.setenv("SWARMH_STATE_DIR", ada_env["SWARMH_STATE_DIR"])
+        monkeypatch.delenv("SWARMH_TOKEN", raising=False)
+        monkeypatch.setenv("SWARMH_AUTH_FILE", ada_env["SWARMH_AUTH_FILE"])
         post_out = io.StringIO()
         code = cli_main(
             [
@@ -156,7 +156,7 @@ def test_local_swarmd_start_event_pump_and_agent_token_callback(
         assert (os.stat(token_file).st_mode & 0o777) == 0o600
 
         # 5. Terminating the run stops sessions cleanly.
-        monkeypatch.delenv("SWARM_AUTH_FILE", raising=False)
+        monkeypatch.delenv("SWARMH_AUTH_FILE", raising=False)
         term_out = io.StringIO()
         code = cli_main(
             [
@@ -176,9 +176,9 @@ def test_local_swarmd_start_event_pump_and_agent_token_callback(
         assert code == EXIT_OK
         assert sessions.list_sessions() == ()
     finally:
-        swarmd.stop()
+        swarmhd.stop()
         loop.join(timeout=3.0)
-        swarmd.close()
+        swarmhd.close()
 
 
 @pytest.mark.integration
@@ -190,11 +190,11 @@ def test_swarm_start_defaults_to_three_opencode_deepseek_and_supports_yaml_confi
     work_dir.mkdir()
     sessions = FakeSessionAdapter()
 
-    swarmd = LocalSwarmd(state_dir, session="fake", session_port=sessions).start()
-    loop = threading.Thread(target=swarmd.run_until_stopped, daemon=True)
+    swarmhd = LocalSwarmd(state_dir, session="fake", session_port=sessions).start()
+    loop = threading.Thread(target=swarmhd.run_until_stopped, daemon=True)
     loop.start()
     try:
-        # Default `swarm start <run>` launches 3 opencode agents with deepseek-flash-latest.
+        # Default `swarmh start <run>` launches 3 opencode agents with deepseek-flash-latest.
         assert (
             cli_main(
                 [
@@ -285,9 +285,9 @@ def test_swarm_start_defaults_to_three_opencode_deepseek_and_supports_yaml_confi
         assert yaml_roster["ds1"]["harness"] == "opencode"
         assert yaml_roster["c1"]["harness"] == "codex"
     finally:
-        swarmd.stop()
+        swarmhd.stop()
         loop.join(timeout=3.0)
-        swarmd.close()
+        swarmhd.close()
 
 
 @pytest.mark.integration
@@ -300,8 +300,8 @@ def test_default_rule_table_surfaces_supervised_approvals_and_status_counts(
     work_dir.mkdir()
     sessions = FakeSessionAdapter()
 
-    swarmd = LocalSwarmd(state_dir, session="fake", session_port=sessions).start()
-    loop = threading.Thread(target=swarmd.run_until_stopped, daemon=True)
+    swarmhd = LocalSwarmd(state_dir, session="fake", session_port=sessions).start()
+    loop = threading.Thread(target=swarmhd.run_until_stopped, daemon=True)
     loop.start()
     try:
         assert (
@@ -321,7 +321,7 @@ def test_default_rule_table_surfaces_supervised_approvals_and_status_counts(
             )
             == EXIT_OK
         )
-        # Default `swarm start` uses control_policy=rule_table and decision=majority.
+        # Default `swarmh start` uses control_policy=rule_table and decision=majority.
         assert (
             cli_main(
                 [
@@ -339,12 +339,12 @@ def test_default_rule_table_surfaces_supervised_approvals_and_status_counts(
         )
 
         # Agent 1 posts blackboard + hypothesis + candidate; agent 2 publishes ONLY a candidate
-        # (skipping hypothesis.add). Because `swarm start` defaults `require_hypothesis: false`,
+        # (skipping hypothesis.add). Because `swarmh start` defaults `require_hypothesis: false`,
         # phase.exit_condition_met still fires instead of deadlocking.
-        monkeypatch.setenv("SWARM_STATE_DIR", str(state_dir.resolve()))
-        monkeypatch.delenv("SWARM_TOKEN", raising=False)
+        monkeypatch.setenv("SWARMH_STATE_DIR", str(state_dir.resolve()))
+        monkeypatch.delenv("SWARMH_TOKEN", raising=False)
         for aid in ("opencode-1", "opencode-2"):
-            monkeypatch.setenv("SWARM_AUTH_FILE", f"agents/{aid}.token")
+            monkeypatch.setenv("SWARMH_AUTH_FILE", f"agents/{aid}.token")
             assert (
                 cli_main(
                     [
@@ -394,7 +394,7 @@ def test_default_rule_table_surfaces_supervised_approvals_and_status_counts(
                 )
                 == EXIT_OK
             )
-        monkeypatch.delenv("SWARM_AUTH_FILE", raising=False)
+        monkeypatch.delenv("SWARMH_AUTH_FILE", raising=False)
 
         # In supervised mode, rule_table reacts to phase.exit_condition_met and surfaces
         # pending approvals (`topology.reconfigure` and `interaction.switch`).
@@ -444,9 +444,9 @@ def test_default_rule_table_surfaces_supervised_approvals_and_status_counts(
         assert status["candidate_count"] == 2
         assert status["pending_approval_count"] == len(pending)
 
-        # Inject a health_watch deadline.reached tick and verify `swarm events` hides it by
-        # default while `swarm events --all` includes it.
-        from swarm_harness.core.domain import (
+        # Inject a health_watch deadline.reached tick and verify `swarmh events` hides it by
+        # default while `swarmh events --all` includes it.
+        from swarmh.core.domain import (
             Actor,
             ActorKind,
             CommandId,
@@ -456,7 +456,7 @@ def test_default_rule_table_surfaces_supervised_approvals_and_status_counts(
             RunId,
         )
 
-        swarmd.daemon.bus.dispatch(
+        swarmhd.daemon.bus.dispatch(
             Envelope(
                 envelope_id=EnvelopeId("env_hw_tick"),
                 command_id=CommandId("cmd_hw_tick"),
@@ -566,9 +566,9 @@ def test_default_rule_table_surfaces_supervised_approvals_and_status_counts(
         assert manual_status["control_policy"] is None
         assert "manual" in manual_status["control_mode"]
     finally:
-        swarmd.stop()
+        swarmhd.stop()
         loop.join(timeout=3.0)
-        swarmd.close()
+        swarmhd.close()
 
 
 @pytest.mark.integration
@@ -581,8 +581,8 @@ def test_adaptive_tie_breaker_transforms_to_synthesis_unanimity_and_escalates_on
     work_dir.mkdir()
     sessions = FakeSessionAdapter()
 
-    swarmd = LocalSwarmd(state_dir, session="fake", session_port=sessions).start()
-    loop = threading.Thread(target=swarmd.run_until_stopped, daemon=True)
+    swarmhd = LocalSwarmd(state_dir, session="fake", session_port=sessions).start()
+    loop = threading.Thread(target=swarmhd.run_until_stopped, daemon=True)
     loop.start()
     try:
         # --- Scenario A (supervised, matching real runs): majority tie -> synthesis
@@ -622,15 +622,15 @@ def test_adaptive_tie_breaker_transforms_to_synthesis_unanimity_and_escalates_on
             == EXIT_OK
         )
 
-        monkeypatch.setenv("SWARM_STATE_DIR", str(state_dir.resolve()))
-        monkeypatch.delenv("SWARM_TOKEN", raising=False)
+        monkeypatch.setenv("SWARMH_STATE_DIR", str(state_dir.resolve()))
+        monkeypatch.delenv("SWARMH_TOKEN", raising=False)
 
         def _as_agent(aid: str, *argv: str) -> None:
-            monkeypatch.setenv("SWARM_AUTH_FILE", f"agents/{aid}.token")
+            monkeypatch.setenv("SWARMH_AUTH_FILE", f"agents/{aid}.token")
             assert cli_main(["--no-autostart", *argv], out=io.StringIO()) == EXIT_OK
 
         def _pending(run_id: str) -> dict[str, dict[str, Any]]:
-            monkeypatch.delenv("SWARM_AUTH_FILE", raising=False)
+            monkeypatch.delenv("SWARMH_AUTH_FILE", raising=False)
             buf = io.StringIO()
             assert (
                 cli_main(
@@ -650,7 +650,7 @@ def test_adaptive_tie_breaker_transforms_to_synthesis_unanimity_and_escalates_on
             return result
 
         def _grant_all(run_id: str, *, only_primitives: set[str] | None = None) -> list[str]:
-            monkeypatch.delenv("SWARM_AUTH_FILE", raising=False)
+            monkeypatch.delenv("SWARMH_AUTH_FILE", raising=False)
             granted: list[str] = []
             for cid, item in sorted(_pending(run_id).items()):
                 prim = str(item.get("primitive", ""))
@@ -676,7 +676,7 @@ def test_adaptive_tie_breaker_transforms_to_synthesis_unanimity_and_escalates_on
             return granted
 
         def _status(run_id: str) -> dict[str, Any]:
-            monkeypatch.delenv("SWARM_AUTH_FILE", raising=False)
+            monkeypatch.delenv("SWARMH_AUTH_FILE", raising=False)
             buf = io.StringIO()
             assert (
                 cli_main(
@@ -852,7 +852,7 @@ def test_adaptive_tie_breaker_transforms_to_synthesis_unanimity_and_escalates_on
                 "--summary",
                 "x",
             )
-        monkeypatch.delenv("SWARM_AUTH_FILE", raising=False)
+        monkeypatch.delenv("SWARMH_AUTH_FILE", raising=False)
         # First failed decision (phase 2) -> switches to synthesis.
         assert (
             cli_main(
@@ -906,9 +906,9 @@ def test_adaptive_tie_breaker_transforms_to_synthesis_unanimity_and_escalates_on
         assert len(escalations) == 1
         assert "adaptive synthesis" in escalations[0]["reason"]
     finally:
-        swarmd.stop()
+        swarmhd.stop()
         loop.join(timeout=3.0)
-        swarmd.close()
+        swarmhd.close()
 
 
 @pytest.mark.integration
@@ -922,8 +922,8 @@ def test_concurrent_synthesis_race_and_distinct_author_exploration_resolve_clean
     work_dir.mkdir()
     sessions = FakeSessionAdapter()
 
-    swarmd = LocalSwarmd(state_dir, session="fake", session_port=sessions).start()
-    loop = threading.Thread(target=swarmd.run_until_stopped, daemon=True)
+    swarmhd = LocalSwarmd(state_dir, session="fake", session_port=sessions).start()
+    loop = threading.Thread(target=swarmhd.run_until_stopped, daemon=True)
     loop.start()
     try:
         assert (
@@ -965,15 +965,15 @@ def test_concurrent_synthesis_race_and_distinct_author_exploration_resolve_clean
             == EXIT_OK
         )
 
-        monkeypatch.setenv("SWARM_STATE_DIR", str(state_dir.resolve()))
-        monkeypatch.delenv("SWARM_TOKEN", raising=False)
+        monkeypatch.setenv("SWARMH_STATE_DIR", str(state_dir.resolve()))
+        monkeypatch.delenv("SWARMH_TOKEN", raising=False)
 
         def _as_agent(aid: str, *argv: str) -> None:
-            monkeypatch.setenv("SWARM_AUTH_FILE", f"agents/{aid}.token")
+            monkeypatch.setenv("SWARMH_AUTH_FILE", f"agents/{aid}.token")
             assert cli_main(["--no-autostart", *argv], out=io.StringIO()) == EXIT_OK
 
         def _status() -> dict[str, Any]:
-            monkeypatch.delenv("SWARM_AUTH_FILE", raising=False)
+            monkeypatch.delenv("SWARMH_AUTH_FILE", raising=False)
             buf = io.StringIO()
             assert (
                 cli_main(
@@ -1096,11 +1096,11 @@ def test_concurrent_synthesis_race_and_distinct_author_exploration_resolve_clean
             "--reason",
             "Missing Part 2 answer",
         )
-        from swarm_harness.core.domain import RunId
+        from swarmh.core.domain import RunId
 
         obj_directives = [
             ev
-            for ev in swarmd.daemon.bus.event_log.events(RunId("run_10_repro"))
+            for ev in swarmhd.daemon.bus.event_log.events(RunId("run_10_repro"))
             if ev.type == "agent.directive.sent"
             and ev.payload.get("agent_id") == "inkling"
             and "Missing Part 2 answer" in str(ev.payload.get("text", ""))
@@ -1120,9 +1120,37 @@ def test_concurrent_synthesis_race_and_distinct_author_exploration_resolve_clean
             "--parent-candidate-ids",
             '["cand-ds-1","cand-ergo-1","cand-inkling-1"]',
         )
-        # All 3 agents unanimously approve `cand-ergo-synth-1` -> admitted into Phase 4 targets,
-        # reaches unanimous quorum, passes unanimity, and auto-terminates cleanly!
-        for voter in ("inkling", "ergo", "ds"):
+        # A peer's approval of the first draft cannot count for the replacement revision.
+        _as_agent(
+            "ds",
+            "candidate.approve",
+            "--run",
+            "run_10_repro",
+            "--candidate-id",
+            "cand-ergo-synth-1",
+            "--revision",
+            "1",
+        )
+        _as_agent(
+            "ergo",
+            "candidate.publish",
+            "--run",
+            "run_10_repro",
+            "--candidate-id",
+            "cand-ergo-synth-1",
+            "--summary",
+            "Revised synthesis",
+        )
+        target = "--run run_10_repro --candidate-id cand-ergo-synth-1 --revision 2"
+        reviewers = [
+            ev.payload["agent_id"]
+            for ev in swarmhd.daemon.bus.event_log.events(RunId("run_10_repro"))
+            if ev.type == "agent.directive.sent"
+            and f"swarmh candidate.approve {target}" in ev.payload["text"]
+            and f"swarmh candidate.object {target}" in ev.payload["text"]
+        ]
+        assert sorted(reviewers) == ["ds", "ergo", "inkling"]
+        for voter in ("inkling", "ds"):
             _as_agent(
                 voter,
                 "candidate.approve",
@@ -1131,16 +1159,18 @@ def test_concurrent_synthesis_race_and_distinct_author_exploration_resolve_clean
                 "--candidate-id",
                 "cand-ergo-synth-1",
                 "--revision",
-                "1",
+                "2",
             )
+        assert _status()["status"] == "running"
+        _as_agent("ergo", "candidate.approve", *target.split())
         final = _status()
         assert final["status"] == "terminated"
         assert final["outcome"] == "accepted"
         assert final["selected_candidate_id"] == "cand-ergo-synth-1"
     finally:
-        swarmd.stop()
+        swarmhd.stop()
         loop.join(timeout=3.0)
-        swarmd.close()
+        swarmhd.close()
 
 
 @pytest.mark.integration
@@ -1154,8 +1184,8 @@ def test_killing_hung_agent_unblocks_independent_exploration_and_peer_review(
     work_dir.mkdir()
     sessions = FakeSessionAdapter()
 
-    swarmd = LocalSwarmd(state_dir, session="fake", session_port=sessions).start()
-    loop = threading.Thread(target=swarmd.run_until_stopped, daemon=True)
+    swarmhd = LocalSwarmd(state_dir, session="fake", session_port=sessions).start()
+    loop = threading.Thread(target=swarmhd.run_until_stopped, daemon=True)
     loop.start()
     try:
         assert (
@@ -1199,15 +1229,15 @@ def test_killing_hung_agent_unblocks_independent_exploration_and_peer_review(
             == EXIT_OK
         )
 
-        monkeypatch.setenv("SWARM_STATE_DIR", str(state_dir.resolve()))
-        monkeypatch.delenv("SWARM_TOKEN", raising=False)
+        monkeypatch.setenv("SWARMH_STATE_DIR", str(state_dir.resolve()))
+        monkeypatch.delenv("SWARMH_TOKEN", raising=False)
 
         def _as_agent(aid: str, *argv: str) -> None:
-            monkeypatch.setenv("SWARM_AUTH_FILE", f"agents/{aid}.token")
+            monkeypatch.setenv("SWARMH_AUTH_FILE", f"agents/{aid}.token")
             assert cli_main(["--no-autostart", *argv], out=io.StringIO()) == EXIT_OK
 
         def _status() -> dict[str, Any]:
-            monkeypatch.delenv("SWARM_AUTH_FILE", raising=False)
+            monkeypatch.delenv("SWARMH_AUTH_FILE", raising=False)
             buf = io.StringIO()
             assert (
                 cli_main(
@@ -1242,7 +1272,7 @@ def test_killing_hung_agent_unblocks_independent_exploration_and_peer_review(
         assert _status()["interaction_protocol"] == "independent_exploration"
 
         # Kill hung `ling` -> remaining 3/3 active agents already published -> Phase 2 peer_review!
-        monkeypatch.delenv("SWARM_AUTH_FILE", raising=False)
+        monkeypatch.delenv("SWARMH_AUTH_FILE", raising=False)
         assert (
             cli_main(
                 [
@@ -1281,7 +1311,7 @@ def test_killing_hung_agent_unblocks_independent_exploration_and_peer_review(
 
         # Kill hung `nemotron` -> remaining peer pool for `cand-ergo` is [ds] (1/1 approved),
         # so peer_review immediately reaches quorum -> majority accepts `cand-ergo` (2/2) -> done!
-        monkeypatch.delenv("SWARM_AUTH_FILE", raising=False)
+        monkeypatch.delenv("SWARMH_AUTH_FILE", raising=False)
         assert (
             cli_main(
                 [
@@ -1305,6 +1335,6 @@ def test_killing_hung_agent_unblocks_independent_exploration_and_peer_review(
         assert final["outcome"] == "accepted"
         assert final["selected_candidate_id"] == "cand-ergo"
     finally:
-        swarmd.stop()
+        swarmhd.stop()
         loop.join(timeout=3.0)
-        swarmd.close()
+        swarmhd.close()

@@ -8,8 +8,8 @@ from dataclasses import replace
 
 import pytest
 
-from swarm_harness.adapters.storage_memory import InMemoryLedgerAdapter
-from swarm_harness.core.domain import (
+from swarmh.adapters.storage_memory import InMemoryLedgerAdapter
+from swarmh.core.domain import (
     AdoptionRow,
     AdviceRequest,
     EvaluationRow,
@@ -20,7 +20,7 @@ from swarm_harness.core.domain import (
     RunLedgerEntry,
     RunRow,
 )
-from swarm_harness.core.learning import (
+from swarmh.core.learning import (
     DistillerConfig,
     PriorRetriever,
     RetrievalConfig,

@@ -8,8 +8,8 @@ from typing import Any
 
 import pytest
 
-from swarm_harness.adapters.storage_memory import InMemoryStorageAdapter
-from swarm_harness.core.domain import (
+from swarmh.adapters.storage_memory import InMemoryStorageAdapter
+from swarmh.core.domain import (
     Actor,
     ActorKind,
     Event,
@@ -17,7 +17,7 @@ from swarm_harness.core.domain import (
     PhaseId,
     RunId,
 )
-from swarm_harness.core.kernel import (
+from swarmh.core.kernel import (
     ReplayEngine,
     fold_events,
     load_projection_set,

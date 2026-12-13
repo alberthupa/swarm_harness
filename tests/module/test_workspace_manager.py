@@ -5,8 +5,8 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from swarm_harness.adapters.workspace_fake import FakeWorkspaceAdapter
-from swarm_harness.core.domain import (
+from swarmh.adapters.workspace_fake import FakeWorkspaceAdapter
+from swarmh.core.domain import (
     Actor,
     ActorKind,
     CommandId,
@@ -17,8 +17,8 @@ from swarm_harness.core.domain import (
     PrimitiveMode,
     RunId,
 )
-from swarm_harness.core.kernel import CommandBus
-from swarm_harness.core.planes.execution import WORKSPACE_MANAGER_PRINCIPAL, WorkspaceManager
+from swarmh.core.kernel import CommandBus
+from swarmh.core.planes.execution import WORKSPACE_MANAGER_PRINCIPAL, WorkspaceManager
 
 RUN = RunId("run_ws_module")
 USER = Actor(kind=ActorKind.USER, id="albert")

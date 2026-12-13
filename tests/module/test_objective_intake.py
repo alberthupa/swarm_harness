@@ -8,8 +8,8 @@ from typing import Any
 
 import pytest
 
-from swarm_harness.adapters.storage_sqlite import SqliteStorageAdapter
-from swarm_harness.core.domain import (
+from swarmh.adapters.storage_sqlite import SqliteStorageAdapter
+from swarmh.core.domain import (
     Actor,
     ActorKind,
     CommandId,
@@ -21,8 +21,8 @@ from swarm_harness.core.domain import (
     RunId,
     RunLifecycleState,
 )
-from swarm_harness.core.kernel import CommandBus, fold_events
-from swarm_harness.core.planes.control.objective_manager import ObjectiveManager
+from swarmh.core.kernel import CommandBus, fold_events
+from swarmh.core.planes.control.objective_manager import ObjectiveManager
 
 
 def _env(

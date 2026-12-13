@@ -14,7 +14,7 @@ from dataclasses import dataclass
 
 import pytest
 
-from swarm_harness.core.domain import (
+from swarmh.core.domain import (
     LABEL_SWARM_AGENT,
     LABEL_SWARM_HARNESS,
     LABEL_SWARM_RUN,

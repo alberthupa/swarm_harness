@@ -1,0 +1,17 @@
+id: participant
+version: "1"
+description: Built-in swarmh participant surface (MCP bridge + protocol guidance).
+mcp_servers:
+  swarmh:
+    command: swarmh-mcp
+    args: []
+    approval_mode: approve
+    env_vars:
+      - SWARMH_STATE_DIR
+      - SWARMH_AUTH_FILE
+      - SWARMH_TOKEN
+      - SWARMH_RUN_ID
+      - SWARMH_AGENT_ID
+      - PATH
+guidance:
+  - file: guidance/participant.md

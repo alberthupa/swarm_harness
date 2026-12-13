@@ -9,9 +9,9 @@ from pathlib import Path
 
 import pytest
 
-from swarm_harness.adapters.workspace_fake import FakeWorkspaceAdapter
-from swarm_harness.adapters.workspace_git import GitWorkspaceAdapter
-from swarm_harness.core.domain import RunId, WorkspacePort
+from swarmh.adapters.workspace_fake import FakeWorkspaceAdapter
+from swarmh.adapters.workspace_git import GitWorkspaceAdapter
+from swarmh.core.domain import RunId, WorkspacePort
 from tests.contract.workspace_conformance import (
     ALL_WORKSPACE_ASSERTIONS,
     GIT_ENV,

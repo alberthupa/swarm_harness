@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 
-from swarm_harness.core.domain import (
+from swarmh.core.domain import (
     CandidateId,
     EvalId,
     EvaluationRequest,

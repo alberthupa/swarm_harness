@@ -1,4 +1,4 @@
-"""Loopback web endpoint + web cockpit sibling against a real swarmd (M11-T1/T2, ADR 0021).
+"""Loopback web endpoint + web cockpit sibling against a real swarmhd (M11-T1/T2, ADR 0021).
 
 The web client is a *sibling* of the TUI: both talk to the same gateway with the same
 JSON-RPC messages. These tests pin that down from three sides: the same conversation gives
@@ -19,35 +19,35 @@ from typing import Any
 
 import pytest
 
-from swarm_harness.adapters.control_websocket import LoopbackWebServer
-from swarm_harness.clients.cli.main import main as swarm_main
-from swarm_harness.clients.cli.main import web_endpoint
-from swarm_harness.clients.tui import Cockpit
-from swarm_harness.core.daemon.serve import LocalSwarmd, web_static_dir
-from swarm_harness.sdk import RpcError, SwarmClient
-from swarm_harness.sdk.wire import UNAUTHENTICATED
+from swarmh.adapters.control_websocket import LoopbackWebServer
+from swarmh.clients.cli.main import main as swarm_main
+from swarmh.clients.cli.main import web_endpoint
+from swarmh.clients.tui import Cockpit
+from swarmh.core.daemon.serve import LocalSwarmd, web_static_dir
+from swarmh.sdk import RpcError, SwarmClient
+from swarmh.sdk.wire import UNAUTHENTICATED
 
 RUN = "run_web_01"
 
 
 @pytest.fixture
-def swarmd(tmp_path: Path) -> Iterator[LocalSwarmd]:
+def swarmhd(tmp_path: Path) -> Iterator[LocalSwarmd]:
     server = LocalSwarmd(tmp_path / "state", session="fake", web_port=0).start()
     yield server
     server.close()
 
 
-def _token(swarmd: LocalSwarmd) -> str:
-    return (swarmd.paths.tokens / "user.token").read_text(encoding="utf-8").strip()
+def _token(swarmhd: LocalSwarmd) -> str:
+    return (swarmhd.paths.tokens / "user.token").read_text(encoding="utf-8").strip()
 
 
-def _web(swarmd: LocalSwarmd, **kwargs: Any) -> SwarmClient:
-    assert swarmd.web is not None
-    return SwarmClient.connect_websocket(swarmd.web.ws_url, timeout=10, **kwargs)
+def _web(swarmhd: LocalSwarmd, **kwargs: Any) -> SwarmClient:
+    assert swarmhd.web is not None
+    return SwarmClient.connect_websocket(swarmhd.web.ws_url, timeout=10, **kwargs)
 
 
-def _unix(swarmd: LocalSwarmd) -> SwarmClient:
-    return SwarmClient.connect_unix(str(swarmd.paths.socket), token=_token(swarmd), timeout=10)
+def _unix(swarmhd: LocalSwarmd) -> SwarmClient:
+    return SwarmClient.connect_unix(str(swarmhd.paths.socket), token=_token(swarmhd), timeout=10)
 
 
 def _http(port: int, head: str) -> tuple[int, dict[str, str], bytes]:
@@ -63,10 +63,10 @@ def _http(port: int, head: str) -> tuple[int, dict[str, str], bytes]:
 
 
 def _get(
-    swarmd: LocalSwarmd, path: str, *, host: str | None = None
+    swarmhd: LocalSwarmd, path: str, *, host: str | None = None
 ) -> tuple[int, dict[str, str], bytes]:
-    assert swarmd.web is not None
-    port = swarmd.web.port
+    assert swarmhd.web is not None
+    port = swarmhd.web.port
     return _http(port, f"GET {path} HTTP/1.1\r\nHost: {host or f'127.0.0.1:{port}'}\r\n\r\n")
 
 
@@ -87,13 +87,13 @@ def _strip_ids(value: Any) -> Any:
 
 
 @pytest.mark.integration
-def test_same_conversation_gives_same_answers_on_both_transports(swarmd: LocalSwarmd) -> None:
-    with _unix(swarmd) as unix:
+def test_same_conversation_gives_same_answers_on_both_transports(swarmhd: LocalSwarmd) -> None:
+    with _unix(swarmhd) as unix:
         unix.submit(RUN, "run.create", {"aim": "sibling transports"})
         unix.submit(RUN, "hypothesis.add", {"hypothesis_id": "h1", "statement": "s"})
     probe_env = {"run_id": RUN, "primitive": "run.pause", "params": {}}
     conversation: list[tuple[str, dict[str, Any]]] = [
-        ("session.hello", {"token": _token(swarmd)}),
+        ("session.hello", {"token": _token(swarmhd)}),
         ("registry.describe", {}),
         ("runs.list", {}),
         ("run.snapshot", {"run_id": RUN}),
@@ -105,31 +105,31 @@ def test_same_conversation_gives_same_answers_on_both_transports(swarmd: LocalSw
         ("tools/list", {}),
     ]
     answers: dict[str, list[Any]] = {}
-    for label, client in (("unix", _unix(swarmd)), ("web", _web(swarmd))):
+    for label, client in (("unix", _unix(swarmhd)), ("web", _web(swarmhd))):
         with client:
             answers[label] = [_strip_ids(client.call(m, p)) for m, p in conversation]
     assert answers["unix"] == answers["web"]
 
 
 @pytest.mark.integration
-def test_websocket_requires_hello_like_the_socket(swarmd: LocalSwarmd) -> None:
-    with _web(swarmd) as client:
+def test_websocket_requires_hello_like_the_socket(swarmhd: LocalSwarmd) -> None:
+    with _web(swarmhd) as client:
         with pytest.raises(RpcError) as exc:
             client.submit(RUN, "run.create", {"aim": "no token"})
         assert exc.value.code == UNAUTHENTICATED
         with pytest.raises(RpcError) as exc:
             client.hello("wrong-token")
         assert exc.value.code == UNAUTHENTICATED
-        client.hello(_token(swarmd))
+        client.hello(_token(swarmhd))
         assert client.submit(RUN, "run.create", {"aim": "now ok"})["status"] == "accepted"
-    assert [r["run_id"] for r in _unix(swarmd).runs()] == [RUN]
+    assert [r["run_id"] for r in _unix(swarmhd).runs()] == [RUN]
 
 
 @pytest.mark.integration
-def test_stream_attach_and_exact_reconnect_over_websocket(swarmd: LocalSwarmd) -> None:
-    with _unix(swarmd) as writer:
+def test_stream_attach_and_exact_reconnect_over_websocket(swarmhd: LocalSwarmd) -> None:
+    with _unix(swarmhd) as writer:
         writer.submit(RUN, "run.create", {"aim": "stream"})
-        web = _web(swarmd, token=_token(swarmd))
+        web = _web(swarmhd, token=_token(swarmhd))
         sub = web.subscribe(RUN)
         assert sub.snapshot_seq == 1
         assert sub.snapshot is not None and sub.snapshot["run_state"]["aim"] == "stream"
@@ -141,7 +141,7 @@ def test_stream_attach_and_exact_reconnect_over_websocket(swarmd: LocalSwarmd) -
 
         for i in range(3, 6):  # events committed while it is away
             writer.submit(RUN, "hypothesis.add", {"hypothesis_id": f"h{i}", "statement": "s"})
-        again = _web(swarmd, token=_token(swarmd))
+        again = _web(swarmhd, token=_token(swarmhd))
         resumed = again.subscribe(RUN, after_seq=seen[-1])
         assert resumed.snapshot is None
         missed = [resumed.next()["seq"] for _ in range(3)]
@@ -152,11 +152,11 @@ def test_stream_attach_and_exact_reconnect_over_websocket(swarmd: LocalSwarmd) -
 
 
 @pytest.mark.integration
-def test_cockpit_tui_controller_runs_unchanged_over_websocket(swarmd: LocalSwarmd) -> None:
+def test_cockpit_tui_controller_runs_unchanged_over_websocket(swarmhd: LocalSwarmd) -> None:
     """The strongest sibling check: the TUI's own controller, fed by a WebSocket client."""
-    with _unix(swarmd) as writer:
+    with _unix(swarmhd) as writer:
         writer.submit(RUN, "run.create", {"aim": "tui over ws", "approval_mode": "manual"})
-        cockpit = Cockpit(_web(swarmd, token=_token(swarmd)), RUN)
+        cockpit = Cockpit(_web(swarmhd, token=_token(swarmhd)), RUN)
         cockpit.start()
         assert cockpit.vm.run_state["aim"] == "tui over ws"
         writer.submit(RUN, "hypothesis.add", {"hypothesis_id": "h1", "statement": "s"})
@@ -188,24 +188,24 @@ def test_shutdown_over_websocket_is_user_only_and_replies_first(tmp_path: Path) 
 
 
 @pytest.mark.integration
-def test_cross_site_origins_and_foreign_hosts_are_refused(swarmd: LocalSwarmd) -> None:
-    assert swarmd.web is not None
-    port = swarmd.web.port
+def test_cross_site_origins_and_foreign_hosts_are_refused(swarmhd: LocalSwarmd) -> None:
+    assert swarmhd.web is not None
+    port = swarmhd.web.port
     for origin in ("https://evil.example", "http://127.0.0.1:1", "null", f"http://evil:{port}"):
         with pytest.raises(ConnectionError, match="403"):
-            SwarmClient.connect_websocket(swarmd.web.ws_url, origin=origin, timeout=5)
+            SwarmClient.connect_websocket(swarmhd.web.ws_url, origin=origin, timeout=5)
     for own in (f"http://127.0.0.1:{port}", f"http://localhost:{port}"):
-        with SwarmClient.connect_websocket(swarmd.web.ws_url, origin=own, timeout=5) as ok:
-            assert ok.hello(_token(swarmd))["actor"]["kind"] == "user"
+        with SwarmClient.connect_websocket(swarmhd.web.ws_url, origin=own, timeout=5) as ok:
+            assert ok.hello(_token(swarmhd))["actor"]["kind"] == "user"
     # DNS rebinding: a page served under another name never gets an answer.
-    assert _get(swarmd, "/", host=f"attacker.example:{port}")[0] == 403
-    assert _get(swarmd, "/", host="127.0.0.1:1")[0] == 403
+    assert _get(swarmhd, "/", host=f"attacker.example:{port}")[0] == 403
+    assert _get(swarmhd, "/", host="127.0.0.1:1")[0] == 403
 
 
 @pytest.mark.integration
-def test_upgrade_requests_must_be_well_formed(swarmd: LocalSwarmd) -> None:
-    assert swarmd.web is not None
-    port = swarmd.web.port
+def test_upgrade_requests_must_be_well_formed(swarmhd: LocalSwarmd) -> None:
+    assert swarmhd.web is not None
+    port = swarmhd.web.port
     host = f"Host: 127.0.0.1:{port}\r\n"
     assert _http(port, f"GET /rpc HTTP/1.1\r\n{host}\r\n")[0] == 426
     no_key = f"GET /rpc HTTP/1.1\r\n{host}Upgrade: websocket\r\nSec-WebSocket-Version: 13\r\n\r\n"
@@ -215,20 +215,29 @@ def test_upgrade_requests_must_be_well_formed(swarmd: LocalSwarmd) -> None:
 
 
 @pytest.mark.integration
-def test_web_endpoint_binds_ipv4_loopback_only(swarmd: LocalSwarmd) -> None:
+def test_web_endpoint_binds_ipv4_loopback_only(swarmhd: LocalSwarmd) -> None:
     for host in ("0.0.0.0", "192.168.1.10", "::1", "::"):
         with pytest.raises(ValueError, match="loopback"):
-            LoopbackWebServer(swarmd.gateway, host=host)
+            LoopbackWebServer(swarmhd.gateway, host=host)
 
 
 @pytest.mark.integration
 def test_run_plan_resolves_a_launch_like_swarm_start_and_a_web_client_can_run_it(
-    swarmd: LocalSwarmd,
+    swarmhd: LocalSwarmd,
 ) -> None:
-    """The browser launches a run with the plan swarmd resolves: the CLI's primitives, in order."""
+    """The browser launches a run with the plan swarmhd resolves: the CLI's primitives, in order."""
     yaml_doc = "count: 2\nharness: codex\ncontrol_policy: none\n"
-    with _web(swarmd, token=_token(swarmd)) as web:
-        plan = web.plan_start(run_id=RUN, aim="plan me", working_dir="/w", config_text=yaml_doc)
+    with _web(swarmhd, token=_token(swarmhd)) as web:
+        plan = web.plan_start(
+            run_id=RUN,
+            aim="plan me",
+            working_dir="/w",
+            config_text=yaml_doc,
+            overrides={"bypass_permissions": True},
+        )
+        assert all(
+            a["options"]["permission_profile"] == "full_access" for a in plan["config"]["agents"]
+        )
         assert plan["statement"] == "plan me"
         assert [a["agent_id"] for a in plan["config"]["agents"]] == ["codex-1", "codex-2"]
         choices = plan["choices"]
@@ -236,7 +245,7 @@ def test_run_plan_resolves_a_launch_like_swarm_start_and_a_web_client_can_run_it
         assert "mesh" in choices["topologies"] and "majority" in choices["decisions"]
         assert "peer_review" in choices["interactions"]
         assert "rule_table" in choices["control_policies"]
-        assert choices["default_working_dir"] == str(swarmd.paths.state_dir.parent)
+        assert choices["default_working_dir"] == str(swarmhd.paths.state_dir.parent)
         assert web.runs() == [], "planning creates and changes nothing"
         with pytest.raises(RpcError) as exc:
             web.plan_start(run_id=RUN, overrides={"count": 0})
@@ -305,22 +314,22 @@ def test_restarted_swarmd_ends_runs_whose_agent_sessions_are_all_gone(
 
 
 @pytest.mark.integration
-def test_static_cockpit_is_served_read_only_with_a_strict_csp(swarmd: LocalSwarmd) -> None:
-    status, headers, body = _get(swarmd, "/")
+def test_static_cockpit_is_served_read_only_with_a_strict_csp(swarmhd: LocalSwarmd) -> None:
+    status, headers, body = _get(swarmhd, "/")
     assert status == 200
     assert body == (web_static_dir() / "index.html").read_bytes()
     assert headers["content-type"].startswith("text/html")
     csp = headers["content-security-policy"]
     assert "default-src 'none'" in csp and "script-src 'self'" in csp
     assert "frame-ancestors 'none'" in csp
-    assert f"ws://127.0.0.1:{swarmd.web.port if swarmd.web else 0}" in csp
+    assert f"ws://127.0.0.1:{swarmhd.web.port if swarmhd.web else 0}" in csp
     assert headers["x-content-type-options"] == "nosniff"
     assert headers["cache-control"] == "no-store"
 
-    status, headers, body = _get(swarmd, "/app.js")
+    status, headers, body = _get(swarmhd, "/app.js")
     assert status == 200 and "javascript" in headers["content-type"]
     assert body == (web_static_dir() / "app.js").read_bytes()
-    assert _get(swarmd, "/style.css")[0] == 200
+    assert _get(swarmhd, "/style.css")[0] == 200
 
 
 @pytest.mark.integration
@@ -337,8 +346,8 @@ def test_static_cockpit_is_served_read_only_with_a_strict_csp(swarmd: LocalSwarm
         "/..\\..\\index.html",
     ],
 )
-def test_static_server_refuses_anything_but_shipped_assets(swarmd: LocalSwarmd, path: str) -> None:
-    assert _get(swarmd, path)[0] == 404
+def test_static_server_refuses_anything_but_shipped_assets(swarmhd: LocalSwarmd, path: str) -> None:
+    assert _get(swarmhd, path)[0] == 404
 
 
 @pytest.mark.integration
@@ -355,12 +364,12 @@ def test_web_info_file_is_published_and_removed(tmp_path: Path) -> None:
 
 
 @pytest.mark.integration
-def test_swarm_web_prints_a_tokened_url_for_a_running_swarmd(swarmd: LocalSwarmd) -> None:
+def test_swarm_web_prints_a_tokened_url_for_a_running_swarmd(swarmhd: LocalSwarmd) -> None:
     out = io.StringIO()
     code = swarm_main(
         [
             "--state-dir",
-            str(swarmd.paths.state_dir),
+            str(swarmhd.paths.state_dir),
             "--no-autostart",
             "web",
             "--no-open",
@@ -370,11 +379,11 @@ def test_swarm_web_prints_a_tokened_url_for_a_running_swarmd(swarmd: LocalSwarmd
         out=out,
     )
     assert code == 0
-    assert swarmd.web is not None
+    assert swarmhd.web is not None
     url = out.getvalue().strip()
-    assert url.startswith(swarmd.web.url + "#token=")
+    assert url.startswith(swarmhd.web.url + "#token=")
     assert url.endswith(f"&run={RUN}")
-    assert _token(swarmd) in url
+    assert _token(swarmhd) in url
 
 
 @pytest.mark.integration

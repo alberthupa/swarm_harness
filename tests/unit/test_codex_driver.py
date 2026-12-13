@@ -8,13 +8,13 @@ from pathlib import Path
 
 import pytest
 
-from swarm_harness.adapters.harness_codex import (
+from swarmh.adapters.harness_codex import (
     CODEX_DEFAULT_EFFORT,
     CODEX_DEFAULT_MODEL,
     CodexHarnessDriver,
     CodexTrustJournal,
 )
-from swarm_harness.core.domain import (
+from swarmh.core.domain import (
     LABEL_SWARM_AGENT,
     LABEL_SWARM_HARNESS,
     LABEL_SWARM_RUN,
@@ -113,7 +113,7 @@ def test_codex_driver_permission_profiles_mcp_and_validation(tmp_path: Path) -> 
             model="o3",
             effort="xhigh",
             permission_profile="read_only",
-            mcp_config={"command": "swarm-agent-mcp", "args": ["--agent", "reviewer"]},
+            mcp_config={"command": "swarmh-mcp", "args": ["--agent", "reviewer"]},
             system_prompt="Review strictly.",
             extra_options={"no_alt_screen": True},
         )
@@ -123,8 +123,8 @@ def test_codex_driver_permission_profiles_mcp_and_validation(tmp_path: Path) -> 
     assert "--no-daemon" in argv
     assert "--model" in argv and argv[argv.index("--model") + 1] == "o3"
     assert 'model_reasoning_effort="xhigh"' in argv
-    assert 'mcp_servers.swarm.command="swarm-agent-mcp"' in argv
-    assert 'mcp_servers.swarm.args=["--agent", "reviewer"]' in argv
+    assert 'mcp_servers.swarmh.command="swarmh-mcp"' in argv
+    assert 'mcp_servers.swarmh.args=["--agent", "reviewer"]' in argv
     assert 'developer_instructions="Review strictly."' in argv
     assert "--no-alt-screen" in argv
     assert "--sandbox" in argv and argv[argv.index("--sandbox") + 1] == "read-only"
@@ -248,10 +248,10 @@ def test_trust_journal_startup_reconciliation_cleans_dead_pids_and_orphans(
 
     # Inject an orphaned managed block simulating a crash between config write and journal write.
     orphan_block = (
-        "\n# >>> swarm-harness-trust:deadbeef12345678\n"
+        "\n# >>> swarmh-trust:deadbeef12345678\n"
         '[projects."/tmp/orphaned_ws"]\n'
         'trust_level = "trusted"\n'
-        "# <<< swarm-harness-trust:deadbeef12345678\n"
+        "# <<< swarmh-trust:deadbeef12345678\n"
     )
     with (codex_home / "config.toml").open("a", encoding="utf-8") as fh:
         fh.write(orphan_block)

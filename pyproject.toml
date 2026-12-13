@@ -3,7 +3,7 @@ requires = ["hatchling==1.33.0"]
 build-backend = "hatchling.build"
 
 [project]
-name = "swarm-harness"
+name = "swarmh"
 version = "0.1.0"
 description = "Hexagonal outer-loop runtime for heterogeneous coding-agent swarms"
 readme = "README.md"
@@ -38,8 +38,9 @@ Source = "https://github.com/alberthupa/swarm_harness"
 Changelog = "https://github.com/alberthupa/swarm_harness/blob/main/CHANGELOG.md"
 
 [project.scripts]
-swarm = "swarm_harness.clients.cli.main:main"
-swarmd = "swarm_harness.core.daemon.serve:main"
+swarmh = "swarmh.clients.cli.main:main"
+swarmhd = "swarmh.core.daemon.serve:main"
+swarmh-mcp = "swarmh.clients.agent_tool:main"
 
 [project.optional-dependencies]
 analytics = [
@@ -58,10 +59,10 @@ dev = [
 ]
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/swarm_harness"]
+packages = ["src/swarmh"]
 
 [tool.hatch.build.targets.wheel.force-include]
-"primitives.yaml" = "swarm_harness/primitives.yaml"
+"primitives.yaml" = "swarmh/primitives.yaml"
 
 [tool.hatch.build.targets.sdist]
 exclude = [
@@ -90,7 +91,7 @@ select = [
 ]
 
 [tool.ruff.lint.isort]
-known-first-party = ["swarm_harness", "scripts"]
+known-first-party = ["swarmh", "scripts"]
 
 [tool.ruff.format]
 quote-style = "double"

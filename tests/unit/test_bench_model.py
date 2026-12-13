@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 
-from swarm_harness.core.learning import (
+from swarmh.core.learning import (
     BenchRecord,
     BenchSuite,
     BenchSuiteError,
@@ -17,7 +17,7 @@ from swarm_harness.core.learning import (
     promotions_for,
     simulate_candidates,
 )
-from swarm_harness.presets import available_bench_suites, load_bench_suite
+from swarmh.presets import available_bench_suites, load_bench_suite
 
 
 def _suite() -> dict[str, Any]:

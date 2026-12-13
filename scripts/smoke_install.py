@@ -5,12 +5,12 @@ Usage: `python scripts/smoke_install.py [DIST_DIR_OR_WHEEL]` (default `dist/`).
 What it proves, on the host OS it runs on, with no harness and no `hc` (fake session):
 
 1. the wheel installs into a clean venv with its declared dependencies;
-2. the `swarm` and `swarmd` console scripts start;
-3. `swarm daemon start --web-port 0` brings swarmd up (socket + loopback web endpoint);
+2. the `swarmh` and `swarmhd` console scripts start;
+3. `swarmh daemon start --web-port 0` brings swarmhd up (socket + loopback web endpoint);
 4. a run can be created and listed through the CLI;
-5. `swarm web --no-open` prints a tokened URL whose page and assets are served;
-6. the installed SDK talks to swarmd over the WebSocket with the same API;
-7. `swarm daemon stop` shuts it down.
+5. `swarmh web --no-open` prints a tokened URL whose page and assets are served;
+6. the installed SDK talks to swarmhd over the WebSocket with the same API;
+7. `swarmh daemon stop` shuts it down.
 
 The CI `package` job and the release workflow run it; `docs/runbooks/install.md` mirrors it.
 """
@@ -31,7 +31,7 @@ from pathlib import Path
 RUN_ID = "run_install_smoke"
 _SDK_PROBE = """
 import json, sys
-from swarm_harness.sdk import SwarmClient
+from swarmh.sdk import SwarmClient
 info = json.load(open(sys.argv[1]))
 token = open(sys.argv[2]).read().strip()
 with SwarmClient.connect_websocket(info["ws_url"], token=token) as client:
@@ -46,9 +46,9 @@ class SmokeError(Exception):
 def _find_wheel(target: Path) -> Path:
     if target.is_file() and target.suffix == ".whl":
         return target
-    wheels = sorted(target.glob("swarm_harness-*.whl"))
+    wheels = sorted(target.glob("swarmh-*.whl"))
     if not wheels:
-        raise SmokeError(f"no swarm_harness wheel in {target} (run `task package` first)")
+        raise SmokeError(f"no swarmh wheel in {target} (run `task package` first)")
     return wheels[-1]
 
 
@@ -69,8 +69,8 @@ def smoke(wheel: Path, work: Path) -> None:
     venv = work / "venv"
     bindir = venv / ("Scripts" if os.name == "nt" else "bin")
     python = bindir / "python"
-    swarm = str(bindir / "swarm")
-    swarmd = str(bindir / "swarmd")
+    swarmh = str(bindir / "swarmh")
+    swarmhd = str(bindir / "swarmhd")
     state = work / "state"
 
     _step(f"create venv at {venv}")
@@ -82,23 +82,23 @@ def smoke(wheel: Path, work: Path) -> None:
         _run([str(python), "-m", "pip", "install", "--quiet", str(wheel)])
 
     _step("console scripts start")
-    _run([swarm, "--help"])
-    _run([swarmd, "--help"])
-    if "run.create" not in _run([swarm, "help"]):
-        raise SmokeError("`swarm help` does not list the registry's primitives")
+    _run([swarmh, "--help"])
+    _run([swarmhd, "--help"])
+    if "run.create" not in _run([swarmh, "help"]):
+        raise SmokeError("`swarmh help` does not list the registry's primitives")
 
-    base = [swarm, "--state-dir", str(state), "--session", "fake"]
-    env = {k: v for k, v in os.environ.items() if not k.startswith("SWARM_")}
-    _step("swarm daemon start --web-port 0")
+    base = [swarmh, "--state-dir", str(state), "--session", "fake"]
+    env = {k: v for k, v in os.environ.items() if not k.startswith("SWARMH_")}
+    _step("swarmh daemon start --web-port 0")
     _run([*base, "daemon", "start", "--web-port", "0"], env=env)
     try:
         _step("create and list a run")
         _run([*base, "--no-autostart", "new", "install smoke", "--run-id", RUN_ID], env=env)
         runs = json.loads(_run([*base, "--no-autostart", "--json", "runs"], env=env))
         if RUN_ID not in json.dumps(runs):
-            raise SmokeError(f"`swarm runs` does not list {RUN_ID}: {runs}")
+            raise SmokeError(f"`swarmh runs` does not list {RUN_ID}: {runs}")
 
-        _step("swarm web --no-open")
+        _step("swarmh web --no-open")
         url = _run([*base, "--no-autostart", "web", "--no-open", "--run", RUN_ID], env=env)
         page_url = url.strip().split("#", 1)[0]
         if "#token=" not in url or not page_url.startswith("http://127.0.0.1:"):
@@ -121,13 +121,13 @@ def smoke(wheel: Path, work: Path) -> None:
         if RUN_ID not in out:
             raise SmokeError(f"WebSocket runs.list does not list {RUN_ID}: {out!r}")
     finally:
-        _step("swarm daemon stop")
+        _step("swarmh daemon stop")
         _run([*base, "daemon", "stop"], env=env, ok=False)
     deadline = time.monotonic() + 10
-    while (state / "swarmd.sock").exists() and time.monotonic() < deadline:
+    while (state / "swarmhd.sock").exists() and time.monotonic() < deadline:
         time.sleep(0.1)
-    if (state / "swarmd.sock").exists():
-        raise SmokeError("swarmd did not stop")
+    if (state / "swarmhd.sock").exists():
+        raise SmokeError("swarmhd did not stop")
     _step("OK")
 
 

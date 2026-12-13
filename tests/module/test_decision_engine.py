@@ -6,7 +6,7 @@ from typing import Any
 
 import pytest
 
-from swarm_harness.core.domain import (
+from swarmh.core.domain import (
     Actor,
     ActorKind,
     CommandId,
@@ -16,13 +16,13 @@ from swarm_harness.core.domain import (
     PrimitiveMode,
     RunId,
 )
-from swarm_harness.core.kernel import CommandBus, KernelScheduler, PluginRegistry
-from swarm_harness.core.planes.control.decision_engine import DecisionEngine
-from swarm_harness.core.planes.execution.router import MessageRouter
-from swarm_harness.core.planes.execution.shared_state import SharedStateService
-from swarm_harness.core.planes.execution.topology import TopologyService
-from swarm_harness.plugins.decision import create_builtin_decision_plugins
-from swarm_harness.plugins.topology import create_v1_topology_plugins
+from swarmh.core.kernel import CommandBus, KernelScheduler, PluginRegistry
+from swarmh.core.planes.control.decision_engine import DecisionEngine
+from swarmh.core.planes.execution.router import MessageRouter
+from swarmh.core.planes.execution.shared_state import SharedStateService
+from swarmh.core.planes.execution.topology import TopologyService
+from swarmh.plugins.decision import create_builtin_decision_plugins
+from swarmh.plugins.topology import create_v1_topology_plugins
 
 
 def _env(
@@ -55,7 +55,7 @@ def test_decision_engine_enforces_truth_wins_invariant_at_core_and_plugin() -> N
 
     # Register a minimal evaluation.completed handler for this control-plane module test
     # (full EvaluationGateway arrives in M5-T5).
-    from swarm_harness.core.kernel import CommandContext, EmittedEvent, HandlerOutput
+    from swarmh.core.kernel import CommandContext, EmittedEvent, HandlerOutput
 
     def _stub_eval_completed(ctx: CommandContext) -> HandlerOutput:
         p = dict(ctx.envelope.params)

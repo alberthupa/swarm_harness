@@ -17,12 +17,12 @@ from typing import Any
 
 import pytest
 
-from swarm_harness.adapters.harness_fake import FakeHarnessDriver
-from swarm_harness.adapters.session_fake import FakeSessionAdapter
-from swarm_harness.adapters.storage_sqlite import SqliteStorageAdapter
-from swarm_harness.adapters.workspace_git import GitWorkspaceAdapter
-from swarm_harness.core.daemon import SwarmDaemon
-from swarm_harness.core.domain import (
+from swarmh.adapters.harness_fake import FakeHarnessDriver
+from swarmh.adapters.session_fake import FakeSessionAdapter
+from swarmh.adapters.storage_sqlite import SqliteStorageAdapter
+from swarmh.adapters.workspace_git import GitWorkspaceAdapter
+from swarmh.core.daemon import SwarmDaemon
+from swarmh.core.domain import (
     Actor,
     ActorKind,
     CommandId,
@@ -34,7 +34,7 @@ from swarm_harness.core.domain import (
     RunId,
     RunProjectionSet,
 )
-from swarm_harness.core.kernel import fold_events
+from swarmh.core.kernel import fold_events
 from tests.contract.workspace_conformance import make_fixture_repo
 
 RUN = RunId("run_m9_fork")

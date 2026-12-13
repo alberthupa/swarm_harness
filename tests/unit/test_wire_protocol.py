@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from swarm_harness.sdk.wire import (
+from swarmh.sdk.wire import (
     MAX_FRAME_BYTES,
     FrameDecoder,
     WireError,

@@ -6,12 +6,12 @@ import re
 import sys
 from pathlib import Path
 
-from swarm_harness.core.domain.registry import ParamSchema, ParamType, PrimitiveSpec
-from swarm_harness.core.kernel.registry import PrimitiveRegistry, load_primitive_registry
+from swarmh.core.domain.registry import ParamSchema, ParamType, PrimitiveSpec
+from swarmh.core.kernel.registry import PrimitiveRegistry, load_primitive_registry
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_YAML = REPO_ROOT / "primitives.yaml"
-DEFAULT_OUTPUT = REPO_ROOT / "src" / "swarm_harness" / "core" / "domain" / "generated_primitives.py"
+DEFAULT_OUTPUT = REPO_ROOT / "src" / "swarmh" / "core" / "domain" / "generated_primitives.py"
 
 
 def _to_pascal_case(primitive_name: str) -> str:

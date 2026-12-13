@@ -6,7 +6,7 @@ from typing import Any
 
 import pytest
 
-from swarm_harness.core.domain import (
+from swarmh.core.domain import (
     Actor,
     ActorKind,
     CommandId,
@@ -17,8 +17,8 @@ from swarm_harness.core.domain import (
     PrimitiveMode,
     RunId,
 )
-from swarm_harness.core.kernel import CommandBus, KernelScheduler, ManualClock
-from swarm_harness.core.planes.control.objective_manager import ObjectiveManager
+from swarmh.core.kernel import CommandBus, KernelScheduler, ManualClock
+from swarmh.core.planes.control.objective_manager import ObjectiveManager
 
 
 def _env(

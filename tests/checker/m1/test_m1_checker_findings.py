@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import pytest
 
-from swarm_harness.core.domain import (
+from swarmh.core.domain import (
     Actor,
     ActorKind,
     CommandId,
@@ -20,7 +20,7 @@ from swarm_harness.core.domain import (
     PrimitiveMode,
     RunId,
 )
-from swarm_harness.core.kernel import CommandBus
+from swarmh.core.kernel import CommandBus
 
 # M1-T7 / arch §8.3: internal primitives are callable only by the CORRESPONDING
 # service principal. An unrelated service principal must be rejected.

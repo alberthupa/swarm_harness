@@ -8,11 +8,11 @@ from pathlib import Path
 
 import pytest
 
-from swarm_harness.adapters.harness_fake import FakeHarnessDriver
-from swarm_harness.adapters.health_fake import FakeHealthChecker
-from swarm_harness.adapters.health_local import LocalHealthChecker, directory_fingerprint
-from swarm_harness.adapters.session_fake import FakeSessionAdapter, FakeSessionScript, FakeTurnStep
-from swarm_harness.core.domain import (
+from swarmh.adapters.harness_fake import FakeHarnessDriver
+from swarmh.adapters.health_fake import FakeHealthChecker
+from swarmh.adapters.health_local import LocalHealthChecker, directory_fingerprint
+from swarmh.adapters.session_fake import FakeSessionAdapter, FakeSessionScript, FakeTurnStep
+from swarmh.core.domain import (
     Actor,
     ActorKind,
     CheckStatus,
@@ -32,8 +32,8 @@ from swarm_harness.core.domain import (
     pairing_key,
     preflight_cache_key,
 )
-from swarm_harness.core.kernel import CommandBus
-from swarm_harness.core.planes.execution import HealthMonitor
+from swarmh.core.kernel import CommandBus
+from swarmh.core.planes.execution import HealthMonitor
 
 RUN = RunId("run_unit_pf")
 

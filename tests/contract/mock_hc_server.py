@@ -15,7 +15,7 @@ import time
 from dataclasses import dataclass, field
 from typing import Any, BinaryIO
 
-from swarm_harness.adapters.session_hc.protocol import (
+from swarmh.adapters.session_hc.protocol import (
     CHANNEL_RPC,
     FRAME_HEADER,
     FRAME_KIND_DATA,

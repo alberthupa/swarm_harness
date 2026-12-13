@@ -1,0 +1,2847 @@
+{
+  "primitives": [
+    {
+      "allow_additional_params": false,
+      "category": "run",
+      "default_permissions": {
+        "operator": "allow",
+        "policy": "deny",
+        "service": "deny",
+        "swarm_agent": "deny",
+        "user": "allow"
+      },
+      "description": "Create a new swarm run from an initial aim.",
+      "internal_only": false,
+      "name": "run.create",
+      "params": [
+        {
+          "description": "Short user aim that initiates the run.",
+          "name": "aim",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "description": "Initial approval mode (defaults to supervised).",
+          "enum": [
+            "autonomous",
+            "supervised",
+            "manual"
+          ],
+          "name": "approval_mode",
+          "required": false,
+          "type": "string"
+        },
+        {
+          "name": "working_dir",
+          "required": false,
+          "type": "string"
+        },
+        {
+          "name": "budget",
+          "required": false,
+          "type": "object"
+        },
+        {
+          "name": "metadata",
+          "required": false,
+          "type": "object"
+        }
+      ],
+      "read_only": false,
+      "structural": true
+    },
+    {
+      "allow_additional_params": false,
+      "category": "run",
+      "default_permissions": {
+        "operator": "allow",
+        "policy": "by_mode",
+        "service": "deny",
+        "swarm_agent": "by_mode",
+        "user": "allow"
+      },
+      "description": "Pause an active run and quiesce agent sessions.",
+      "internal_only": false,
+      "name": "run.pause",
+      "params": [
+        {
+          "name": "reason",
+          "required": false,
+          "type": "string"
+        }
+      ],
+      "read_only": false,
+      "structural": true
+    },
+    {
+      "allow_additional_params": false,
+      "category": "run",
+      "default_permissions": {
+        "operator": "allow",
+        "policy": "by_mode",
+        "service": "deny",
+        "swarm_agent": "by_mode",
+        "user": "allow"
+      },
+      "description": "Resume a paused run.",
+      "internal_only": false,
+      "name": "run.resume",
+      "params": [
+        {
+          "name": "reason",
+          "required": false,
+          "type": "string"
+        }
+      ],
+      "read_only": false,
+      "structural": true
+    },
+    {
+      "allow_additional_params": false,
+      "category": "run",
+      "default_permissions": {
+        "operator": "allow",
+        "policy": "by_mode",
+        "service": "deny",
+        "swarm_agent": "by_mode",
+        "user": "allow"
+      },
+      "description": "Terminate the run and stop all sessions with a recorded outcome.",
+      "internal_only": false,
+      "name": "run.terminate",
+      "params": [
+        {
+          "enum": [
+            "accepted",
+            "aborted",
+            "budget_exhausted"
+          ],
+          "name": "outcome",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "name": "reason",
+          "required": false,
+          "type": "string"
+        },
+        {
+          "name": "selected_candidate_id",
+          "required": false,
+          "type": "string"
+        }
+      ],
+      "policy_action": "TERMINATE",
+      "read_only": false,
+      "structural": true
+    },
+    {
+      "allow_additional_params": false,
+      "category": "run",
+      "default_permissions": {
+        "operator": "allow",
+        "policy": "by_mode",
+        "service": "deny",
+        "swarm_agent": "by_mode",
+        "user": "allow"
+      },
+      "description": "Fork a run or spawn a scoped child sub-run at a sequence point.",
+      "internal_only": false,
+      "name": "run.fork",
+      "params": [
+        {
+          "name": "at_seq",
+          "required": false,
+          "type": "integer"
+        },
+        {
+          "name": "purpose",
+          "required": false,
+          "type": "string"
+        },
+        {
+          "description": "Child config switches, e.g. {interaction:{protocol,config}, decision:{...}, topology:{graph,...}}.",
+          "name": "config_overrides",
+          "required": false,
+          "type": "object"
+        },
+        {
+          "name": "budget_slice",
+          "required": false,
+          "type": "object"
+        },
+        {
+          "description": "Id for the child run (defaults to <run>-fork-<n>).",
+          "name": "child_run_id",
+          "required": false,
+          "type": "string"
+        },
+        {
+          "description": "Primitives ({primitive, params}) applied to the child after it is seeded.",
+          "items_type": "object",
+          "name": "apply",
+          "required": false,
+          "type": "array"
+        },
+        {
+          "description": "Candidates a decision sub-run chooses between.",
+          "items_type": "string",
+          "name": "candidate_ids",
+          "required": false,
+          "type": "array"
+        }
+      ],
+      "policy_action": "FORK",
+      "read_only": false,
+      "structural": true
+    },
+    {
+      "allow_additional_params": false,
+      "category": "run",
+      "default_permissions": {
+        "operator": "allow",
+        "policy": "allow",
+        "service": "deny",
+        "swarm_agent": "allow",
+        "user": "allow"
+      },
+      "description": "Query current run status and summary projections.",
+      "internal_only": false,
+      "name": "run.status",
+      "params": [
+        {
+          "name": "include_agents",
+          "required": false,
+          "type": "boolean"
+        }
+      ],
+      "read_only": true,
+      "structural": false
+    },
+    {
+      "allow_additional_params": false,
+      "category": "objective",
+      "default_permissions": {
+        "operator": "allow",
+        "policy": "allow",
+        "service": "deny",
+        "swarm_agent": "allow",
+        "user": "allow"
+      },
+      "description": "Propose a hardened objective, constraints, and success criteria.",
+      "internal_only": false,
+      "name": "objective.propose",
+      "params": [
+        {
+          "name": "statement",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "items_type": "string",
+          "name": "constraints",
+          "required": false,
+          "type": "array"
+        },
+        {
+          "items_type": "string",
+          "name": "success_criteria",
+          "required": false,
+          "type": "array"
+        },
+        {
+          "items_type": "string",
+          "name": "termination_conditions",
+          "required": false,
+          "type": "array"
+        }
+      ],
+      "read_only": false,
+      "structural": false
+    },
+    {
+      "allow_additional_params": false,
+      "category": "objective",
+      "default_permissions": {
+        "operator": "allow",
+        "policy": "by_mode",
+        "service": "deny",
+        "swarm_agent": "by_mode",
+        "user": "allow"
+      },
+      "description": "Amend the active objective, constraints, or success criteria.",
+      "internal_only": false,
+      "lock_dimension": "objective",
+      "name": "objective.amend",
+      "params": [
+        {
+          "name": "statement",
+          "required": false,
+          "type": "string"
+        },
+        {
+          "items_type": "string",
+          "name": "constraints",
+          "required": false,
+          "type": "array"
+        },
+        {
+          "items_type": "string",
+          "name": "success_criteria",
+          "required": false,
+          "type": "array"
+        },
+        {
+          "items_type": "string",
+          "name": "termination_conditions",
+          "required": false,
+          "type": "array"
+        }
+      ],
+      "read_only": false,
+      "structural": true
+    },
+    {
+      "allow_additional_params": false,
+      "category": "objective",
+      "default_permissions": {
+        "operator": "allow",
+        "policy": "deny",
+        "service": "deny",
+        "swarm_agent": "deny",
+        "user": "allow"
+      },
+      "description": "Approve a proposed objective revision.",
+      "internal_only": false,
+      "lock_dimension": "objective",
+      "name": "objective.approve",
+      "params": [
+        {
+          "name": "revision",
+          "required": true,
+          "type": "integer"
+        }
+      ],
+      "read_only": false,
+      "structural": true
+    },
+    {
+      "allow_additional_params": false,
+      "category": "objective",
+      "default_permissions": {
+        "operator": "allow",
+        "policy": "allow",
+        "service": "deny",
+        "swarm_agent": "allow",
+        "user": "allow"
+      },
+      "description": "Inspect the current or specified objective revision.",
+      "internal_only": false,
+      "name": "objective.show",
+      "params": [
+        {
+          "name": "revision",
+          "required": false,
+          "type": "integer"
+        }
+      ],
+      "read_only": true,
+      "structural": false
+    },
+    {
+      "allow_additional_params": false,
+      "category": "config",
+      "default_permissions": {
+        "operator": "allow",
+        "policy": "allow",
+        "service": "deny",
+        "swarm_agent": "allow",
+        "user": "allow"
+      },
+      "description": "Propose a swarm configuration (topology, interaction, decision, agents).",
+      "internal_only": false,
+      "name": "config.propose",
+      "params": [
+        {
+          "name": "topology",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "name": "interaction",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "name": "decision",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "items_type": "object",
+          "name": "agents",
+          "required": true,
+          "type": "array"
+        },
+        {
+          "name": "control_policy",
+          "required": false,
+          "type": "string"
+        },
+        {
+          "items_type": "object",
+          "name": "evaluators",
+          "required": false,
+          "type": "array"
+        },
+        {
+          "description": "Declarative topology inputs forwarded to topology.reconfigure (parents, edges, hub, stages, subgraphs, blackboard_slices, allow_peer_candidate_read).",
+          "name": "topology_config",
+          "required": false,
+          "type": "object"
+        },
+        {
+          "name": "interaction_config",
+          "required": false,
+          "type": "object"
+        },
+        {
+          "name": "decision_config",
+          "required": false,
+          "type": "object"
+        },
+        {
+          "name": "control_policy_config",
+          "required": false,
+          "type": "object"
+        },
+        {
+          "description": "Ledger priors/lessons this config adopts from the run's recorded intake advice ([{kind: prior|lesson, ref_id, as: proposal|default}]); recorded for RSI analytics.",
+          "items_type": "object",
+          "name": "rsi_adoptions",
+          "required": false,
+          "type": "array"
+        }
+      ],
+      "read_only": false,
+      "structural": false
+    },
+    {
+      "allow_additional_params": false,
+      "category": "config",
+      "default_permissions": {
+        "operator": "allow",
+        "policy": "by_mode",
+        "service": "deny",
+        "swarm_agent": "by_mode",
+        "user": "allow"
+      },
+      "description": "Amend the proposed or active swarm configuration.",
+      "internal_only": false,
+      "lock_dimension": "config",
+      "name": "config.amend",
+      "params": [
+        {
+          "name": "changes",
+          "required": true,
+          "type": "object"
+        }
+      ],
+      "read_only": false,
+      "structural": true
+    },
+    {
+      "allow_additional_params": false,
+      "category": "config",
+      "default_permissions": {
+        "operator": "allow",
+        "policy": "deny",
+        "service": "deny",
+        "swarm_agent": "deny",
+        "user": "allow"
+      },
+      "description": "Approve a swarm configuration revision and authorize initial agent spawn.",
+      "internal_only": false,
+      "lock_dimension": "config",
+      "name": "config.approve",
+      "params": [
+        {
+          "name": "revision",
+          "required": true,
+          "type": "integer"
+        }
+      ],
+      "read_only": false,
+      "structural": true
+    },
+    {
+      "allow_additional_params": false,
+      "category": "config",
+      "default_permissions": {
+        "operator": "allow",
+        "policy": "allow",
+        "service": "deny",
+        "swarm_agent": "allow",
+        "user": "allow"
+      },
+      "description": "Inspect the current or specified swarm configuration revision.",
+      "internal_only": false,
+      "name": "config.show",
+      "params": [
+        {
+          "name": "revision",
+          "required": false,
+          "type": "integer"
+        }
+      ],
+      "read_only": true,
+      "structural": false
+    },
+    {
+      "allow_additional_params": false,
+      "category": "agents",
+      "default_permissions": {
+        "operator": "allow",
+        "policy": "by_mode",
+        "service": "deny",
+        "swarm_agent": "by_mode",
+        "user": "allow"
+      },
+      "description": "Spawn a single agent session with a resolved pairing.",
+      "internal_only": false,
+      "lock_dimension": "agents",
+      "name": "agent.spawn",
+      "params": [
+        {
+          "name": "agent_id",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "name": "harness",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "name": "model",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "name": "role",
+          "required": false,
+          "type": "string"
+        },
+        {
+          "name": "effort",
+          "required": false,
+          "type": "string"
+        },
+        {
+          "name": "options",
+          "required": false,
+          "type": "object"
+        }
+      ],
+      "read_only": false,
+      "structural": true
+    },
+    {
+      "allow_additional_params": false,
+      "category": "agents",
+      "default_permissions": {
+        "operator": "allow",
+        "policy": "by_mode",
+        "service": "deny",
+        "swarm_agent": "by_mode",
+        "user": "allow"
+      },
+      "description": "Stop and remove a single agent session.",
+      "internal_only": false,
+      "lock_dimension": "agents",
+      "name": "agent.kill",
+      "params": [
+        {
+          "name": "agent_id",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "name": "reason",
+          "required": false,
+          "type": "string"
+        }
+      ],
+      "read_only": false,
+      "structural": true
+    },
+    {
+      "allow_additional_params": false,
+      "category": "agents",
+      "default_permissions": {
+        "operator": "allow",
+        "policy": "by_mode",
+        "service": "deny",
+        "swarm_agent": "by_mode",
+        "user": "allow"
+      },
+      "description": "Restart a single agent session while preserving identity.",
+      "internal_only": false,
+      "lock_dimension": "agents",
+      "name": "agent.restart",
+      "params": [
+        {
+          "name": "agent_id",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "name": "reason",
+          "required": false,
+          "type": "string"
+        },
+        {
+          "name": "delay_seconds",
+          "required": false,
+          "type": "number"
+        },
+        {
+          "name": "continuation",
+          "required": false,
+          "type": "string"
+        }
+      ],
+      "read_only": false,
+      "structural": true
+    },
+    {
+      "allow_additional_params": false,
+      "category": "agents",
+      "default_permissions": {
+        "operator": "allow",
+        "policy": "by_mode",
+        "service": "deny",
+        "swarm_agent": "by_mode",
+        "user": "allow"
+      },
+      "description": "Add one or more new agents to the active swarm roster.",
+      "internal_only": false,
+      "lock_dimension": "agents",
+      "name": "agents.expand",
+      "params": [
+        {
+          "items_type": "object",
+          "name": "agents",
+          "required": true,
+          "type": "array"
+        },
+        {
+          "name": "reason",
+          "required": false,
+          "type": "string"
+        }
+      ],
+      "policy_action": "EXPAND",
+      "read_only": false,
+      "structural": true
+    },
+    {
+      "allow_additional_params": false,
+      "category": "agents",
+      "default_permissions": {
+        "operator": "allow",
+        "policy": "by_mode",
+        "service": "deny",
+        "swarm_agent": "by_mode",
+        "user": "allow"
+      },
+      "description": "Remove one or more agents from the active swarm roster.",
+      "internal_only": false,
+      "lock_dimension": "agents",
+      "name": "agents.reduce",
+      "params": [
+        {
+          "items_type": "string",
+          "name": "agent_ids",
+          "required": true,
+          "type": "array"
+        },
+        {
+          "name": "reason",
+          "required": false,
+          "type": "string"
+        }
+      ],
+      "policy_action": "REDUCE",
+      "read_only": false,
+      "structural": true
+    },
+    {
+      "allow_additional_params": false,
+      "category": "agents",
+      "default_permissions": {
+        "operator": "allow",
+        "policy": "allow",
+        "service": "deny",
+        "swarm_agent": "deny",
+        "user": "allow"
+      },
+      "description": "Send a direct runtime or operator prompt to a specific agent session.",
+      "internal_only": false,
+      "name": "agent.send",
+      "params": [
+        {
+          "name": "agent_id",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "name": "text",
+          "required": true,
+          "type": "string"
+        }
+      ],
+      "read_only": false,
+      "structural": false
+    },
+    {
+      "allow_additional_params": false,
+      "category": "agents",
+      "default_permissions": {
+        "operator": "allow",
+        "policy": "by_mode",
+        "service": "deny",
+        "swarm_agent": "by_mode",
+        "user": "allow"
+      },
+      "description": "Replace an agent's harness/model pairing while preserving continuity.",
+      "internal_only": false,
+      "lock_dimension": "agents",
+      "name": "pairing.replace",
+      "params": [
+        {
+          "name": "agent_id",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "name": "harness",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "name": "model",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "name": "reason",
+          "required": false,
+          "type": "string"
+        },
+        {
+          "name": "options",
+          "required": false,
+          "type": "object"
+        },
+        {
+          "name": "effort",
+          "required": false,
+          "type": "string"
+        },
+        {
+          "name": "continuation",
+          "required": false,
+          "type": "string"
+        }
+      ],
+      "read_only": false,
+      "structural": true
+    },
+    {
+      "allow_additional_params": false,
+      "category": "health",
+      "default_permissions": {
+        "operator": "allow",
+        "policy": "allow",
+        "service": "deny",
+        "swarm_agent": "deny",
+        "user": "allow"
+      },
+      "description": "Preflight-check a pairing, model, and working directory before spawning.",
+      "internal_only": false,
+      "name": "health.check",
+      "params": [
+        {
+          "name": "harness",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "name": "model",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "name": "working_dir",
+          "required": false,
+          "type": "string"
+        },
+        {
+          "name": "probe_timeout_seconds",
+          "required": false,
+          "type": "integer"
+        },
+        {
+          "name": "effort",
+          "required": false,
+          "type": "string"
+        },
+        {
+          "name": "options",
+          "required": false,
+          "type": "object"
+        },
+        {
+          "name": "agent_id",
+          "required": false,
+          "type": "string"
+        }
+      ],
+      "read_only": false,
+      "structural": false
+    },
+    {
+      "allow_additional_params": false,
+      "category": "health",
+      "default_permissions": {
+        "operator": "allow",
+        "policy": "allow",
+        "service": "deny",
+        "swarm_agent": "allow",
+        "user": "allow"
+      },
+      "description": "Query preflight and live health status for agents.",
+      "internal_only": false,
+      "name": "health.status",
+      "params": [
+        {
+          "name": "agent_id",
+          "required": false,
+          "type": "string"
+        }
+      ],
+      "read_only": true,
+      "structural": false
+    },
+    {
+      "allow_additional_params": false,
+      "category": "health",
+      "default_permissions": {
+        "operator": "allow",
+        "policy": "allow",
+        "service": "deny",
+        "swarm_agent": "deny",
+        "user": "allow"
+      },
+      "description": "Run a bounded responsiveness probe against a live agent session.",
+      "internal_only": false,
+      "name": "health.probe",
+      "params": [
+        {
+          "name": "agent_id",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "name": "timeout_seconds",
+          "required": false,
+          "type": "integer"
+        }
+      ],
+      "read_only": false,
+      "structural": false
+    },
+    {
+      "allow_additional_params": false,
+      "category": "health",
+      "default_permissions": {
+        "operator": "allow",
+        "policy": "allow",
+        "service": "deny",
+        "swarm_agent": "deny",
+        "user": "allow"
+      },
+      "description": "Send a non-destructive progress nudge to a stalled agent session.",
+      "internal_only": false,
+      "name": "agent.nudge",
+      "params": [
+        {
+          "name": "agent_id",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "name": "prompt",
+          "required": false,
+          "type": "string"
+        },
+        {
+          "name": "interrupt",
+          "required": false,
+          "type": "boolean"
+        }
+      ],
+      "read_only": false,
+      "structural": false
+    },
+    {
+      "allow_additional_params": false,
+      "category": "topology",
+      "default_permissions": {
+        "operator": "allow",
+        "policy": "by_mode",
+        "service": "deny",
+        "swarm_agent": "by_mode",
+        "user": "allow"
+      },
+      "description": "Reconfigure the active inter-agent communication topology graph.",
+      "internal_only": false,
+      "lock_dimension": "topology",
+      "name": "topology.reconfigure",
+      "params": [
+        {
+          "name": "graph",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "items_type": "object",
+          "name": "edges",
+          "required": false,
+          "type": "array"
+        },
+        {
+          "name": "roles",
+          "required": false,
+          "type": "object"
+        },
+        {
+          "description": "Star hub agent id.",
+          "name": "hub",
+          "required": false,
+          "type": "string"
+        },
+        {
+          "description": "Hierarchy child -> parent map.",
+          "name": "parents",
+          "required": false,
+          "type": "object"
+        },
+        {
+          "description": "Linear pipeline stages (array of agent-id arrays), in order.",
+          "name": "stages",
+          "required": false,
+          "type": "array"
+        },
+        {
+          "description": "Hybrid subgraphs, each {graph, agents, roles?, edges?, hub?, parents?, stages?}.",
+          "items_type": "object",
+          "name": "subgraphs",
+          "required": false,
+          "type": "array"
+        },
+        {
+          "description": "Per-agent blackboard namespaces (star spokes).",
+          "name": "blackboard_slices",
+          "required": false,
+          "type": "object"
+        },
+        {
+          "name": "allow_peer_candidate_read",
+          "required": false,
+          "type": "boolean"
+        }
+      ],
+      "policy_action": "RECONFIGURE",
+      "read_only": false,
+      "structural": true
+    },
+    {
+      "allow_additional_params": false,
+      "category": "topology",
+      "default_permissions": {
+        "operator": "allow",
+        "policy": "allow",
+        "service": "deny",
+        "swarm_agent": "allow",
+        "user": "allow"
+      },
+      "description": "Inspect the active communication topology graph.",
+      "internal_only": false,
+      "name": "topology.show",
+      "params": [],
+      "read_only": true,
+      "structural": false
+    },
+    {
+      "allow_additional_params": false,
+      "category": "interaction",
+      "default_permissions": {
+        "operator": "allow",
+        "policy": "by_mode",
+        "service": "deny",
+        "swarm_agent": "by_mode",
+        "user": "allow"
+      },
+      "description": "Switch the active interaction protocol plugin for the next phase.",
+      "internal_only": false,
+      "lock_dimension": "interaction",
+      "name": "interaction.switch",
+      "params": [
+        {
+          "name": "protocol",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "name": "preserve_competing",
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "name": "config",
+          "required": false,
+          "type": "object"
+        }
+      ],
+      "policy_action": "SWITCH_INTERACTION",
+      "read_only": false,
+      "structural": true
+    },
+    {
+      "allow_additional_params": false,
+      "category": "interaction",
+      "default_permissions": {
+        "operator": "allow",
+        "policy": "allow",
+        "service": "deny",
+        "swarm_agent": "allow",
+        "user": "allow"
+      },
+      "description": "Inspect the active interaction protocol and configuration.",
+      "internal_only": false,
+      "name": "interaction.show",
+      "params": [],
+      "read_only": true,
+      "structural": false
+    },
+    {
+      "allow_additional_params": false,
+      "category": "decision",
+      "default_permissions": {
+        "operator": "allow",
+        "policy": "by_mode",
+        "service": "deny",
+        "swarm_agent": "by_mode",
+        "user": "allow"
+      },
+      "description": "Switch the active decision protocol plugin.",
+      "internal_only": false,
+      "lock_dimension": "decision",
+      "name": "decision.switch",
+      "params": [
+        {
+          "name": "protocol",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "name": "config",
+          "required": false,
+          "type": "object"
+        }
+      ],
+      "policy_action": "SWITCH_DECISION",
+      "read_only": false,
+      "structural": true
+    },
+    {
+      "allow_additional_params": false,
+      "category": "decision",
+      "default_permissions": {
+        "operator": "allow",
+        "policy": "allow",
+        "service": "deny",
+        "swarm_agent": "allow",
+        "user": "allow"
+      },
+      "description": "Request execution of the active decision protocol on current candidates.",
+      "internal_only": false,
+      "name": "decision.request",
+      "params": [
+        {
+          "items_type": "string",
+          "name": "candidate_ids",
+          "required": false,
+          "type": "array"
+        },
+        {
+          "name": "reason",
+          "required": false,
+          "type": "string"
+        }
+      ],
+      "read_only": false,
+      "structural": false
+    },
+    {
+      "allow_additional_params": false,
+      "category": "decision",
+      "default_permissions": {
+        "operator": "allow",
+        "policy": "allow",
+        "service": "deny",
+        "swarm_agent": "deny",
+        "user": "allow"
+      },
+      "description": "Record the resolved decision outcome and rationale.",
+      "internal_only": false,
+      "name": "decision.result",
+      "params": [
+        {
+          "name": "selected_candidate_id",
+          "required": false,
+          "type": "string"
+        },
+        {
+          "items_type": "string",
+          "name": "preserved_candidate_ids",
+          "required": false,
+          "type": "array"
+        },
+        {
+          "name": "rationale",
+          "required": true,
+          "type": "string"
+        }
+      ],
+      "read_only": false,
+      "structural": false
+    },
+    {
+      "allow_additional_params": false,
+      "category": "evaluation",
+      "default_permissions": {
+        "operator": "allow",
+        "policy": "allow",
+        "service": "deny",
+        "swarm_agent": "allow",
+        "user": "allow"
+      },
+      "description": "Request an independent artifact or process evaluation.",
+      "internal_only": false,
+      "name": "evaluation.request",
+      "params": [
+        {
+          "enum": [
+            "artifact",
+            "process"
+          ],
+          "name": "category",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "items_type": "string",
+          "name": "candidate_ids",
+          "required": false,
+          "type": "array"
+        },
+        {
+          "name": "evaluator_id",
+          "required": false,
+          "type": "string"
+        },
+        {
+          "name": "criteria_revision",
+          "required": false,
+          "type": "integer"
+        }
+      ],
+      "policy_action": "EVALUATE",
+      "read_only": false,
+      "structural": false
+    },
+    {
+      "allow_additional_params": false,
+      "category": "evaluation",
+      "default_permissions": {
+        "operator": "allow",
+        "policy": "allow",
+        "service": "deny",
+        "swarm_agent": "allow",
+        "user": "allow"
+      },
+      "description": "Inspect recorded evaluation results.",
+      "internal_only": false,
+      "name": "evaluation.show",
+      "params": [
+        {
+          "name": "eval_id",
+          "required": false,
+          "type": "string"
+        }
+      ],
+      "read_only": true,
+      "structural": false
+    },
+    {
+      "allow_additional_params": false,
+      "category": "evaluation",
+      "default_permissions": {
+        "operator": "allow",
+        "policy": "by_mode",
+        "service": "deny",
+        "swarm_agent": "by_mode",
+        "user": "allow"
+      },
+      "description": "Configure independent evaluators for the run.",
+      "internal_only": false,
+      "lock_dimension": "evaluation",
+      "name": "evaluation.configure",
+      "params": [
+        {
+          "items_type": "object",
+          "name": "evaluators",
+          "required": true,
+          "type": "array"
+        }
+      ],
+      "read_only": false,
+      "structural": true
+    },
+    {
+      "allow_additional_params": false,
+      "category": "shared_state",
+      "default_permissions": {
+        "operator": "allow",
+        "policy": "allow",
+        "service": "deny",
+        "swarm_agent": "allow",
+        "user": "allow"
+      },
+      "description": "Send a topology-checked message to another agent or channel.",
+      "internal_only": false,
+      "name": "message.send",
+      "params": [
+        {
+          "name": "to",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "name": "body",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "name": "channel",
+          "required": false,
+          "type": "string"
+        }
+      ],
+      "read_only": false,
+      "structural": false
+    },
+    {
+      "allow_additional_params": false,
+      "category": "shared_state",
+      "default_permissions": {
+        "operator": "allow",
+        "policy": "allow",
+        "service": "deny",
+        "swarm_agent": "allow",
+        "user": "allow"
+      },
+      "description": "Post an entry to the shared blackboard with provenance.",
+      "internal_only": false,
+      "name": "blackboard.post",
+      "params": [
+        {
+          "name": "topic",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "name": "body",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "items_type": "string",
+          "name": "tags",
+          "required": false,
+          "type": "array"
+        }
+      ],
+      "read_only": false,
+      "structural": false
+    },
+    {
+      "allow_additional_params": false,
+      "category": "shared_state",
+      "default_permissions": {
+        "operator": "allow",
+        "policy": "allow",
+        "service": "deny",
+        "swarm_agent": "allow",
+        "user": "allow"
+      },
+      "description": "Read entries from the shared blackboard.",
+      "internal_only": false,
+      "name": "blackboard.read",
+      "params": [
+        {
+          "name": "topic",
+          "required": false,
+          "type": "string"
+        },
+        {
+          "name": "since_seq",
+          "required": false,
+          "type": "integer"
+        },
+        {
+          "name": "limit",
+          "required": false,
+          "type": "integer"
+        }
+      ],
+      "read_only": true,
+      "structural": false
+    },
+    {
+      "allow_additional_params": false,
+      "category": "shared_state",
+      "default_permissions": {
+        "operator": "allow",
+        "policy": "allow",
+        "service": "deny",
+        "swarm_agent": "allow",
+        "user": "allow"
+      },
+      "description": "Claim a task or work item listed on the blackboard.",
+      "internal_only": false,
+      "name": "blackboard.claim",
+      "params": [
+        {
+          "name": "item_id",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "name": "note",
+          "required": false,
+          "type": "string"
+        }
+      ],
+      "read_only": false,
+      "structural": false
+    },
+    {
+      "allow_additional_params": false,
+      "category": "shared_state",
+      "default_permissions": {
+        "operator": "allow",
+        "policy": "allow",
+        "service": "deny",
+        "swarm_agent": "allow",
+        "user": "allow"
+      },
+      "description": "Publish a new candidate or revision with provenance and optional commit id.",
+      "internal_only": false,
+      "name": "candidate.publish",
+      "params": [
+        {
+          "name": "candidate_id",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "name": "summary",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "name": "artifact_ref",
+          "required": false,
+          "type": "string"
+        },
+        {
+          "name": "tree_commit",
+          "required": false,
+          "type": "string"
+        },
+        {
+          "description": "Managed tree whose recorded head becomes the revision's tree_commit.",
+          "name": "tree_id",
+          "required": false,
+          "type": "string"
+        },
+        {
+          "name": "revision",
+          "required": false,
+          "type": "integer"
+        },
+        {
+          "description": "Candidates this revision combines or builds on (synthesis citations).",
+          "items_type": "string",
+          "name": "parent_candidate_ids",
+          "required": false,
+          "type": "array"
+        }
+      ],
+      "read_only": false,
+      "structural": false
+    },
+    {
+      "allow_additional_params": false,
+      "category": "shared_state",
+      "default_permissions": {
+        "operator": "allow",
+        "policy": "allow",
+        "service": "deny",
+        "swarm_agent": "allow",
+        "user": "allow"
+      },
+      "description": "Record peer or human approval of a specific candidate revision.",
+      "internal_only": false,
+      "name": "candidate.approve",
+      "params": [
+        {
+          "name": "candidate_id",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "name": "revision",
+          "required": true,
+          "type": "integer"
+        },
+        {
+          "name": "note",
+          "required": false,
+          "type": "string"
+        }
+      ],
+      "read_only": false,
+      "structural": false
+    },
+    {
+      "allow_additional_params": false,
+      "category": "shared_state",
+      "default_permissions": {
+        "operator": "allow",
+        "policy": "allow",
+        "service": "deny",
+        "swarm_agent": "allow",
+        "user": "allow"
+      },
+      "description": "Record a reasoned objection against a specific candidate revision.",
+      "internal_only": false,
+      "name": "candidate.object",
+      "params": [
+        {
+          "name": "candidate_id",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "name": "revision",
+          "required": true,
+          "type": "integer"
+        },
+        {
+          "name": "reason",
+          "required": true,
+          "type": "string"
+        }
+      ],
+      "read_only": false,
+      "structural": false
+    },
+    {
+      "allow_additional_params": false,
+      "category": "shared_state",
+      "default_permissions": {
+        "operator": "allow",
+        "policy": "allow",
+        "service": "deny",
+        "swarm_agent": "allow",
+        "user": "allow"
+      },
+      "description": "Add a tracked hypothesis to shared state.",
+      "internal_only": false,
+      "name": "hypothesis.add",
+      "params": [
+        {
+          "name": "hypothesis_id",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "name": "statement",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "items_type": "string",
+          "name": "evidence",
+          "required": false,
+          "type": "array"
+        }
+      ],
+      "read_only": false,
+      "structural": false
+    },
+    {
+      "allow_additional_params": false,
+      "category": "shared_state",
+      "default_permissions": {
+        "operator": "allow",
+        "policy": "allow",
+        "service": "deny",
+        "swarm_agent": "allow",
+        "user": "allow"
+      },
+      "description": "Dismiss a hypothesis with recorded rationale.",
+      "internal_only": false,
+      "name": "hypothesis.dismiss",
+      "params": [
+        {
+          "name": "hypothesis_id",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "name": "reason",
+          "required": true,
+          "type": "string"
+        }
+      ],
+      "read_only": false,
+      "structural": false
+    },
+    {
+      "allow_additional_params": false,
+      "category": "shared_state",
+      "default_permissions": {
+        "operator": "allow",
+        "policy": "allow",
+        "service": "deny",
+        "swarm_agent": "allow",
+        "user": "allow"
+      },
+      "description": "Reopen a previously dismissed hypothesis.",
+      "internal_only": false,
+      "name": "hypothesis.reopen",
+      "params": [
+        {
+          "name": "hypothesis_id",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "name": "reason",
+          "required": true,
+          "type": "string"
+        }
+      ],
+      "policy_action": "REOPEN",
+      "read_only": false,
+      "structural": false
+    },
+    {
+      "allow_additional_params": false,
+      "category": "workspace",
+      "default_permissions": {
+        "operator": "allow",
+        "policy": "deny",
+        "service": "deny",
+        "swarm_agent": "deny",
+        "user": "allow"
+      },
+      "description": "Create the run root tree pinned at the base commit of a project directory.",
+      "internal_only": false,
+      "lock_dimension": "workspace",
+      "name": "workspace.init",
+      "params": [
+        {
+          "description": "Project directory (git repo, or plain directory for a shadow repo).",
+          "name": "source",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "description": "Ref in the source repo to pin as base_sha (defaults to HEAD).",
+          "name": "base_ref",
+          "required": false,
+          "type": "string"
+        }
+      ],
+      "read_only": false,
+      "structural": true
+    },
+    {
+      "allow_additional_params": false,
+      "category": "workspace",
+      "default_permissions": {
+        "operator": "allow",
+        "policy": "allow",
+        "service": "deny",
+        "swarm_agent": "deny",
+        "user": "allow"
+      },
+      "description": "Capture every tree and commit of the run forest into repo.bundle.",
+      "internal_only": false,
+      "name": "workspace.bundle",
+      "params": [
+        {
+          "name": "reason",
+          "required": false,
+          "type": "string"
+        }
+      ],
+      "read_only": false,
+      "structural": false
+    },
+    {
+      "allow_additional_params": false,
+      "category": "workspace",
+      "default_permissions": {
+        "operator": "allow",
+        "policy": "by_mode",
+        "service": "deny",
+        "swarm_agent": "by_mode",
+        "user": "allow"
+      },
+      "description": "Assign an isolated workspace or worktree to an agent.",
+      "internal_only": false,
+      "lock_dimension": "workspace",
+      "name": "workspace.isolate",
+      "params": [
+        {
+          "name": "agent_id",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "name": "base_ref",
+          "required": false,
+          "type": "string"
+        }
+      ],
+      "read_only": false,
+      "structural": true
+    },
+    {
+      "allow_additional_params": false,
+      "category": "workspace",
+      "default_permissions": {
+        "operator": "allow",
+        "policy": "by_mode",
+        "service": "deny",
+        "swarm_agent": "by_mode",
+        "user": "allow"
+      },
+      "description": "Share a workspace across specified agents.",
+      "internal_only": false,
+      "lock_dimension": "workspace",
+      "name": "workspace.share",
+      "params": [
+        {
+          "items_type": "string",
+          "name": "agent_ids",
+          "required": true,
+          "type": "array"
+        },
+        {
+          "name": "workspace_id",
+          "required": true,
+          "type": "string"
+        }
+      ],
+      "read_only": false,
+      "structural": true
+    },
+    {
+      "allow_additional_params": false,
+      "category": "workspace",
+      "default_permissions": {
+        "operator": "allow",
+        "policy": "by_mode",
+        "service": "deny",
+        "swarm_agent": "by_mode",
+        "user": "allow"
+      },
+      "description": "Merge changes from a source workspace into a target workspace.",
+      "internal_only": false,
+      "lock_dimension": "workspace",
+      "name": "workspace.merge",
+      "params": [
+        {
+          "name": "source",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "name": "target",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "name": "strategy",
+          "required": false,
+          "type": "string"
+        }
+      ],
+      "read_only": false,
+      "structural": true
+    },
+    {
+      "allow_additional_params": false,
+      "category": "workspace",
+      "default_permissions": {
+        "operator": "allow",
+        "policy": "by_mode",
+        "service": "deny",
+        "swarm_agent": "by_mode",
+        "user": "allow"
+      },
+      "description": "Promote a verified workspace state to a target ref.",
+      "internal_only": false,
+      "lock_dimension": "workspace",
+      "name": "workspace.promote",
+      "params": [
+        {
+          "name": "source",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "name": "target_ref",
+          "required": true,
+          "type": "string"
+        }
+      ],
+      "read_only": false,
+      "structural": true
+    },
+    {
+      "allow_additional_params": false,
+      "category": "git_trees",
+      "default_permissions": {
+        "operator": "allow",
+        "policy": "by_mode",
+        "service": "deny",
+        "swarm_agent": "by_mode",
+        "user": "allow"
+      },
+      "description": "Create a new git tree branched from a recorded base ref.",
+      "internal_only": false,
+      "lock_dimension": "workspace",
+      "name": "tree.create",
+      "params": [
+        {
+          "name": "name",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "name": "base_ref",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "name": "owner_agent_id",
+          "required": false,
+          "type": "string"
+        },
+        {
+          "description": "Role of the tree in the run forest (defaults to candidate).",
+          "enum": [
+            "candidate",
+            "agent",
+            "integration",
+            "subrun"
+          ],
+          "name": "kind",
+          "required": false,
+          "type": "string"
+        }
+      ],
+      "read_only": false,
+      "structural": true
+    },
+    {
+      "allow_additional_params": false,
+      "category": "git_trees",
+      "default_permissions": {
+        "operator": "allow",
+        "policy": "by_mode",
+        "service": "deny",
+        "swarm_agent": "by_mode",
+        "user": "allow"
+      },
+      "description": "Check out a specific ref in a managed git tree.",
+      "internal_only": false,
+      "lock_dimension": "workspace",
+      "name": "tree.checkout",
+      "params": [
+        {
+          "name": "tree_id",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "name": "ref",
+          "required": true,
+          "type": "string"
+        }
+      ],
+      "read_only": false,
+      "structural": true
+    },
+    {
+      "allow_additional_params": false,
+      "category": "git_trees",
+      "default_permissions": {
+        "operator": "allow",
+        "policy": "by_mode",
+        "service": "deny",
+        "swarm_agent": "by_mode",
+        "user": "allow"
+      },
+      "description": "Branch a new managed git tree from an existing tree.",
+      "internal_only": false,
+      "lock_dimension": "workspace",
+      "name": "tree.branch",
+      "params": [
+        {
+          "name": "source_tree",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "name": "new_name",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "name": "owner_agent_id",
+          "required": false,
+          "type": "string"
+        },
+        {
+          "enum": [
+            "candidate",
+            "agent",
+            "integration",
+            "subrun"
+          ],
+          "name": "kind",
+          "required": false,
+          "type": "string"
+        }
+      ],
+      "read_only": false,
+      "structural": true
+    },
+    {
+      "allow_additional_params": false,
+      "category": "git_trees",
+      "default_permissions": {
+        "operator": "allow",
+        "policy": "deny",
+        "service": "deny",
+        "swarm_agent": "allow",
+        "user": "allow"
+      },
+      "description": "Snapshot a managed tree's working changes as a commit (hand-off by ref).",
+      "internal_only": false,
+      "name": "tree.commit",
+      "params": [
+        {
+          "name": "tree_id",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "name": "message",
+          "required": false,
+          "type": "string"
+        }
+      ],
+      "read_only": false,
+      "structural": false
+    },
+    {
+      "allow_additional_params": false,
+      "category": "git_trees",
+      "default_permissions": {
+        "operator": "allow",
+        "policy": "by_mode",
+        "service": "deny",
+        "swarm_agent": "by_mode",
+        "user": "allow"
+      },
+      "description": "Merge a source ref into a managed git tree and record commit or conflicts.",
+      "internal_only": false,
+      "lock_dimension": "workspace",
+      "name": "tree.merge",
+      "params": [
+        {
+          "name": "target_tree",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "name": "source_ref",
+          "required": true,
+          "type": "string"
+        }
+      ],
+      "read_only": false,
+      "structural": true
+    },
+    {
+      "allow_additional_params": false,
+      "category": "git_trees",
+      "default_permissions": {
+        "operator": "allow",
+        "policy": "allow",
+        "service": "deny",
+        "swarm_agent": "allow",
+        "user": "allow"
+      },
+      "description": "Compute the diff between two refs in the run git forest.",
+      "internal_only": false,
+      "name": "tree.diff",
+      "params": [
+        {
+          "name": "base_ref",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "name": "head_ref",
+          "required": true,
+          "type": "string"
+        }
+      ],
+      "read_only": true,
+      "structural": false
+    },
+    {
+      "allow_additional_params": false,
+      "category": "git_trees",
+      "default_permissions": {
+        "operator": "allow",
+        "policy": "by_mode",
+        "service": "deny",
+        "swarm_agent": "by_mode",
+        "user": "allow"
+      },
+      "description": "Promote a tree's commit to a target ref.",
+      "internal_only": false,
+      "lock_dimension": "workspace",
+      "name": "tree.promote",
+      "params": [
+        {
+          "name": "tree_id",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "name": "target_ref",
+          "required": true,
+          "type": "string"
+        }
+      ],
+      "read_only": false,
+      "structural": true
+    },
+    {
+      "allow_additional_params": false,
+      "category": "git_trees",
+      "default_permissions": {
+        "operator": "allow",
+        "policy": "allow",
+        "service": "deny",
+        "swarm_agent": "allow",
+        "user": "allow"
+      },
+      "description": "List managed git trees in the run forest.",
+      "internal_only": false,
+      "name": "tree.list",
+      "params": [
+        {
+          "name": "owner_agent_id",
+          "required": false,
+          "type": "string"
+        }
+      ],
+      "read_only": true,
+      "structural": false
+    },
+    {
+      "allow_additional_params": false,
+      "category": "human",
+      "default_permissions": {
+        "operator": "allow",
+        "policy": "allow",
+        "service": "deny",
+        "swarm_agent": "allow",
+        "user": "allow"
+      },
+      "description": "Escalate a decision, conflict, or failure to the human operator.",
+      "internal_only": false,
+      "name": "escalate",
+      "params": [
+        {
+          "name": "reason",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "enum": [
+            "info",
+            "warning",
+            "critical"
+          ],
+          "name": "severity",
+          "required": false,
+          "type": "string"
+        },
+        {
+          "items_type": "string",
+          "name": "options",
+          "required": false,
+          "type": "array"
+        }
+      ],
+      "policy_action": "ESCALATE",
+      "read_only": false,
+      "structural": false
+    },
+    {
+      "allow_additional_params": false,
+      "category": "human",
+      "default_permissions": {
+        "operator": "allow",
+        "policy": "deny",
+        "service": "deny",
+        "swarm_agent": "deny",
+        "user": "allow"
+      },
+      "description": "Grant approval for a pending structural primitive.",
+      "internal_only": false,
+      "name": "approval.grant",
+      "params": [
+        {
+          "name": "command_id",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "name": "note",
+          "required": false,
+          "type": "string"
+        }
+      ],
+      "read_only": false,
+      "structural": false
+    },
+    {
+      "allow_additional_params": false,
+      "category": "human",
+      "default_permissions": {
+        "operator": "allow",
+        "policy": "deny",
+        "service": "deny",
+        "swarm_agent": "deny",
+        "user": "allow"
+      },
+      "description": "Deny and cancel a pending structural primitive.",
+      "internal_only": false,
+      "name": "approval.deny",
+      "params": [
+        {
+          "name": "command_id",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "name": "reason",
+          "required": true,
+          "type": "string"
+        }
+      ],
+      "read_only": false,
+      "structural": false
+    },
+    {
+      "allow_additional_params": false,
+      "category": "human",
+      "default_permissions": {
+        "operator": "deny",
+        "policy": "deny",
+        "service": "deny",
+        "swarm_agent": "deny",
+        "user": "allow"
+      },
+      "description": "Change the run's approval gates (mode, supervised auto-approve timeout, per-run actor permission overrides, operator delegation).",
+      "internal_only": false,
+      "name": "approval.configure",
+      "params": [
+        {
+          "description": "New approval mode for the run.",
+          "enum": [
+            "autonomous",
+            "supervised",
+            "manual"
+          ],
+          "name": "approval_mode",
+          "required": false,
+          "type": "string"
+        },
+        {
+          "description": "Supervised mode only; grant a pending primitive after this many seconds unless denied first. Null disables auto-approve.",
+          "name": "auto_approve_after_seconds",
+          "nullable": true,
+          "required": false,
+          "type": "number"
+        },
+        {
+          "description": "Replaces the per-run actor-class overrides: items {actor_kind, primitive, rule} with rule allow|by_mode|deny.",
+          "items_type": "object",
+          "name": "permission_overrides",
+          "required": false,
+          "type": "array"
+        },
+        {
+          "description": "Replaces the set of primitives the operator agent is not delegated.",
+          "items_type": "string",
+          "name": "operator_denied_primitives",
+          "required": false,
+          "type": "array"
+        }
+      ],
+      "read_only": false,
+      "structural": false
+    },
+    {
+      "allow_additional_params": false,
+      "category": "human",
+      "default_permissions": {
+        "operator": "allow",
+        "policy": "deny",
+        "service": "deny",
+        "swarm_agent": "deny",
+        "user": "allow"
+      },
+      "description": "Lock a swarm dimension so non-user actors cannot mutate it.",
+      "internal_only": false,
+      "name": "lock.set",
+      "params": [
+        {
+          "name": "dimension",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "name": "reason",
+          "required": false,
+          "type": "string"
+        }
+      ],
+      "read_only": false,
+      "structural": false
+    },
+    {
+      "allow_additional_params": false,
+      "category": "human",
+      "default_permissions": {
+        "operator": "allow",
+        "policy": "deny",
+        "service": "deny",
+        "swarm_agent": "deny",
+        "user": "allow"
+      },
+      "description": "Clear a previously set dimension lock.",
+      "internal_only": false,
+      "name": "lock.clear",
+      "params": [
+        {
+          "name": "dimension",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "name": "reason",
+          "required": false,
+          "type": "string"
+        }
+      ],
+      "read_only": false,
+      "structural": false
+    },
+    {
+      "allow_additional_params": false,
+      "category": "budget",
+      "default_permissions": {
+        "operator": "allow",
+        "policy": "deny",
+        "service": "deny",
+        "swarm_agent": "deny",
+        "user": "allow"
+      },
+      "description": "Set or update hard resource budgets for the run.",
+      "internal_only": false,
+      "lock_dimension": "budget",
+      "name": "budget.set",
+      "params": [
+        {
+          "name": "max_tokens",
+          "required": false,
+          "type": "integer"
+        },
+        {
+          "name": "max_cost_usd",
+          "required": false,
+          "type": "number"
+        },
+        {
+          "name": "max_wall_seconds",
+          "required": false,
+          "type": "integer"
+        },
+        {
+          "name": "max_turns",
+          "required": false,
+          "type": "integer"
+        }
+      ],
+      "read_only": false,
+      "structural": true
+    },
+    {
+      "allow_additional_params": false,
+      "category": "budget",
+      "default_permissions": {
+        "operator": "allow",
+        "policy": "allow",
+        "service": "deny",
+        "swarm_agent": "allow",
+        "user": "allow"
+      },
+      "description": "Inspect current budget limits and usage totals.",
+      "internal_only": false,
+      "name": "budget.show",
+      "params": [],
+      "read_only": true,
+      "structural": false
+    },
+    {
+      "allow_additional_params": false,
+      "allowed_service_principals": [
+        "session_observer"
+      ],
+      "category": "internal",
+      "default_permissions": {
+        "operator": "deny",
+        "policy": "deny",
+        "service": "allow",
+        "swarm_agent": "deny",
+        "user": "deny"
+      },
+      "description": "Record an observed session state transition from the session adapter.",
+      "internal_only": true,
+      "name": "observe_session",
+      "params": [
+        {
+          "name": "session_id",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "name": "agent_id",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "name": "state",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "name": "summary",
+          "required": false,
+          "type": "string"
+        }
+      ],
+      "read_only": false,
+      "structural": false
+    },
+    {
+      "allow_additional_params": false,
+      "allowed_service_principals": [
+        "health_monitor"
+      ],
+      "category": "internal",
+      "default_permissions": {
+        "operator": "deny",
+        "policy": "deny",
+        "service": "allow",
+        "swarm_agent": "deny",
+        "user": "deny"
+      },
+      "description": "Record a liveness and progress heartbeat from the health monitor.",
+      "internal_only": true,
+      "name": "agent.heartbeat",
+      "params": [
+        {
+          "name": "agent_id",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "name": "session_id",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "name": "status",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "name": "progress_marker",
+          "required": false,
+          "type": "string"
+        }
+      ],
+      "read_only": false,
+      "structural": false
+    },
+    {
+      "allow_additional_params": false,
+      "allowed_service_principals": [
+        "health_monitor"
+      ],
+      "category": "internal",
+      "default_permissions": {
+        "operator": "deny",
+        "policy": "deny",
+        "service": "allow",
+        "swarm_agent": "deny",
+        "user": "deny"
+      },
+      "description": "Record a runtime health transition emitted by the health monitor.",
+      "internal_only": true,
+      "name": "agent.health.changed",
+      "params": [
+        {
+          "name": "agent_id",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "name": "previous_state",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "enum": [
+            "healthy",
+            "degraded",
+            "stalled",
+            "unresponsive",
+            "blocked"
+          ],
+          "name": "new_state",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "name": "reason",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "name": "detector",
+          "required": false,
+          "type": "string"
+        },
+        {
+          "name": "evidence",
+          "required": false,
+          "type": "object"
+        }
+      ],
+      "read_only": false,
+      "structural": false
+    },
+    {
+      "allow_additional_params": false,
+      "allowed_service_principals": [
+        "usage_meter"
+      ],
+      "category": "internal",
+      "default_permissions": {
+        "operator": "deny",
+        "policy": "deny",
+        "service": "allow",
+        "swarm_agent": "deny",
+        "user": "deny"
+      },
+      "description": "Record token and cost usage reported by a session or harness adapter.",
+      "internal_only": true,
+      "name": "agent.usage",
+      "params": [
+        {
+          "name": "agent_id",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "name": "input_tokens",
+          "required": true,
+          "type": "integer"
+        },
+        {
+          "name": "output_tokens",
+          "required": true,
+          "type": "integer"
+        },
+        {
+          "name": "cost_usd",
+          "required": false,
+          "type": "number"
+        }
+      ],
+      "read_only": false,
+      "structural": false
+    },
+    {
+      "allow_additional_params": false,
+      "allowed_service_principals": [
+        "health_monitor"
+      ],
+      "category": "internal",
+      "default_permissions": {
+        "operator": "deny",
+        "policy": "deny",
+        "service": "allow",
+        "swarm_agent": "deny",
+        "user": "deny"
+      },
+      "description": "Record a preflight health verdict produced by the health monitor.",
+      "internal_only": true,
+      "name": "health.checked",
+      "params": [
+        {
+          "name": "check_id",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "enum": [
+            "healthy",
+            "degraded",
+            "unhealthy"
+          ],
+          "name": "verdict",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "items_type": "object",
+          "name": "items",
+          "required": true,
+          "type": "array"
+        },
+        {
+          "name": "probe",
+          "required": false,
+          "type": "object"
+        },
+        {
+          "items_type": "string",
+          "name": "missing_capabilities",
+          "required": false,
+          "type": "array"
+        },
+        {
+          "name": "harness_version",
+          "required": false,
+          "type": "string"
+        },
+        {
+          "name": "cache_key",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "name": "cached",
+          "required": true,
+          "type": "boolean"
+        },
+        {
+          "name": "cost_usd",
+          "required": false,
+          "type": "number"
+        }
+      ],
+      "read_only": false,
+      "structural": false
+    },
+    {
+      "allow_additional_params": false,
+      "allowed_service_principals": [
+        "recovery_service"
+      ],
+      "category": "internal",
+      "default_permissions": {
+        "operator": "deny",
+        "policy": "deny",
+        "service": "allow",
+        "swarm_agent": "deny",
+        "user": "deny"
+      },
+      "description": "Record that a restarted daemon recovered this run (sessions rebound, timers re-armed, pending jobs reconciled).",
+      "internal_only": true,
+      "name": "run.recovered",
+      "params": [
+        {
+          "name": "rebound_sessions",
+          "required": true,
+          "type": "object"
+        },
+        {
+          "name": "lost_agents",
+          "required": true,
+          "type": "array"
+        },
+        {
+          "name": "orphan_sessions",
+          "required": false,
+          "type": "array"
+        },
+        {
+          "name": "rearmed_timers",
+          "required": true,
+          "type": "array"
+        },
+        {
+          "name": "restored_plugins",
+          "required": true,
+          "type": "object"
+        },
+        {
+          "name": "pending_effects",
+          "required": false,
+          "type": "object"
+        }
+      ],
+      "read_only": false,
+      "structural": false
+    },
+    {
+      "allow_additional_params": false,
+      "allowed_service_principals": [
+        "recovery_service"
+      ],
+      "category": "internal",
+      "default_permissions": {
+        "operator": "deny",
+        "policy": "deny",
+        "service": "allow",
+        "swarm_agent": "deny",
+        "user": "deny"
+      },
+      "description": "Terminate (outcome aborted) a run a restarted daemon found with no surviving agent session.",
+      "internal_only": true,
+      "name": "run.abandon",
+      "params": [
+        {
+          "name": "reason",
+          "required": true,
+          "type": "string"
+        }
+      ],
+      "read_only": false,
+      "structural": false
+    },
+    {
+      "allow_additional_params": false,
+      "allowed_service_principals": [
+        "limit_watcher"
+      ],
+      "category": "internal",
+      "default_permissions": {
+        "operator": "deny",
+        "policy": "deny",
+        "service": "allow",
+        "swarm_agent": "deny",
+        "user": "deny"
+      },
+      "description": "Record a provider or harness limit classified by the session monitor.",
+      "internal_only": true,
+      "name": "limit.detected",
+      "params": [
+        {
+          "name": "agent_id",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "enum": [
+            "rate_limit",
+            "quota_exhausted",
+            "context_window_exceeded",
+            "model_unavailable",
+            "transient_error"
+          ],
+          "name": "limit_kind",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "name": "detail",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "name": "retry_after_seconds",
+          "required": false,
+          "type": "number"
+        },
+        {
+          "name": "session_id",
+          "required": false,
+          "type": "string"
+        }
+      ],
+      "read_only": false,
+      "structural": false
+    },
+    {
+      "allow_additional_params": false,
+      "allowed_service_principals": [
+        "workspace_manager"
+      ],
+      "category": "internal",
+      "default_permissions": {
+        "operator": "deny",
+        "policy": "deny",
+        "service": "allow",
+        "swarm_agent": "deny",
+        "user": "deny"
+      },
+      "description": "Record the outcome (commit ids, conflicts, or failure) of a requested tree operation.",
+      "internal_only": true,
+      "name": "tree.recorded",
+      "params": [
+        {
+          "name": "op_id",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "name": "op",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "name": "outcome",
+          "required": false,
+          "type": "object"
+        },
+        {
+          "name": "error",
+          "required": false,
+          "type": "string"
+        }
+      ],
+      "read_only": false,
+      "structural": false
+    },
+    {
+      "allow_additional_params": false,
+      "allowed_service_principals": [
+        "evaluator_service"
+      ],
+      "category": "internal",
+      "default_permissions": {
+        "operator": "deny",
+        "policy": "deny",
+        "service": "allow",
+        "swarm_agent": "deny",
+        "user": "deny"
+      },
+      "description": "Record a completed evaluation result submitted by the evaluation gateway.",
+      "internal_only": true,
+      "name": "evaluation.completed",
+      "params": [
+        {
+          "name": "eval_id",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "name": "category",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "name": "at_seq",
+          "required": true,
+          "type": "integer"
+        },
+        {
+          "name": "artifact",
+          "required": false,
+          "type": "object"
+        },
+        {
+          "name": "process",
+          "required": false,
+          "type": "object"
+        },
+        {
+          "name": "recommended_action",
+          "required": false,
+          "type": "string"
+        }
+      ],
+      "read_only": false,
+      "structural": false
+    },
+    {
+      "allow_additional_params": false,
+      "allowed_service_principals": [
+        "fork_service"
+      ],
+      "category": "internal",
+      "default_permissions": {
+        "operator": "deny",
+        "policy": "deny",
+        "service": "allow",
+        "swarm_agent": "deny",
+        "user": "deny"
+      },
+      "description": "Report a decision sub-run's outcome back to its parent run.",
+      "internal_only": true,
+      "name": "subrun.report",
+      "params": [
+        {
+          "name": "child_run_id",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "name": "accepted",
+          "required": true,
+          "type": "boolean"
+        },
+        {
+          "name": "selected_candidate_id",
+          "required": false,
+          "type": "string"
+        },
+        {
+          "name": "rationale",
+          "required": false,
+          "type": "string"
+        },
+        {
+          "name": "protocol",
+          "required": false,
+          "type": "string"
+        }
+      ],
+      "read_only": false,
+      "structural": false
+    },
+    {
+      "allow_additional_params": false,
+      "allowed_service_principals": [
+        "approval_gate"
+      ],
+      "category": "internal",
+      "default_permissions": {
+        "operator": "deny",
+        "policy": "deny",
+        "service": "allow",
+        "swarm_agent": "deny",
+        "user": "deny"
+      },
+      "description": "Auto-approve a pending primitive whose supervised approval timeout elapsed.",
+      "internal_only": true,
+      "name": "approval.expire",
+      "params": [
+        {
+          "name": "command_id",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "name": "after_seconds",
+          "required": false,
+          "type": "number"
+        }
+      ],
+      "read_only": false,
+      "structural": false
+    },
+    {
+      "allow_additional_params": false,
+      "allowed_service_principals": [
+        "scheduler"
+      ],
+      "category": "internal",
+      "default_permissions": {
+        "operator": "deny",
+        "policy": "deny",
+        "service": "allow",
+        "swarm_agent": "deny",
+        "user": "deny"
+      },
+      "description": "Record a timer or deadline trigger fired by the kernel scheduler.",
+      "internal_only": true,
+      "name": "deadline.reached",
+      "params": [
+        {
+          "name": "timer_id",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "name": "kind",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "name": "target_id",
+          "required": false,
+          "type": "string"
+        }
+      ],
+      "read_only": false,
+      "structural": false
+    }
+  ],
+  "version": 1
+}

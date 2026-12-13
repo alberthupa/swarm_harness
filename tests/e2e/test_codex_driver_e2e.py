@@ -16,9 +16,9 @@ from pathlib import Path
 
 import pytest
 
-from swarm_harness.adapters.harness_codex import CodexHarnessDriver
-from swarm_harness.adapters.session_hc import HcSessionAdapter
-from swarm_harness.core.domain import (
+from swarmh.adapters.harness_codex import CodexHarnessDriver
+from swarmh.adapters.session_hc import HcSessionAdapter
+from swarmh.core.domain import (
     LABEL_SWARM_AGENT,
     LABEL_SWARM_HARNESS,
     LABEL_SWARM_RUN,

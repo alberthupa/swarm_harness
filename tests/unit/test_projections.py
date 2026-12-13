@@ -6,8 +6,8 @@ import json
 
 import pytest
 
-from swarm_harness.adapters.storage_memory import InMemoryStorageAdapter
-from swarm_harness.core.domain import (
+from swarmh.adapters.storage_memory import InMemoryStorageAdapter
+from swarmh.core.domain import (
     ALL_PROJECTION_NAMES,
     Actor,
     ActorKind,
@@ -19,7 +19,7 @@ from swarm_harness.core.domain import (
     RunProjectionSet,
     SequenceConflictError,
 )
-from swarm_harness.core.kernel import (
+from swarmh.core.kernel import (
     apply_event_to_projections,
     fold_events,
     initial_projections,

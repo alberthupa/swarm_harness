@@ -1,4 +1,4 @@
-"""M9-T5 client surfaces against a real swarmd: `swarm replay`, `swarm fork`, cockpit scrubbing."""
+"""M9-T5 client surfaces against real swarmhd: `swarmh replay`, `swarmh fork`, cockpit."""
 
 from __future__ import annotations
 
@@ -11,32 +11,32 @@ from pathlib import Path
 
 import pytest
 
-from swarm_harness.clients.cli.main import main as swarm_main
-from swarm_harness.clients.tui import Cockpit
-from swarm_harness.core.daemon.serve import LocalSwarmd
-from swarm_harness.sdk import RpcError, SwarmClient
+from swarmh.clients.cli.main import main as swarm_main
+from swarmh.clients.tui import Cockpit
+from swarmh.core.daemon.serve import LocalSwarmd
+from swarmh.sdk import RpcError, SwarmClient
 
 RUN = "run_replay_cli"
 
 
 @pytest.fixture
-def swarmd(tmp_path: Path) -> Iterator[LocalSwarmd]:
+def swarmhd(tmp_path: Path) -> Iterator[LocalSwarmd]:
     server = LocalSwarmd(tmp_path / "state", session="fake").start()
     yield server
     server.close()
 
 
-def _connect(swarmd: LocalSwarmd) -> SwarmClient:
+def _connect(swarmhd: LocalSwarmd) -> SwarmClient:
     sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-    sock.connect(str(swarmd.paths.socket))
+    sock.connect(str(swarmhd.paths.socket))
     client = SwarmClient(sock, timeout=10)
-    client.hello((swarmd.paths.tokens / "user.token").read_text(encoding="utf-8").strip())
+    client.hello((swarmhd.paths.tokens / "user.token").read_text(encoding="utf-8").strip())
     return client
 
 
-def _swarm(swarmd: LocalSwarmd, *argv: str) -> tuple[int, str]:
+def _swarm(swarmhd: LocalSwarmd, *argv: str) -> tuple[int, str]:
     out = io.StringIO()
-    base = ["--state-dir", str(swarmd.paths.state_dir), "--no-autostart"]
+    base = ["--state-dir", str(swarmhd.paths.state_dir), "--no-autostart"]
     code = swarm_main([*base, *argv], out=out)
     return code, out.getvalue()
 
@@ -51,25 +51,25 @@ def _seed(client: SwarmClient) -> int:
 
 
 @pytest.mark.integration
-def test_swarm_replay_shows_the_run_as_of_any_seq(swarmd: LocalSwarmd) -> None:
-    client = _connect(swarmd)
+def test_swarm_replay_shows_the_run_as_of_any_seq(swarmhd: LocalSwarmd) -> None:
+    client = _connect(swarmhd)
     at = _seed(client)
 
-    code, text = _swarm(swarmd, "replay", RUN, "--at-seq", str(at))
+    code, text = _swarm(swarmhd, "replay", RUN, "--at-seq", str(at))
     assert code == 0
     assert f"{RUN} @ seq {at}/" in text
     assert "hypothesis.added" in text
     assert "changed  " in text and "shared_state" in text
 
-    code, text = _swarm(swarmd, "replay", RUN, "--at-seq", str(at), "--projection", "shared_state")
+    code, text = _swarm(swarmhd, "replay", RUN, "--at-seq", str(at), "--projection", "shared_state")
     assert code == 0
     assert sorted(json.loads(text)["hypotheses"]) == ["h0", "h1"]
 
-    code, text = _swarm(swarmd, "--json", "replay", RUN, "--timeline")
+    code, text = _swarm(swarmhd, "--json", "replay", RUN, "--timeline")
     assert code == 0
     assert [m["type"] for m in json.loads(text)] == ["run.created"]
 
-    code, _ = _swarm(swarmd, "replay", RUN, "--at-seq", "999")
+    code, _ = _swarm(swarmhd, "replay", RUN, "--at-seq", "999")
     assert code == 2
     with pytest.raises(RpcError, match="at_seq must be in"):
         client.replay(RUN, at_seq=999)
@@ -79,12 +79,12 @@ def test_swarm_replay_shows_the_run_as_of_any_seq(swarmd: LocalSwarmd) -> None:
 
 
 @pytest.mark.integration
-def test_swarm_fork_applies_primitives_to_a_child_seeded_at_seq(swarmd: LocalSwarmd) -> None:
-    client = _connect(swarmd)
+def test_swarm_fork_applies_primitives_to_a_child_seeded_at_seq(swarmhd: LocalSwarmd) -> None:
+    client = _connect(swarmhd)
     at = _seed(client)
 
     code, text = _swarm(
-        swarmd,
+        swarmhd,
         "fork",
         RUN,
         "--at-seq",
@@ -115,19 +115,19 @@ def test_swarm_fork_applies_primitives_to_a_child_seeded_at_seq(swarmd: LocalSwa
         "run_replay_cli_b"
     ]
 
-    code, text = _swarm(swarmd, "replay", "run_replay_cli_b")
+    code, text = _swarm(swarmhd, "replay", "run_replay_cli_b")
     assert f"lineage  parent={RUN}@{at}" in text
 
-    code, _ = _swarm(swarmd, "fork", RUN, "--at-seq", "1", "--apply", "no.such thing=1")
+    code, _ = _swarm(swarmhd, "fork", RUN, "--at-seq", "1", "--apply", "no.such thing=1")
     assert code == 2
     client.close()
 
 
 @pytest.mark.integration
-def test_cockpit_scrubs_back_and_returns_live(swarmd: LocalSwarmd) -> None:
-    writer = _connect(swarmd)
+def test_cockpit_scrubs_back_and_returns_live(swarmhd: LocalSwarmd) -> None:
+    writer = _connect(swarmhd)
     _seed(writer)
-    cockpit = Cockpit(_connect(swarmd), RUN)
+    cockpit = Cockpit(_connect(swarmhd), RUN)
     cockpit.start()
     last = cockpit.vm.last_seq
     assert len(cockpit.vm.projections["shared_state"]["hypotheses"]) == 3

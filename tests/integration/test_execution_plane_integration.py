@@ -7,11 +7,11 @@ from pathlib import Path
 
 import pytest
 
-from swarm_harness.adapters.harness_codex import CodexHarnessDriver
-from swarm_harness.adapters.session_fake import FakeSessionAdapter
-from swarm_harness.adapters.storage_sqlite import SqliteStorageAdapter
-from swarm_harness.core.daemon import SwarmExecutionDaemon
-from swarm_harness.core.domain import (
+from swarmh.adapters.harness_codex import CodexHarnessDriver
+from swarmh.adapters.session_fake import FakeSessionAdapter
+from swarmh.adapters.storage_sqlite import SqliteStorageAdapter
+from swarmh.core.daemon import SwarmExecutionDaemon
+from swarmh.core.domain import (
     Actor,
     ActorKind,
     CommandId,
@@ -21,7 +21,7 @@ from swarm_harness.core.domain import (
     PrimitiveMode,
     RunId,
 )
-from swarm_harness.core.kernel import ReplayEngine
+from swarmh.core.kernel import ReplayEngine
 
 
 def _cmd(

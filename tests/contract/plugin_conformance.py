@@ -6,7 +6,7 @@ from collections.abc import Mapping
 from datetime import UTC, datetime
 from typing import Any
 
-from swarm_harness.core.domain import (
+from swarmh.core.domain import (
     Actor,
     ActorKind,
     AgentDirective,
@@ -18,7 +18,7 @@ from swarm_harness.core.domain import (
     PluginKind,
     RunId,
 )
-from swarm_harness.core.kernel import ReadOnlyPluginContext, validate_plugin_effects
+from swarmh.core.kernel import ReadOnlyPluginContext, validate_plugin_effects
 
 
 class _FixedClock:

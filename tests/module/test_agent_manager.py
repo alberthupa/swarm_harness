@@ -6,12 +6,12 @@ from collections.abc import Sequence
 
 import pytest
 
-from swarm_harness.adapters.session_fake import (
+from swarmh.adapters.session_fake import (
     FakeSessionAdapter,
     default_fake_capability_descriptor,
 )
-from swarm_harness.adapters.storage_memory import InMemoryStorageAdapter
-from swarm_harness.core.domain import (
+from swarmh.adapters.storage_memory import InMemoryStorageAdapter
+from swarmh.core.domain import (
     Actor,
     ActorKind,
     AgentLifecycleState,
@@ -32,8 +32,8 @@ from swarm_harness.core.domain import (
     TrustLease,
     TrustReconciliationReport,
 )
-from swarm_harness.core.kernel import CommandBus
-from swarm_harness.core.planes.execution import AgentManager
+from swarmh.core.kernel import CommandBus
+from swarmh.core.planes.execution import AgentManager
 
 
 class _FakeDriver:

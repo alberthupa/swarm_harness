@@ -6,7 +6,7 @@ from typing import Any
 
 import pytest
 
-from swarm_harness.core.domain import (
+from swarmh.core.domain import (
     Actor,
     ActorKind,
     CommandId,
@@ -20,8 +20,8 @@ from swarm_harness.core.domain import (
     StaleRevisionError,
     UnknownPrimitiveError,
 )
-from swarm_harness.core.kernel.registry import load_primitive_registry
-from swarm_harness.core.kernel.validation import (
+from swarmh.core.kernel.registry import load_primitive_registry
+from swarmh.core.kernel.validation import (
     parse_and_validate_envelope,
     validate_expected_revision,
 )

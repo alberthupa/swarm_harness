@@ -7,10 +7,10 @@ from typing import Any
 
 import pytest
 
-from swarm_harness.adapters.harness_fake import FakeHarnessDriver
-from swarm_harness.adapters.session_fake import FakeSessionAdapter
-from swarm_harness.core.daemon import SwarmDaemon
-from swarm_harness.core.domain import (
+from swarmh.adapters.harness_fake import FakeHarnessDriver
+from swarmh.adapters.session_fake import FakeSessionAdapter
+from swarmh.core.daemon import SwarmDaemon
+from swarmh.core.domain import (
     INTERACTION_CLOCK_TIMER_KIND,
     Actor,
     ActorKind,
@@ -23,7 +23,7 @@ from swarm_harness.core.domain import (
     PrimitiveMode,
     RunId,
 )
-from swarm_harness.core.kernel import ManualClock
+from swarmh.core.kernel import ManualClock
 
 RUN = RunId("run_cfg_plugin_configs")
 

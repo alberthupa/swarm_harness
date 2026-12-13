@@ -9,18 +9,18 @@ from pathlib import Path
 
 import pytest
 
-from swarm_harness.clients.cli.main import main as swarm_main
-from swarm_harness.clients.operator import (
+from swarmh.clients.cli.main import main as swarm_main
+from swarmh.clients.operator import (
     OperatorAgent,
     OperatorContext,
     OperatorMcpServer,
     ProposedCall,
     RuleTranslator,
 )
-from swarm_harness.core.daemon.serve import LocalSwarmd
-from swarm_harness.core.domain import Actor, ActorKind
-from swarm_harness.sdk import SwarmClient
-from swarm_harness.sdk.surface import load_surface
+from swarmh.core.daemon.serve import LocalSwarmd
+from swarmh.core.domain import Actor, ActorKind
+from swarmh.sdk import SwarmClient
+from swarmh.sdk.surface import load_surface
 
 RUN = "run_operator_01"
 AGENT_TOKEN = "agent-secret"
@@ -47,7 +47,7 @@ CORPUS: list[tuple[str, str]] = [
 
 
 @pytest.fixture
-def swarmd(tmp_path: Path) -> Iterator[LocalSwarmd]:
+def swarmhd(tmp_path: Path) -> Iterator[LocalSwarmd]:
     server = LocalSwarmd(
         tmp_path / "state",
         session="fake",
@@ -57,18 +57,18 @@ def swarmd(tmp_path: Path) -> Iterator[LocalSwarmd]:
     server.close()
 
 
-def _client(swarmd: LocalSwarmd, name: str) -> SwarmClient:
+def _client(swarmhd: LocalSwarmd, name: str) -> SwarmClient:
     token = (
         AGENT_TOKEN
         if name == "agent"
-        else (swarmd.paths.tokens / f"{name}.token").read_text(encoding="utf-8").strip()
+        else (swarmhd.paths.tokens / f"{name}.token").read_text(encoding="utf-8").strip()
     )
-    return SwarmClient.connect_unix(str(swarmd.paths.socket), token=token, timeout=10)
+    return SwarmClient.connect_unix(str(swarmhd.paths.socket), token=token, timeout=10)
 
 
 @pytest.fixture
-def run(swarmd: LocalSwarmd) -> Iterator[tuple[SwarmClient, SwarmClient, SwarmClient]]:
-    user, operator, agent = (_client(swarmd, n) for n in ("user", "operator", "agent"))
+def run(swarmhd: LocalSwarmd) -> Iterator[tuple[SwarmClient, SwarmClient, SwarmClient]]:
+    user, operator, agent = (_client(swarmhd, n) for n in ("user", "operator", "agent"))
     user.submit(RUN, "run.create", {"aim": "operate me", "approval_mode": "supervised"})
     yield user, operator, agent
     for c in (user, operator, agent):
@@ -240,11 +240,11 @@ def test_mcp_operator_previews_then_confirms(
 
 @pytest.mark.integration
 def test_swarm_operator_cli_previews_and_executes(
-    swarmd: LocalSwarmd, run: tuple[SwarmClient, SwarmClient, SwarmClient]
+    swarmhd: LocalSwarmd, run: tuple[SwarmClient, SwarmClient, SwarmClient]
 ) -> None:
     user, _, _ = run
     out = io.StringIO()
-    argv = ["--state-dir", str(swarmd.paths.state_dir), "--no-autostart", "operator", RUN]
+    argv = ["--state-dir", str(swarmhd.paths.state_dir), "--no-autostart", "operator", RUN]
     code = swarm_main([*argv, "lock the topology", "--yes"], out=out)
     assert code == 0, out.getvalue()
     assert "[ok ] lock.set(dimension='topology')" in out.getvalue()

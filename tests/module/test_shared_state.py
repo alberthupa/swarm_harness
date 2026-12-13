@@ -7,12 +7,12 @@ from pathlib import Path
 
 import pytest
 
-from swarm_harness.adapters.session_fake import (
+from swarmh.adapters.session_fake import (
     FakeSessionAdapter,
     default_fake_capability_descriptor,
 )
-from swarm_harness.adapters.storage_sqlite import SqliteStorageAdapter
-from swarm_harness.core.domain import (
+from swarmh.adapters.storage_sqlite import SqliteStorageAdapter
+from swarmh.core.domain import (
     Actor,
     ActorKind,
     CommandId,
@@ -30,14 +30,14 @@ from swarm_harness.core.domain import (
     TrustLease,
     TrustReconciliationReport,
 )
-from swarm_harness.core.kernel import CommandBus, PluginRegistry, ReplayEngine, load_projection_set
-from swarm_harness.core.planes.execution import (
+from swarmh.core.kernel import CommandBus, PluginRegistry, ReplayEngine, load_projection_set
+from swarmh.core.planes.execution import (
     AgentManager,
     MessageRouter,
     SharedStateService,
     TopologyService,
 )
-from swarm_harness.plugins.topology import create_v1_topology_plugins
+from swarmh.plugins.topology import create_v1_topology_plugins
 
 
 class _StubDriver:

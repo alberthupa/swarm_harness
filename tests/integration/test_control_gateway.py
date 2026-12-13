@@ -1,6 +1,6 @@
 """Local-socket JSON-RPC gateway end to end (M8-T1, arch §14, ADR 0017).
 
-A real `swarmd` (SQLite storage, fake sessions) on a Unix socket; real `SwarmClient`s.
+A real `swarmhd` (SQLite storage, fake sessions) on a Unix socket; real `SwarmClient`s.
 """
 
 from __future__ import annotations
@@ -11,27 +11,27 @@ from typing import Any
 
 import pytest
 
-from swarm_harness.core.daemon.serve import LocalSwarmd
-from swarm_harness.sdk import RpcError, SwarmClient
-from swarm_harness.sdk.wire import UNAUTHENTICATED
+from swarmh.core.daemon.serve import LocalSwarmd
+from swarmh.sdk import RpcError, SwarmClient
+from swarmh.sdk.wire import UNAUTHENTICATED
 
 RUN = "run_gw_01"
 
 
 @pytest.fixture
-def swarmd(tmp_path: Path) -> Iterator[LocalSwarmd]:
+def swarmhd(tmp_path: Path) -> Iterator[LocalSwarmd]:
     server = LocalSwarmd(tmp_path / "state", session="fake").start()
     yield server
     server.close()
 
 
-def _token(swarmd: LocalSwarmd, name: str) -> str:
-    return (swarmd.paths.tokens / name).read_text(encoding="utf-8").strip()
+def _token(swarmhd: LocalSwarmd, name: str) -> str:
+    return (swarmhd.paths.tokens / name).read_text(encoding="utf-8").strip()
 
 
-def _client(swarmd: LocalSwarmd, token: str = "user.token") -> SwarmClient:
+def _client(swarmhd: LocalSwarmd, token: str = "user.token") -> SwarmClient:
     return SwarmClient.connect_unix(
-        str(swarmd.paths.socket), token=_token(swarmd, token), timeout=10
+        str(swarmhd.paths.socket), token=_token(swarmhd, token), timeout=10
     )
 
 
@@ -45,8 +45,8 @@ def _post(client: SwarmClient, n: int) -> list[dict[str, Any]]:
 
 
 @pytest.mark.integration
-def test_every_method_but_hello_requires_a_token(swarmd: LocalSwarmd) -> None:
-    raw = SwarmClient.connect_unix(str(swarmd.paths.socket), timeout=10)
+def test_every_method_but_hello_requires_a_token(swarmhd: LocalSwarmd) -> None:
+    raw = SwarmClient.connect_unix(str(swarmhd.paths.socket), timeout=10)
     try:
         # The registry is public (it is the same data the CLI ships with).
         assert raw.describe_registry()["primitives"]
@@ -61,19 +61,19 @@ def test_every_method_but_hello_requires_a_token(swarmd: LocalSwarmd) -> None:
 
 
 @pytest.mark.integration
-def test_actor_comes_from_the_token_not_the_envelope(swarmd: LocalSwarmd) -> None:
-    with _client(swarmd, "operator.token") as op:
+def test_actor_comes_from_the_token_not_the_envelope(swarmhd: LocalSwarmd) -> None:
+    with _client(swarmhd, "operator.token") as op:
         assert op.actor == {"kind": "operator", "id": "operator"}
         envelope = op.envelope(RUN, "run.create", {"aim": "spoof"})
-        envelope["actor"] = {"kind": "user", "id": "root"}  # ignored by swarmd
+        envelope["actor"] = {"kind": "user", "id": "root"}  # ignored by swarmhd
         reply = op.submit_envelope(envelope)
     assert reply["status"] == "accepted"
     assert reply["events"][0]["actor"] == {"kind": "operator", "id": "operator"}
 
 
 @pytest.mark.integration
-def test_validation_errors_are_typed_and_nothing_is_logged(swarmd: LocalSwarmd) -> None:
-    with _client(swarmd) as user:
+def test_validation_errors_are_typed_and_nothing_is_logged(swarmhd: LocalSwarmd) -> None:
+    with _client(swarmhd) as user:
         user.submit(RUN, "run.create", {"aim": "validate"})
         bad = user.envelope(RUN, "topology.reconfigure", {"graph": 3})
         preview = user.validate(bad)
@@ -88,8 +88,8 @@ def test_validation_errors_are_typed_and_nothing_is_logged(swarmd: LocalSwarmd) 
 
 
 @pytest.mark.integration
-def test_fresh_attach_returns_snapshot_then_live_events(swarmd: LocalSwarmd) -> None:
-    with _client(swarmd) as user:
+def test_fresh_attach_returns_snapshot_then_live_events(swarmhd: LocalSwarmd) -> None:
+    with _client(swarmhd) as user:
         user.submit(RUN, "run.create", {"aim": "attach"})
         _post(user, 1)
         sub = user.subscribe(RUN)
@@ -105,11 +105,11 @@ def test_fresh_attach_returns_snapshot_then_live_events(swarmd: LocalSwarmd) -> 
 
 
 @pytest.mark.integration
-def test_reconnect_streams_missed_events_then_resumes_live(swarmd: LocalSwarmd) -> None:
-    writer = _client(swarmd)
+def test_reconnect_streams_missed_events_then_resumes_live(swarmhd: LocalSwarmd) -> None:
+    writer = _client(swarmhd)
     writer.submit(RUN, "run.create", {"aim": "reconnect"})
 
-    viewer = _client(swarmd)
+    viewer = _client(swarmhd)
     sub = viewer.subscribe(RUN)
     _post(writer, 1)
     seen = [viewer_event["seq"] for viewer_event in (sub.next() for _ in range(3))]
@@ -119,7 +119,7 @@ def test_reconnect_streams_missed_events_then_resumes_live(swarmd: LocalSwarmd) 
     _post(writer, 2)  # seq 5..7 committed while the viewer is away
     _post(writer, 3)  # seq 8..10
 
-    viewer = _client(swarmd)
+    viewer = _client(swarmhd)
     resumed = viewer.subscribe(RUN, after_seq=seen[-1])
     assert resumed.snapshot is None
     missed = [resumed.next() for _ in range(6)]
@@ -137,8 +137,8 @@ def test_reconnect_streams_missed_events_then_resumes_live(swarmd: LocalSwarmd) 
 
 
 @pytest.mark.integration
-def test_rejected_and_pending_commands_reach_subscribers(swarmd: LocalSwarmd) -> None:
-    with _client(swarmd) as user, _client(swarmd, "operator.token") as op:
+def test_rejected_and_pending_commands_reach_subscribers(swarmhd: LocalSwarmd) -> None:
+    with _client(swarmhd) as user, _client(swarmhd, "operator.token") as op:
         user.submit(RUN, "run.create", {"aim": "audit", "approval_mode": "supervised"})
         sub = user.subscribe(RUN)
         reply = op.submit(RUN, "approval.configure", {"auto_approve_after_seconds": 1})
@@ -149,8 +149,8 @@ def test_rejected_and_pending_commands_reach_subscribers(swarmd: LocalSwarmd) ->
 
 
 @pytest.mark.integration
-def test_unsubscribe_stops_the_stream(swarmd: LocalSwarmd) -> None:
-    with _client(swarmd) as user:
+def test_unsubscribe_stops_the_stream(swarmhd: LocalSwarmd) -> None:
+    with _client(swarmhd) as user:
         user.submit(RUN, "run.create", {"aim": "unsubscribe"})
         sub = user.subscribe(RUN)
         user.unsubscribe(sub)
@@ -160,8 +160,8 @@ def test_unsubscribe_stops_the_stream(swarmd: LocalSwarmd) -> None:
 
 
 @pytest.mark.integration
-def test_runs_and_event_paging_queries(swarmd: LocalSwarmd) -> None:
-    with _client(swarmd) as user:
+def test_runs_and_event_paging_queries(swarmhd: LocalSwarmd) -> None:
+    with _client(swarmhd) as user:
         user.submit(RUN, "run.create", {"aim": "query"})
         _post(user, 1)
         runs = user.runs()

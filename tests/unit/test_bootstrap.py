@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-import swarm_harness
+import swarmh
 
 
 def test_package_imports_cleanly() -> None:
-    assert isinstance(swarm_harness.__version__, str)
-    assert swarm_harness.__version__ != ""
+    assert isinstance(swarmh.__version__, str)
+    assert swarmh.__version__ != ""

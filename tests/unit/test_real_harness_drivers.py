@@ -7,12 +7,12 @@ from pathlib import Path
 
 import pytest
 
-from swarm_harness.adapters.harness_agy import AgyHarnessDriver, AgyTrustJournal
-from swarm_harness.adapters.harness_claude import ClaudeHarnessDriver
-from swarm_harness.adapters.harness_opencode import OpenCodeHarnessDriver
-from swarm_harness.adapters.harness_pi import PiHarnessDriver
-from swarm_harness.adapters.session_hc.protocol import HcRpcError, translate_hc_error
-from swarm_harness.core.domain import (
+from swarmh.adapters.harness_agy import AgyHarnessDriver, AgyTrustJournal
+from swarmh.adapters.harness_claude import ClaudeHarnessDriver
+from swarmh.adapters.harness_opencode import OpenCodeHarnessDriver
+from swarmh.adapters.harness_pi import PiHarnessDriver
+from swarmh.adapters.session_hc.protocol import HcRpcError, translate_hc_error
+from swarmh.core.domain import (
     Actor,
     ActorKind,
     Event,
@@ -23,7 +23,7 @@ from swarm_harness.core.domain import (
     RunId,
     SessionNotReadyError,
 )
-from swarm_harness.plugins.interaction.independent_exploration import _is_deadline_event
+from swarmh.plugins.interaction.independent_exploration import _is_deadline_event
 
 
 @pytest.mark.unit
@@ -167,6 +167,15 @@ def test_opencode_and_pi_drivers_resolve_launch(tmp_path: Path) -> None:
         "--auto",
     )
     assert oc_plan.spawn_spec.argv[-2:] == ("--prompt", "Solve day 1.")
+
+    assert "OPENCODE_PERMISSION" not in oc_plan.spawn_spec.env
+    full = oc.resolve_launch(
+        HarnessLaunchRequest(run_id=RunId("r"), agent_id="a", permission_profile="full_access")
+    )
+    assert json.loads(full.spawn_spec.env["OPENCODE_PERMISSION"]) == {
+        "*": "allow",
+        "external_directory": "allow",
+    }
 
     pi = PiHarnessDriver(pi_binary="pi", harness_version="0.87.1")
     assert isinstance(pi, HarnessDriverPort)

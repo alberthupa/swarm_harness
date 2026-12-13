@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 
-from swarm_harness.adapters.storage_sqlite import SqliteStorageAdapter
+from swarmh.adapters.storage_sqlite import SqliteStorageAdapter
 
 _created: list[SqliteStorageAdapter] = []
 _original_init = SqliteStorageAdapter.__init__

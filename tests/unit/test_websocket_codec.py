@@ -7,8 +7,8 @@ import struct
 
 import pytest
 
-from swarm_harness.adapters.control_websocket import parse_request_head
-from swarm_harness.sdk.websocket import (
+from swarmh.adapters.control_websocket import parse_request_head
+from swarmh.sdk.websocket import (
     CLOSE_INVALID_PAYLOAD,
     CLOSE_TOO_BIG,
     CLOSE_UNSUPPORTED,
@@ -25,7 +25,7 @@ from swarm_harness.sdk.websocket import (
     encode_frame,
     encode_text,
 )
-from swarm_harness.sdk.wire import encode_message, request
+from swarmh.sdk.wire import encode_message, request
 
 pytestmark = pytest.mark.unit
 

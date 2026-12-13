@@ -7,7 +7,7 @@ from typing import Any
 
 import pytest
 
-from swarm_harness.core.domain import (
+from swarmh.core.domain import (
     Actor,
     ActorKind,
     DecisionResult,
@@ -17,8 +17,8 @@ from swarm_harness.core.domain import (
     PhaseId,
     RunId,
 )
-from swarm_harness.core.kernel import ReadOnlyPluginContext
-from swarm_harness.plugins.decision import (
+from swarmh.core.kernel import ReadOnlyPluginContext
+from swarmh.plugins.decision import (
     BestOfNDecisionPlugin,
     MajorityDecisionPlugin,
     NoneDecisionPlugin,

@@ -6,7 +6,7 @@ from typing import Any
 
 import pytest
 
-from swarm_harness.core.domain import (
+from swarmh.core.domain import (
     Actor,
     ActorKind,
     CommandId,
@@ -21,10 +21,10 @@ from swarm_harness.core.domain import (
     ProposedPrimitive,
     RunId,
 )
-from swarm_harness.core.kernel import CommandBus, ManualClock
-from swarm_harness.core.kernel.plugins import ReadOnlyPluginContext
-from swarm_harness.plugins.policy import DEFAULT_LIMIT_LADDERS, KNOWN_LIMIT_RUNGS, LimitLadder
-from swarm_harness.plugins.policy.limits import budget_exhausted, continuation_prompt
+from swarmh.core.kernel import CommandBus, ManualClock
+from swarmh.core.kernel.plugins import ReadOnlyPluginContext
+from swarmh.plugins.policy import DEFAULT_LIMIT_LADDERS, KNOWN_LIMIT_RUNGS, LimitLadder
+from swarmh.plugins.policy.limits import budget_exhausted, continuation_prompt
 
 RUN = RunId("run_limit_units")
 

@@ -1,4 +1,4 @@
-"""M10-T4 integration: `swarm bench` is reproducible, comparable and evidence-gated.
+"""M10-T4 integration: `swarmh bench` is reproducible, comparable and evidence-gated.
 
 DoD (project.md M10): "bench runs reproducible and emits comparable records"; "Is bench
 reproducible (same seed/base -> same records)?"; "Is every stored lesson backed by a verified
@@ -14,18 +14,18 @@ from pathlib import Path
 
 import pytest
 
-from swarm_harness.adapters.storage_sqlite import SqliteLedgerAdapter
-from swarm_harness.clients.cli.main import bench_argv, build_parser
-from swarm_harness.clients.launcher import bench_command
-from swarm_harness.core.daemon.bench import (
+from swarmh.adapters.storage_sqlite import SqliteLedgerAdapter
+from swarmh.clients.cli.main import bench_argv, build_parser
+from swarmh.clients.launcher import bench_command
+from swarmh.core.daemon.bench import (
     BenchError,
     BenchRunner,
     format_summary,
     load_suite,
     run_bench,
 )
-from swarm_harness.core.domain import AdviceItem, IntakeAdvice
-from swarm_harness.core.learning import is_verified_phase, plan_trials
+from swarmh.core.domain import AdviceItem, IntakeAdvice
+from swarmh.core.learning import is_verified_phase, plan_trials
 
 
 @pytest.mark.integration
@@ -64,7 +64,7 @@ def test_policy_a_vs_b_emits_comparable_records(tmp_path: Path) -> None:
 @pytest.mark.integration
 def test_rsi_vs_cold_start_learns_and_promotes_only_verified_items(tmp_path: Path) -> None:
     out = tmp_path / "rsi"
-    target_path = tmp_path / "swarmd-ledger.db"
+    target_path = tmp_path / "swarmhd-ledger.db"
     target = SqliteLedgerAdapter(target_path)
     try:
         result = run_bench(load_suite("bench_rsi_vs_cold"), out_dir=out, promote_into=target)
@@ -171,7 +171,7 @@ def test_swarm_bench_runs_as_its_own_process(tmp_path: Path) -> None:
     argv = bench_argv(args)
     assert argv[-2:] == ["--promote-into", str((tmp_path / "state" / "ledger.db").resolve())]
     cmd = bench_command(argv)
-    assert cmd[:3] == [sys.executable, "-m", "swarm_harness.core.daemon.bench"]
+    assert cmd[:3] == [sys.executable, "-m", "swarmh.core.daemon.bench"]
     done = subprocess.run(cmd, capture_output=True, text=True, check=False, timeout=120)
     assert done.returncode == 0, done.stderr
     assert "A-truth" in done.stdout and "B-vote" in done.stdout
@@ -184,4 +184,4 @@ def test_swarm_bench_runs_as_its_own_process(tmp_path: Path) -> None:
         check=False,
         timeout=60,
     )
-    assert bad.returncode == 2 and "swarm bench:" in bad.stderr
+    assert bad.returncode == 2 and "swarmh bench:" in bad.stderr

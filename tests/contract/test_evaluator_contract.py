@@ -7,8 +7,8 @@ from pathlib import Path
 
 import pytest
 
-from swarm_harness.adapters.evaluator_fake import FakeEvaluatorAdapter
-from swarm_harness.adapters.evaluator_shell import ShellEvaluatorAdapter
+from swarmh.adapters.evaluator_fake import FakeEvaluatorAdapter
+from swarmh.adapters.evaluator_shell import ShellEvaluatorAdapter
 from tests.contract.evaluator_conformance import (
     EvaluatorFixtureBundle,
     make_eval_request,

@@ -15,15 +15,15 @@ from pathlib import Path
 
 import pytest
 
-from swarm_harness.adapters.export_tabular import (
+from swarmh.adapters.export_tabular import (
     CsvTableWriter,
     ParquetTableWriter,
     parquet_available,
     table_writer,
 )
-from swarm_harness.adapters.storage_memory import InMemoryLedgerAdapter
-from swarm_harness.adapters.storage_sqlite import SqliteLedgerAdapter, ledger_ddl
-from swarm_harness.core.domain import (
+from swarmh.adapters.storage_memory import InMemoryLedgerAdapter
+from swarmh.adapters.storage_sqlite import SqliteLedgerAdapter, ledger_ddl
+from swarmh.core.domain import (
     LEDGER_PRIMARY_KEYS,
     LEDGER_SCHEMA_VERSION,
     LEDGER_TABLES,
@@ -41,7 +41,7 @@ from swarm_harness.core.domain import (
     RunRow,
     StorageError,
 )
-from swarm_harness.core.learning import export_ledger
+from swarmh.core.learning import export_ledger
 
 GOLDEN = Path(__file__).resolve().parent / "golden" / "ledger_schema_v1.json"
 

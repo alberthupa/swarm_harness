@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from swarm_harness.core.domain import (
+from swarmh.core.domain import (
     ConfigRevision,
     DecisionRecord,
     FinalRunReport,

@@ -10,10 +10,10 @@ import pytest
 
 from scripts.generate_primitive_types import render_generated_primitives
 from scripts.generate_surfaces import render_reference_doc, render_surface
-from swarm_harness.clients.cli.main import CONVENIENCE_COMMANDS, build_parser
-from swarm_harness.clients.command_line import SHORTCUTS, complete
-from swarm_harness.core.api import McpMapping, tool_name
-from swarm_harness.core.domain import (
+from swarmh.clients.cli.main import CONVENIENCE_COMMANDS, build_parser
+from swarmh.clients.command_line import SHORTCUTS, complete
+from swarmh.core.api import McpMapping, tool_name
+from swarmh.core.domain import (
     ALL_PRIMITIVE_NAMES,
     INTERNAL_PRIMITIVE_NAMES,
     PRIMITIVE_PARAM_TYPES,
@@ -23,13 +23,11 @@ from swarm_harness.core.domain import (
     PrimitiveName,
     PrimitiveSpec,
 )
-from swarm_harness.core.kernel.registry import PrimitiveRegistry, load_primitive_registry
-from swarm_harness.sdk.surface import RegistrySurface, load_surface, overview_help
+from swarmh.core.kernel.registry import PrimitiveRegistry, load_primitive_registry
+from swarmh.sdk.surface import RegistrySurface, load_surface, overview_help
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-GENERATED_TYPES_PATH = (
-    REPO_ROOT / "src" / "swarm_harness" / "core" / "domain" / "generated_primitives.py"
-)
+GENERATED_TYPES_PATH = REPO_ROOT / "src" / "swarmh" / "core" / "domain" / "generated_primitives.py"
 
 
 def _check_surface_parity(
@@ -107,7 +105,7 @@ def test_registry_parity_guard_detects_unwired_primitive() -> None:
 # M8-T2: full registry/surface parity across CLI, MCP, help text, docs, and the cockpit palette.
 # ---------------------------------------------------------------------------------------------
 
-SURFACE_JSON_PATH = REPO_ROOT / "src" / "swarm_harness" / "sdk" / "registry_surface.json"
+SURFACE_JSON_PATH = REPO_ROOT / "src" / "swarmh" / "sdk" / "registry_surface.json"
 REFERENCE_DOC_PATH = REPO_ROOT / "docs" / "reference" / "primitives.md"
 
 
@@ -192,7 +190,7 @@ def test_adding_a_primitive_without_regenerating_surfaces_fails() -> None:
 @pytest.mark.arch
 def test_clients_hard_code_no_primitive_list() -> None:
     """Rule 5 (arch §15): a client module may name a primitive only as data it passes on."""
-    clients = REPO_ROOT / "src" / "swarm_harness" / "clients"
+    clients = REPO_ROOT / "src" / "swarmh" / "clients"
     names = load_primitive_registry().names()
     offenders: list[str] = []
     for py in sorted(clients.rglob("*.py")):

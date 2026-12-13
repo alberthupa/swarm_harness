@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from swarm_harness.core.domain import (
+from swarmh.core.domain import (
     Actor,
     ActorKind,
     Event,
@@ -13,15 +13,15 @@ from swarm_harness.core.domain import (
     PluginKind,
     RunId,
 )
-from swarm_harness.plugins.decision import create_builtin_decision_plugins
-from swarm_harness.plugins.diagnostic import create_builtin_diagnostic_plugins
-from swarm_harness.plugins.interaction import (
+from swarmh.plugins.decision import create_builtin_decision_plugins
+from swarmh.plugins.diagnostic import create_builtin_diagnostic_plugins
+from swarmh.plugins.interaction import (
     DeliberationPlugin,
     IndependentExplorationPlugin,
     PeerReviewPlugin,
 )
-from swarm_harness.plugins.policy import create_builtin_policy_plugins
-from swarm_harness.plugins.topology import create_all_topology_plugins
+from swarmh.plugins.policy import create_builtin_policy_plugins
+from swarmh.plugins.topology import create_all_topology_plugins
 from tests.contract.plugin_conformance import (
     assert_interaction_exit_condition,
     assert_plugin_conforms,

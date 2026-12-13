@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 
-from swarm_harness.clients.tui import (
+from swarmh.clients.tui import (
     CockpitViewModel,
     PaletteCommand,
     PaletteError,
@@ -16,7 +16,7 @@ from swarm_harness.clients.tui import (
     parse_palette,
     render,
 )
-from swarm_harness.sdk.surface import load_surface
+from swarmh.sdk.surface import load_surface
 
 GOLDEN = Path(__file__).parent / "golden" / "cockpit_frame.txt"
 

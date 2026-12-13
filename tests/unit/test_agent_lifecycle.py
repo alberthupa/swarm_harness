@@ -6,7 +6,7 @@ import itertools
 
 import pytest
 
-from swarm_harness.core.domain import (
+from swarmh.core.domain import (
     ALLOWED_AGENT_TRANSITIONS,
     AgentLifecycleState,
     InvalidAgentTransitionError,

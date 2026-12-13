@@ -4,12 +4,12 @@ from __future__ import annotations
 
 import pytest
 
-from swarm_harness.adapters.session_fake import (
+from swarmh.adapters.session_fake import (
     FakeSessionAdapter,
     FakeSessionScript,
     FakeTurnStep,
 )
-from swarm_harness.core.domain import (
+from swarmh.core.domain import (
     ExternalTargetState,
     LimitKind,
     PendingEffect,

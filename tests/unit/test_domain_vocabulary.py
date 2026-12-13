@@ -6,8 +6,8 @@ from collections.abc import Iterator, Mapping, Sequence
 from datetime import UTC, datetime
 from typing import Any
 
-from swarm_harness.adapters.workspace_fake import FakeWorkspaceAdapter
-from swarm_harness.core.domain import (
+from swarmh.adapters.workspace_fake import FakeWorkspaceAdapter
+from swarmh.core.domain import (
     Actor,
     ActorKind,
     AgentDirective,

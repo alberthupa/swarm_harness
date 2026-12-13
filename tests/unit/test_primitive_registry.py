@@ -6,7 +6,7 @@ import json
 
 import pytest
 
-from swarm_harness.core.domain import (
+from swarmh.core.domain import (
     ALL_PRIMITIVE_NAMES,
     INTERNAL_PRIMITIVE_NAMES,
     PRIMITIVE_PARAM_TYPES,
@@ -15,7 +15,7 @@ from swarm_harness.core.domain import (
     PrimitiveSpec,
     UnknownPrimitiveError,
 )
-from swarm_harness.core.kernel.registry import PrimitiveRegistry, load_primitive_registry
+from swarmh.core.kernel.registry import PrimitiveRegistry, load_primitive_registry
 
 # Exhaustive catalogue from arch_summary.md §8.3
 ARCH_8_3_CATALOGUE: frozenset[str] = frozenset(
