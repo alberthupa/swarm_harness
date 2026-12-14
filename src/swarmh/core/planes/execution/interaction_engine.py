@@ -437,6 +437,21 @@ class InteractionProtocolEngine:
                 f"'{author}'. Call `swarmh_brief` or record your stance via "
                 "`candidate_approve` / `candidate_object`, then end your turn."
             )
+        if trigger_event.type == "candidate.objected":
+            cid = str(meta.get("candidate_id") or trigger_event.payload.get("candidate_id") or "")
+            rev = meta.get("revision", trigger_event.payload.get("revision"))
+            objector = str(
+                meta.get("objector_id")
+                or trigger_event.payload.get("objector_id")
+                or trigger_event.actor.id
+            )
+            reason = str(trigger_event.payload.get("reason") or "").strip()
+            detail = f": {reason}" if reason else ""
+            return (
+                f"[interaction: {plugin.id}] Agent '{objector}' objected to `{cid}` rev={rev}"
+                f"{detail}. Address the feedback, publish a new revision via `candidate_publish`, "
+                "and end your turn."
+            )
         if trigger_event.type == "blackboard.posted" and meta.get("task_posted"):
             task_id = str(meta.get("task_id") or "")
             author = str(trigger_event.payload.get("author_id") or "")

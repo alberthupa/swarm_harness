@@ -215,6 +215,163 @@ def test_peer_review_clock_tick_reminds_only_idle_agents_with_configured_text() 
     assert plugin.on_event(ctx, _ev("deadline.reached", {"timer_id": "t", "kind": "other"})) == ()
 
 
+@pytest.mark.unit
+def test_peer_review_configured_reviewers_wake_non_reviewer_author_on_objection() -> None:
+    plugin = PeerReviewPlugin()
+    cand_r1 = _cand(rev=1, rev_authors={1: "worker"}, approvals={})
+    state_r1 = {
+        "active_agents": ["guardian", "worker"],
+        "candidates": {"doc": cand_r1},
+        "roster": {"guardian": {"status": "idle"}, "worker": {"status": "idle"}},
+    }
+    act = plugin.on_activate(_ctx(state_r1), {"reviewers": ["guardian"]})
+    assert [e.to for e in act if isinstance(e, AgentDirective)] == ["guardian"]
+
+    pub = plugin.on_event(
+        _ctx(state_r1),
+        _ev("candidate.published", {"candidate_id": "doc", "revision": 1}, actor="worker", seq=1),
+    )
+    assert [e.to for e in pub if isinstance(e, AgentDirective)] == ["guardian"]
+
+    cand_obj = _cand(
+        rev=1,
+        rev_authors={1: "worker"},
+        approvals={},
+        objections=(("guardian", 1, 2),),
+    )
+    state_obj = {**state_r1, "candidates": {"doc": cand_obj}}
+    obj_effects = plugin.on_event(
+        _ctx(state_obj),
+        _ev(
+            "candidate.objected",
+            {
+                "candidate_id": "doc",
+                "revision": 1,
+                "objector_id": "guardian",
+                "reason": "missing edge case",
+            },
+            actor="guardian",
+            seq=2,
+        ),
+    )
+    assert _exit_effects(obj_effects) == []
+    directives = [e for e in obj_effects if isinstance(e, AgentDirective)]
+    assert [d.to for d in directives] == ["worker"]
+    assert "missing edge case" in directives[0].text
+
+    cand_r2 = _cand(
+        rev=2,
+        rev_authors={1: "worker", 2: "worker"},
+        approvals={"guardian": (2, 4)},
+        objections=(("guardian", 1, 2),),
+    )
+    state_r2 = {**state_r1, "candidates": {"doc": cand_r2}}
+    exits = _exit_effects(
+        plugin.on_event(
+            _ctx(state_r2),
+            _ev("candidate.approved", {"candidate_id": "doc", "revision": 2}, actor="guardian"),
+        )
+    )
+    assert len(exits) == 1
+    assert exits[0].payload["approvers"] == ["guardian"]
+
+
+@pytest.mark.unit
+def test_peer_review_configured_reviewers_ignores_non_reviewer_stances() -> None:
+    plugin = PeerReviewPlugin()
+    cand_obs_approved = _cand(
+        rev=1,
+        rev_authors={1: "worker"},
+        approvals={"observer": (1, 2)},
+    )
+    state_base = {
+        "active_agents": ["guardian", "observer", "worker"],
+        "candidates": {"doc": cand_obs_approved},
+        "roster": {a: {"status": "idle"} for a in ("guardian", "observer", "worker")},
+    }
+    plugin.on_activate(_ctx(state_base), {"reviewers": ["guardian"]})
+
+    # Non-reviewer approval must not satisfy the designated reviewer's quorum.
+    assert (
+        _exit_effects(
+            plugin.on_event(
+                _ctx(state_base),
+                _ev("candidate.approved", {"candidate_id": "doc", "revision": 1}, actor="observer"),
+            )
+        )
+        == []
+    )
+
+    # Non-reviewer objection must not spam-wake the author or block the designated reviewer.
+    cand_obs_obj = _cand(
+        rev=1,
+        rev_authors={1: "worker"},
+        approvals={},
+        objections=(("observer", 1, 3),),
+    )
+    obs_obj_effects = plugin.on_event(
+        _ctx({**state_base, "candidates": {"doc": cand_obs_obj}}),
+        _ev(
+            "candidate.objected",
+            {"candidate_id": "doc", "revision": 1, "objector_id": "observer", "reason": "nit"},
+            actor="observer",
+            seq=3,
+        ),
+    )
+    assert [e for e in obs_obj_effects if isinstance(e, AgentDirective)] == []
+
+    cand_guardian_ok = _cand(
+        rev=1,
+        rev_authors={1: "worker"},
+        approvals={"guardian": (1, 4)},
+        objections=(("observer", 1, 3),),
+    )
+    exits = _exit_effects(
+        plugin.on_event(
+            _ctx({**state_base, "candidates": {"doc": cand_guardian_ok}}),
+            _ev("candidate.approved", {"candidate_id": "doc", "revision": 1}, actor="guardian"),
+        )
+    )
+    assert len(exits) == 1
+    assert exits[0].payload["approvers"] == ["guardian"]
+
+
+@pytest.mark.unit
+def test_peer_review_brief_distinguishes_non_reviewer_author_from_reviewer() -> None:
+    plugin = PeerReviewPlugin()
+    cand = _cand(
+        rev=1,
+        rev_authors={1: "worker"},
+        approvals={},
+        objections=(("guardian", 1, 2),),
+    )
+    state = {
+        "topology": "star",
+        "active_agents": ["guardian", "worker"],
+        "candidates": {"doc": cand},
+        "roster": {"guardian": {"status": "idle"}, "worker": {"status": "idle"}},
+    }
+    ctx = _ctx(state)
+    plugin.on_activate(ctx, {"reviewers": ["guardian"]})
+
+    worker_brief = plugin.brief_for(ctx, "worker", {"reviewers": ["guardian"]})
+    assert worker_brief["pending_reviews"] == []
+    assert worker_brief["required_outputs"] == ["candidate_publish"]
+    assert "guardian" in worker_brief["text"]
+    assert "doc (rev 1)" in worker_brief["text"]
+    assert "shell/bash" not in worker_brief["text"]
+    assert "swarmh " not in worker_brief["text"]
+
+    cand_pending = _cand(rev=1, rev_authors={1: "worker"}, approvals={})
+    guardian_brief = plugin.brief_for(
+        _ctx({**state, "candidates": {"doc": cand_pending}}),
+        "guardian",
+        {"reviewers": ["guardian"]},
+    )
+    assert guardian_brief["pending_reviews"] == ["doc (rev 1)"]
+    assert "candidate_approve" in guardian_brief["text"]
+
+
 # --- static policy -------------------------------------------------------------------------
 
 

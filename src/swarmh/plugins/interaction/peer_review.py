@@ -172,9 +172,44 @@ class PeerReviewPlugin:
     ) -> dict[str, Any]:
         cfg = self._configs.get(ctx.run_id) or dict(config)
         count_author = bool(cfg.get("count_author_approval", False))
+        raw_reviewers = cfg.get("reviewers") or ()
+        reviewer_set = {str(r) for r in raw_reviewers if str(r).strip()} if raw_reviewers else None
         raw_cands = ctx.state.get("candidates", {})
         cand_map = raw_cands if isinstance(raw_cands, Mapping) else {}
         targets = self._targets.get(ctx.run_id) or set(cand_map.keys())
+        topo = ctx.state.get("topology") or "blackboard"
+        if reviewer_set is not None and agent_id not in reviewer_set:
+            open_objections: list[str] = []
+            for cid in sorted(targets):
+                rec = cand_map.get(cid)
+                if not isinstance(rec, Mapping):
+                    continue
+                rev = int(rec.get("current_revision", 1))
+                if _revision_author(rec, rev) != agent_id:
+                    continue
+                stances = resolve_revision_stances(rec, revision=rev)
+                if any(oid in reviewer_set for oid in stances.objectors):
+                    open_objections.append(f"{cid} (rev {rev})")
+            reviewers_label = ", ".join(sorted(reviewer_set))
+            obj_line = (
+                f"Open reviewer objections on your candidates: {', '.join(open_objections)}."
+                if open_objections
+                else "Open reviewer objections on your candidates: none."
+            )
+            lines = [
+                f"Phase: peer_review (topology: {topo}; reviewers: {reviewers_label}).",
+                obj_line,
+                "You are an author (not a designated reviewer). Inspect feedback via "
+                "`run_snapshot`.",
+                "Publish your candidate or address objections with a new revision via "
+                "`candidate_publish`, then end your turn so reviewer stances arrive.",
+            ]
+            return {
+                "protocol": self.id,
+                "required_outputs": ["candidate_publish"],
+                "pending_reviews": [],
+                "text": "\n".join(lines),
+            }
         pending: list[str] = []
         for cid in sorted(targets):
             rec = cand_map.get(cid)
@@ -189,7 +224,7 @@ class PeerReviewPlugin:
                 pending.append(f"{cid} (rev {rev})")
         todo = ", ".join(pending) if pending else "all target revisions already reviewed"
         lines = [
-            f"Phase: peer_review (topology: {ctx.state.get('topology') or 'blackboard'}).",
+            f"Phase: peer_review (topology: {topo}).",
             f"Pending reviews for you: {todo}.",
             "Read candidates via `run_snapshot`, then record a stance on each latest revision.",
             "If peers objected to your candidate, publish a new revision via `candidate_publish`.",
@@ -239,9 +274,8 @@ class PeerReviewPlugin:
         cfg = self._config(ctx.run_id)
         raw_reviewers = cfg.get("reviewers") or ()
         reviewer_set = set(raw_reviewers) if raw_reviewers else None
-        active = tuple(
-            a for a in _active_agents(ctx.state) if reviewer_set is None or a in reviewer_set
-        )
+        all_active = _active_agents(ctx.state)
+        reviewers_active = tuple(a for a in all_active if reviewer_set is None or a in reviewer_set)
         if event.type == "deadline.reached":
             if str(event.payload.get("kind", "")) == INTERACTION_CLOCK_KIND:
                 return self._clock_directives(ctx)
@@ -259,7 +293,7 @@ class PeerReviewPlugin:
             count_author = self._config(ctx.run_id)["count_author_approval"]
             commands = _review_commands(ctx.run_id, cid, str(rev))
             directives: list[Effect] = []
-            for agent_id in active:
+            for agent_id in reviewers_active:
                 if agent_id == author and not count_author:
                     continue
                 instruction = "Explicitly review your own revision. " if agent_id == author else ""
@@ -290,7 +324,7 @@ class PeerReviewPlugin:
         }:
             return ()
 
-        if not active:
+        if not all_active:
             return ()
 
         cfg = self._config(ctx.run_id)
@@ -323,7 +357,12 @@ class PeerReviewPlugin:
                     obj_author = _revision_author(obj_rec, obj_rev)
                     objector = str(event.payload.get("objector_id") or event.actor.id)
                     reason = str(event.payload.get("reason", "")).strip()
-                    if obj_author and obj_author in active and obj_author != objector:
+                    if (
+                        obj_author
+                        and obj_author in all_active
+                        and obj_author != objector
+                        and (reviewer_set is None or objector in reviewer_set)
+                    ):
                         run = str(ctx.run_id)
                         objection_directives.append(
                             AgentDirective(
@@ -347,6 +386,9 @@ class PeerReviewPlugin:
                             )
                         )
 
+        if not reviewers_active:
+            return tuple(objection_directives)
+
         for cid, rec in sorted(cand_map.items()):
             if not isinstance(rec, Mapping):
                 continue
@@ -357,7 +399,7 @@ class PeerReviewPlugin:
             if current_rev <= 0 or (str(cid), current_rev) in exits:
                 continue
 
-            peer_pool = [a for a in active if count_author or a != author]
+            peer_pool = [a for a in reviewers_active if count_author or a != author]
             if not peer_pool:
                 continue
             needed_quorum = (
@@ -365,10 +407,17 @@ class PeerReviewPlugin:
             )
 
             stances = resolve_revision_stances(rec, revision=current_rev)
-            if require_zero_obj and stances.has_unresolved_objections:
+            has_unresolved_obj = (
+                any(aid in reviewer_set for aid in stances.objectors)
+                if reviewer_set is not None
+                else stances.has_unresolved_objections
+            )
+            if require_zero_obj and has_unresolved_obj:
                 continue
             current_approvers = sorted(
-                aid for aid in stances.approvers if count_author or aid != author
+                aid
+                for aid in stances.approvers
+                if (count_author or aid != author) and (reviewer_set is None or aid in reviewer_set)
             )
 
             if len(current_approvers) >= needed_quorum:
