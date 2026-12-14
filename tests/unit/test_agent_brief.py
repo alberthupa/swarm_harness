@@ -179,3 +179,89 @@ def test_tier_a_agent_receives_concise_nudge_while_tier_c_keeps_full_directive(
         assert "shell/bash" in by_agent["cli_agent"]
     finally:
         swarmhd.close()
+
+
+@pytest.mark.unit
+def test_tier_a_author_receives_objection_reason_when_reviewers_configured(
+    tmp_path: Path,
+) -> None:
+    worker_token = "tok-worker"
+    guardian_token = "tok-guardian"
+    swarmhd = LocalSwarmd(
+        tmp_path / "state",
+        session="fake",
+        extra_principals={
+            worker_token: Actor(kind=ActorKind.SWARM_AGENT, id="worker"),
+            guardian_token: Actor(kind=ActorKind.SWARM_AGENT, id="guardian"),
+        },
+    ).start()
+    try:
+        user_token = (swarmhd.paths.tokens / "user.token").read_text(encoding="utf-8").strip()
+        run_id = RUN + "_guardian"
+        with SwarmClient.connect_unix(str(swarmhd.paths.socket), token=user_token) as uclient:
+            uclient.submit(
+                run_id,
+                "run.create",
+                {"aim": "implement feature", "approval_mode": "autonomous"},
+            )
+            uclient.submit(
+                run_id,
+                "agent.spawn",
+                {
+                    "agent_id": "worker",
+                    "harness": "fake",
+                    "model": "fake-1",
+                    "options": {"mcp_config": {"command": "swarmh-mcp"}},
+                },
+            )
+            uclient.submit(
+                run_id,
+                "agent.spawn",
+                {
+                    "agent_id": "guardian",
+                    "harness": "fake",
+                    "model": "fake-1",
+                    "role": "hub",
+                    "options": {"mcp_config": {"command": "swarmh-mcp"}},
+                },
+            )
+            uclient.submit(
+                run_id,
+                "topology.reconfigure",
+                {"graph": "star", "hub": "guardian"},
+            )
+            uclient.submit(
+                run_id,
+                "interaction.switch",
+                {"protocol": "peer_review", "config": {"reviewers": ["guardian"]}},
+            )
+
+        with SwarmClient.connect_unix(str(swarmhd.paths.socket), token=worker_token) as wclient:
+            wclient.submit(
+                run_id,
+                "candidate.publish",
+                {"candidate_id": "cand-worker-1", "summary": "First attempt"},
+            )
+
+        with SwarmClient.connect_unix(str(swarmhd.paths.socket), token=guardian_token) as gclient:
+            gclient.submit(
+                run_id,
+                "candidate.object",
+                {
+                    "candidate_id": "cand-worker-1",
+                    "revision": 1,
+                    "reason": "handle empty input",
+                },
+            )
+
+        directives = [
+            ev.payload
+            for ev in swarmhd.daemon.bus.event_log.events(RunId(run_id))
+            if ev.type == "agent.directive.sent" and ev.payload["agent_id"] == "worker"
+        ]
+        assert len(directives) == 1
+        assert "handle empty input" in directives[0]["text"]
+        assert "candidate_publish" in directives[0]["text"]
+        assert "shell/bash" not in directives[0]["text"]
+    finally:
+        swarmhd.close()
