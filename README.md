@@ -89,3 +89,21 @@ See the status board in [project.md](project.md) §2, the [changelog](CHANGELOG.
 ## License
 
 Apache-2.0 — see [LICENSE](LICENSE) and [NOTICE](NOTICE).
+
+## Local rebuild & reinstall (after code changes)
+
+Whenever you edit `swarm_harness` and want to use the updated `swarmh` / `swarmhd` / `swarmh-mcp`
+in another directory, rebuild and reinstall a **non-editable wheel** (avoid `-e`, so sandboxed
+agents such as `agy` or `codex` never hit `ModuleNotFoundError` on source paths outside the run's
+working directory), then restart the daemon in your target project directory:
+
+```bash
+cd /path/to/swarm_harness
+rm -rf dist && uv build --out-dir dist
+uv tool install --force dist/swarmh-*.whl
+
+cd /path/to/your-run-dir
+swarmh daemon stop
+swarmh daemon start --web-port 0
+swarmh web
+```
