@@ -4,6 +4,7 @@
     propose interaction.switch protocol=x  same, submitted with mode=proposal
     approve [COMMAND_ID]                   approval.grant (default: oldest pending)
     deny [COMMAND_ID] REASON...            approval.deny  (default: oldest pending)
+    checkpoint [REASON...]                 evaluation.checkpoint (non-authoritative check)
 
 Values are parsed with the registry param types (`sdk.surface.coerce_param`); completion
 comes from the same generated surface as the CLI. Nothing here talks to the daemon.
@@ -18,7 +19,7 @@ from typing import Any
 
 from swarmh.sdk.surface import RegistrySurface, coerce_param
 
-SHORTCUTS = ("approve", "deny", "propose")
+SHORTCUTS = ("approve", "deny", "propose", "checkpoint")
 
 
 @dataclass(frozen=True, slots=True)
@@ -61,6 +62,9 @@ def parse_palette(
         if not rest:
             raise PaletteError("deny needs a reason")
         return PaletteCommand("approval.deny", {"command_id": command_id, "reason": " ".join(rest)})
+    if head == "checkpoint":
+        params = {"reason": " ".join(rest)} if rest else {}
+        return PaletteCommand("evaluation.checkpoint", params)
     mode = "command"
     if head == "propose":
         if not rest:

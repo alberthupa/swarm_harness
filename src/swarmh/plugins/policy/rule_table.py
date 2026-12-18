@@ -136,6 +136,152 @@ DIAGNOSTIC_ADAPTIVE_RULES: tuple[PolicyRule, ...] = tuple(
     )
 )
 
+# Events emitted by checkpoints themselves: hard rule — these MUST NEVER trigger another checkpoint.
+CHECKPOINT_EVENT_TYPES: frozenset[str] = frozenset(
+    {"evaluation.checkpoint.requested", "evaluation.checkpoint.completed"}
+)
+CHECKPOINT_TRIGGER_EVENTS: frozenset[str] = frozenset(
+    {"candidate.published", "tree.merged", "deadline.reached"}
+)
+
+
+@dataclass(frozen=True, slots=True)
+class CheckpointTriggerConfig:
+    """Opt-in automatic checkpoint trigger settings for `RuleTableControlPolicy`."""
+
+    enabled: bool = False
+    events: tuple[str, ...] = ("candidate.published", "tree.merged", "deadline.reached")
+    debounce_seconds: float = 0.0
+    debounce_seqs: int = 0
+    skip_unchanged: bool = True
+    evaluator_id: str | None = None
+    reason_prefix: str = "auto_checkpoint"
+
+    @classmethod
+    def from_mapping(cls, raw: Mapping[str, Any] | None) -> CheckpointTriggerConfig:
+        if not isinstance(raw, Mapping):
+            return cls()
+        enabled = bool(raw.get("enabled", False))
+        raw_events = raw.get("events")
+        if isinstance(raw_events, (list, tuple)) and raw_events:
+            events = tuple(
+                str(e)
+                for e in raw_events
+                if str(e) in CHECKPOINT_TRIGGER_EVENTS and str(e) not in CHECKPOINT_EVENT_TYPES
+            )
+        else:
+            events = ("candidate.published", "tree.merged", "deadline.reached")
+        debounce_s = max(0.0, float(raw.get("debounce_seconds", 0.0)))
+        debounce_seqs = max(0, int(raw.get("debounce_seqs", 0)))
+        skip_unchanged = bool(raw.get("skip_unchanged", True))
+        raw_eid = raw.get("evaluator_id")
+        evaluator_id = (
+            str(raw_eid).strip() if isinstance(raw_eid, str) and raw_eid.strip() else None
+        )
+        reason_prefix = (
+            str(raw.get("reason_prefix", "auto_checkpoint")).strip() or "auto_checkpoint"
+        )
+        return cls(
+            enabled=enabled,
+            events=events,
+            debounce_seconds=debounce_s,
+            debounce_seqs=debounce_seqs,
+            skip_unchanged=skip_unchanged,
+            evaluator_id=evaluator_id,
+            reason_prefix=reason_prefix,
+        )
+
+
+def _find_checkpoint_evaluator(
+    state: Mapping[str, Any],
+    preferred_id: str | None,
+) -> Mapping[str, Any] | None:
+    evaluators = state.get("evaluators")
+    if not isinstance(evaluators, (list, tuple)):
+        return None
+    for entry in evaluators:
+        if not isinstance(entry, Mapping):
+            continue
+        usage = str(entry.get("usage", "")).strip()
+        if usage not in {"checkpoints_only", "both"}:
+            continue
+        eid = str(entry.get("evaluator_id", "")).strip()
+        if not eid:
+            continue
+        if preferred_id is not None and eid != preferred_id:
+            continue
+        return entry
+    return None
+
+
+def _checkpoint_state_fingerprint(
+    state: Mapping[str, Any],
+    eval_entry: Mapping[str, Any],
+) -> tuple[Any, ...]:
+    criteria_rev = int(state.get("approved_objective_revision") or 1)
+    eid = str(eval_entry.get("evaluator_id", ""))
+    raw_spec = eval_entry.get("spec_digest")
+    if raw_spec is None and isinstance(eval_entry.get("profile"), Mapping):
+        raw_spec = eval_entry["profile"].get("spec_digest")
+    spec_digest = str(raw_spec or "")
+
+    cands = state.get("candidates")
+    cand_sig: list[tuple[str, int, str | None]] = []
+    if isinstance(cands, Mapping):
+        for cid, rec in sorted(cands.items()):
+            if not isinstance(rec, Mapping):
+                continue
+            cur_rev = int(rec.get("current_revision", 0))
+            tc = rec.get("tree_commit")
+            cand_sig.append((str(cid), cur_rev, str(tc) if tc is not None else None))
+
+    trees = state.get("workspace_trees")
+    tree_sig: tuple[tuple[str, str | None], ...] = (
+        tuple(
+            (str(tid), str(sha) if sha is not None else None) for tid, sha in sorted(trees.items())
+        )
+        if isinstance(trees, Mapping)
+        else ()
+    )
+    active_agents = state.get("active_agents")
+    agent_count = len(active_agents) if isinstance(active_agents, (list, tuple)) else 0
+    return (criteria_rev, eid, spec_digest, tuple(cand_sig), tree_sig, agent_count)
+
+
+def _matches_latest_checkpoint(
+    state: Mapping[str, Any],
+    eval_entry: Mapping[str, Any],
+    event: Event,
+) -> bool:
+    if event.type == "tree.merged":
+        return False
+    latest_id = state.get("latest_checkpoint_id")
+    checkpoints = state.get("checkpoints")
+    if not isinstance(latest_id, str) or not isinstance(checkpoints, Mapping):
+        return False
+    latest = checkpoints.get(latest_id)
+    if not isinstance(latest, Mapping) or latest.get("status") == "cancelled":
+        return False
+    criteria_rev = int(state.get("approved_objective_revision") or 1)
+    if int(latest.get("criteria_revision", -1)) != criteria_rev:
+        return False
+    raw_spec = eval_entry.get("spec_digest")
+    if raw_spec is None and isinstance(eval_entry.get("profile"), Mapping):
+        raw_spec = eval_entry["profile"].get("spec_digest")
+    if raw_spec is not None and str(latest.get("spec_digest", "")) != str(raw_spec):
+        return False
+    cands = state.get("candidates")
+    cur_revs: dict[str, int] = {}
+    if isinstance(cands, Mapping):
+        for cid, rec in cands.items():
+            if isinstance(rec, Mapping):
+                cur_revs[str(cid)] = int(rec.get("current_revision", 0))
+    cp_revs_raw = latest.get("candidate_revisions")
+    cp_revs = (
+        {str(k): int(v) for k, v in cp_revs_raw.items()} if isinstance(cp_revs_raw, Mapping) else {}
+    )
+    return cur_revs == cp_revs
+
 
 def _latest_artifact_eval(state: Mapping[str, Any], event: Event) -> Mapping[str, Any] | None:
     if event.type == "evaluation.completed":
@@ -334,6 +480,9 @@ def evaluate_rule_table(
                     continue
                 action = {"primitive": trig.strip(), "params": action.get("params", {})}
             prim_name = str(action["primitive"])
+            # Hard anti-recursion rule: checkpoint events NEVER trigger another checkpoint.
+            if event.type in CHECKPOINT_EVENT_TYPES and prim_name == "evaluation.checkpoint":
+                continue
             raw_params = action.get("params", {})
             params = (
                 _resolve_action_params(raw_params, state, event)
@@ -375,12 +524,17 @@ class RuleTableControlPolicy:
                 "rules": {"type": "array"},
                 "recovery": {"type": "object"},
                 "limits": {"type": "object"},
+                "checkpoint_triggers": {"type": "object"},
             },
         }
 
     def __init__(self) -> None:
         self._rules_by_run: dict[RunId, tuple[PolicyRule, ...]] = {}
         self._fired_once: dict[RunId, set[str]] = {}
+        self._cp_config_by_run: dict[RunId, CheckpointTriggerConfig] = {}
+        self._last_cp_monotonic: dict[RunId, float] = {}
+        self._last_cp_seq: dict[RunId, int] = {}
+        self._last_cp_fingerprint: dict[RunId, tuple[Any, ...]] = {}
         self._recovery = RecoveryLadder()
         self._limits = LimitLadder()
 
@@ -407,6 +561,13 @@ class RuleTableControlPolicy:
         else:
             self._rules_by_run[ctx.run_id] = DEFAULT_ADAPTIVE_RULES
         self._fired_once[ctx.run_id] = set()
+        raw_cp = config.get("checkpoint_triggers")
+        self._cp_config_by_run[ctx.run_id] = CheckpointTriggerConfig.from_mapping(
+            raw_cp if isinstance(raw_cp, Mapping) else None
+        )
+        self._last_cp_monotonic.pop(ctx.run_id, None)
+        self._last_cp_seq.pop(ctx.run_id, None)
+        self._last_cp_fingerprint.pop(ctx.run_id, None)
         return ()
 
     def on_event(self, ctx: PluginContext, event: Event) -> Effects:
@@ -420,24 +581,96 @@ class RuleTableControlPolicy:
         limit_effects = tuple(self._limits.on_event(ctx, event))
         if self._limits.handles(event):
             return limit_effects
-        return (*recovery_effects, *limit_effects, *self._on_policy_event(ctx, event))
+        policy_effects = tuple(self._on_policy_event(ctx, event))
+        cp_effects = self._maybe_checkpoint_trigger(ctx, event)
+        return (*recovery_effects, *limit_effects, *policy_effects, *cp_effects)
 
     def _on_policy_event(self, ctx: PluginContext, event: Event) -> Effects:
         rules = self._rules_by_run.get(ctx.run_id, DEFAULT_ADAPTIVE_RULES)
         fired = self._fired_once.setdefault(ctx.run_id, set())
         return evaluate_rule_table(rules, ctx.state, event, fired_once=fired)
 
+    def _maybe_checkpoint_trigger(
+        self,
+        ctx: PluginContext,
+        event: Event,
+    ) -> tuple[ProposedPrimitive, ...]:
+        cfg = self._cp_config_by_run.get(ctx.run_id)
+        if cfg is None or not cfg.enabled:
+            return ()
+        if event.type in CHECKPOINT_EVENT_TYPES or event.type not in cfg.events:
+            return ()
+        if str(ctx.state.get("status", "")) in {"terminated", "aborted"}:
+            return ()
+        eval_entry = _find_checkpoint_evaluator(ctx.state, cfg.evaluator_id)
+        if eval_entry is None:
+            return ()
+        pending = ctx.state.get("pending_checkpoints")
+        if isinstance(pending, Mapping) and len(pending) > 0:
+            return ()
+
+        now = ctx.clock.monotonic()
+        cur_seq = int(ctx.state.get("at_seq", event.seq))
+        last_ts = self._last_cp_monotonic.get(ctx.run_id)
+        if (
+            cfg.debounce_seconds > 0.0
+            and last_ts is not None
+            and (now - last_ts) < cfg.debounce_seconds
+        ):
+            return ()
+        last_seq = self._last_cp_seq.get(ctx.run_id)
+        if (
+            cfg.debounce_seqs > 0
+            and last_seq is not None
+            and (cur_seq - last_seq) < cfg.debounce_seqs
+        ):
+            return ()
+
+        fp = _checkpoint_state_fingerprint(ctx.state, eval_entry)
+        if cfg.skip_unchanged:
+            if self._last_cp_fingerprint.get(ctx.run_id) == fp:
+                return ()
+            if _matches_latest_checkpoint(ctx.state, eval_entry, event):
+                return ()
+
+        self._last_cp_monotonic[ctx.run_id] = now
+        self._last_cp_seq[ctx.run_id] = cur_seq
+        self._last_cp_fingerprint[ctx.run_id] = fp
+
+        params: dict[str, Any] = {
+            "reason": f"{cfg.reason_prefix}:{event.type}",
+        }
+        if cfg.evaluator_id is not None:
+            params["evaluator_id"] = cfg.evaluator_id
+        elif eval_entry.get("evaluator_id"):
+            params["evaluator_id"] = str(eval_entry["evaluator_id"])
+
+        return (
+            ProposedPrimitive(
+                primitive=Primitive(name="evaluation.checkpoint", params=params),
+                justification=f"Opt-in checkpoint trigger on {event.type}",
+                cause=event.event_id,
+            ),
+        )
+
     def on_deactivate(self, ctx: PluginContext) -> Effects:
         fired = sorted(self._fired_once.pop(ctx.run_id, set()))
         self._recovery.deactivate(ctx.run_id)
         self._limits.deactivate(ctx.run_id)
         self._rules_by_run.pop(ctx.run_id, None)
+        self._cp_config_by_run.pop(ctx.run_id, None)
+        self._last_cp_monotonic.pop(ctx.run_id, None)
+        self._last_cp_seq.pop(ctx.run_id, None)
+        self._last_cp_fingerprint.pop(ctx.run_id, None)
         return (Done(result={"policy": self.id, "fired_once_rules": fired}),)
 
 
 __all__ = [
+    "CHECKPOINT_EVENT_TYPES",
+    "CHECKPOINT_TRIGGER_EVENTS",
     "DEFAULT_ADAPTIVE_RULES",
     "DIAGNOSTIC_ADAPTIVE_RULES",
+    "CheckpointTriggerConfig",
     "PolicyRule",
     "RuleTableControlPolicy",
     "evaluate_rule_table",

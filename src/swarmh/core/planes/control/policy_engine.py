@@ -86,8 +86,16 @@ def _build_policy_state_view(proj: RunProjectionSet) -> dict[str, Any]:
         "phases": [p.to_dict() for p in proj.control.phases],
         "decisions": [d.to_dict() for d in proj.control.decisions],
         "latest_decision_accepted": latest_dec.accepted if latest_dec is not None else False,
+        "approved_objective_revision": proj.control.approved_objective_revision,
+        "evaluators": [dict(e) for e in proj.evaluation.evaluators],
         "evaluations": {k: dict(v) for k, v in proj.evaluation.results.items()},
         "latest_eval_id": proj.evaluation.latest_eval_id,
+        "checkpoints": {k: dict(v) for k, v in proj.evaluation.checkpoints.items()},
+        "pending_checkpoints": {k: dict(v) for k, v in proj.evaluation.pending_checkpoints.items()},
+        "latest_checkpoint_id": proj.evaluation.latest_checkpoint_id,
+        "workspace_trees": {
+            tid: rec.get("head_sha") for tid, rec in sorted(proj.workspace.trees.items())
+        },
         "budget": proj.budget.to_dict(),
     }
 
