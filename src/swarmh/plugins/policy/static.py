@@ -172,6 +172,11 @@ class StaticPhaseScriptPolicy:
                 )
             return self._advance_next_phase(prog, event)
 
+        if event.type in {"evaluation.failed", "evaluation.superseded"}:
+            # Release pending evaluation wait flag so an explicit retry or next exit can proceed.
+            prog.eval_requested_for_step = False
+            return ()
+
         if event.type == "evaluation.completed" and prog.eval_requested_for_step:
             if bool(step.get("decide_on_exit", True)) and not prog.decision_requested_for_step:
                 prog.decision_requested_for_step = True

@@ -64,6 +64,7 @@ from swarmh.core.domain.errors import (
 from swarmh.core.domain.evaluation import (
     DEFAULT_PROTECTED_PATHS,
     assert_independent_evaluator,
+    configured_deterministic_decision_binding,
     is_allowed_path,
     is_protected_path,
     normalize_rel_path,
@@ -556,6 +557,7 @@ __all__ = [
     "check_schema_compatibility",
     "classify_preflight",
     "compare_agent_settings",
+    "configured_deterministic_decision_binding",
     "find_verified_independent_evaluation",
     "is_allowed_path",
     "is_protected_path",

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from datetime import UTC
 from typing import Any
 
@@ -13,6 +14,7 @@ from swarmh.core.domain import (
     FinalRunReport,
     RunLifecycleState,
     RunProjectionSet,
+    configured_deterministic_decision_binding,
     find_verified_independent_evaluation,
     parse_agent_state,
     parse_run_state,
@@ -258,12 +260,26 @@ class LifecycleManager:
                     error_code="truth_invariant_violation",
                 )
             cand = proj.candidates.candidates[selected]
+            req_eval_id, req_spec_digest = configured_deterministic_decision_binding(
+                proj.evaluation.evaluators
+            )
+            pub_id: str | None = None
+            for rev_entry in reversed(cand.revisions):
+                if int(rev_entry.get("revision", -1)) == cand.current_revision:
+                    actor_info = rev_entry.get("actor")
+                    if isinstance(actor_info, Mapping) and actor_info.get("id"):
+                        pub_id = str(actor_info["id"])
+                    break
             verified = find_verified_independent_evaluation(
                 selected,
                 candidate_author_id=cand.author_id,
                 candidate_revision=cand.current_revision,
                 evaluation_results=proj.evaluation.results,
                 required_criteria_revision=proj.control.approved_objective_revision,
+                evaluation_requests=proj.evaluation.requests,
+                candidate_publisher_id=pub_id,
+                required_spec_digest=req_spec_digest,
+                required_evaluator_id=req_eval_id,
             )
             if verified is None:
                 return _reject(
