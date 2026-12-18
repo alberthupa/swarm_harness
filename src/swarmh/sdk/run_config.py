@@ -40,6 +40,17 @@ _VOTE_DECISIONS: frozenset[str] = frozenset({"majority", "unanimity", "weighted"
 _ISOLATED_SAFE_INTERACTIONS: frozenset[str] = frozenset({"independent_exploration", "competition"})
 
 
+def _decision_evaluators(
+    evaluators: Sequence[Mapping[str, Any]] | None,
+) -> tuple[Mapping[str, Any], ...]:
+    """Return only evaluators eligible for decision gating (excludes `checkpoints_only`)."""
+    if not evaluators:
+        return ()
+    return tuple(
+        entry for entry in evaluators if str(entry.get("usage", "")).strip() != "checkpoints_only"
+    )
+
+
 def _diag(severity: str, code: str, message: str, suggestion: str = "") -> dict[str, str]:
     out = {"severity": severity, "code": code, "message": message}
     if suggestion:
@@ -1257,7 +1268,7 @@ def validate_dimension_matrix(
     agent_ids = {str(a["agent_id"]) for a in agents}
     topo_cfg = dict(topology_config or {})
     dec_cfg = dict(decision_config or {})
-    has_evals = bool(evaluators)
+    has_evals = bool(_decision_evaluators(evaluators))
 
     if topology == "singleton" and len(agents) != 1:
         diags.append(
@@ -1672,10 +1683,11 @@ def resolve_start_config(
             parsed_evals.append(dict(item))
         evaluators = tuple(parsed_evals)
 
+    decision_evals = _decision_evaluators(evaluators)
     interaction = str(cli_interaction or cfg.get("interaction") or DEFAULT_INTERACTION).strip()
     default_decision = (
         DEFAULT_EVALUATED_DECISION
-        if evaluators
+        if decision_evals
         else ("delegated" if interaction == "delegation" else DEFAULT_DECISION)
     )
     decision = str(cli_decision or cfg.get("decision") or default_decision).strip()
@@ -1701,7 +1713,7 @@ def resolve_start_config(
         control_policy_config: Mapping[str, Any] | None = dict(cfg["control_policy_config"])
     elif control_policy == "rule_table":
         if (
-            evaluators
+            decision_evals
             and interaction in {"independent_exploration", "deliberation", "peer_review"}
             and decision != "none"
         ):
@@ -1712,7 +1724,7 @@ def resolve_start_config(
                     topology=topology,
                     interaction=interaction,
                     decision=decision,
-                    has_evaluators=bool(evaluators),
+                    has_evaluators=bool(decision_evals),
                     lead=resolved_lead,
                 )
             }
@@ -1734,7 +1746,7 @@ def resolve_start_config(
             interaction_config = {"delegator": resolved_lead}
         elif not interaction_config.get("delegator") or explicit_lead is not None:
             interaction_config["delegator"] = resolved_lead
-    elif interaction == "competition" and not evaluators:
+    elif interaction == "competition" and not decision_evals:
         if interaction_config is None:
             interaction_config = {"require_tree": False}
         elif "require_tree" not in interaction_config:

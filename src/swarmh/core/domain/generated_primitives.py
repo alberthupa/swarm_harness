@@ -49,6 +49,7 @@ class PrimitiveName(StrEnum):
     DECISION_REQUEST = "decision.request"
     DECISION_RESULT = "decision.result"
     EVALUATION_REQUEST = "evaluation.request"
+    EVALUATION_CHECKPOINT = "evaluation.checkpoint"
     EVALUATION_SHOW = "evaluation.show"
     EVALUATION_CONFIGURE = "evaluation.configure"
     MESSAGE_SEND = "message.send"
@@ -302,8 +303,16 @@ class EvaluationRequestParams(TypedDict, total=False):
     criteria_revision: NotRequired[int]
 
 
+class EvaluationCheckpointParams(TypedDict, total=False):
+    candidate_ids: NotRequired[list[str]]
+    tree_id: NotRequired[str]
+    evaluator_id: NotRequired[str]
+    criteria_revision: NotRequired[int]
+
+
 class EvaluationShowParams(TypedDict, total=False):
     eval_id: NotRequired[str]
+    checkpoints: NotRequired[bool]
 
 
 class EvaluationConfigureParams(TypedDict, total=False):
@@ -565,6 +574,15 @@ class EvaluationCompletedParams(TypedDict, total=False):
     artifact: NotRequired[dict[str, Any]]
     process: NotRequired[dict[str, Any]]
     recommended_action: NotRequired[str]
+    purpose: NotRequired[str]
+    binding_digest: NotRequired[str]
+    outcome: NotRequired[str]
+    error: NotRequired[dict[str, Any]]
+    input_digests: NotRequired[dict[str, Any]]
+    spec_digest: NotRequired[str]
+    telemetry: NotRequired[dict[str, Any]]
+    protected_path_violations: NotRequired[dict[str, Any]]
+    checkpoint: NotRequired[dict[str, Any]]
 
 
 class SubrunReportParams(TypedDict, total=False):
@@ -621,6 +639,7 @@ ALL_PRIMITIVE_NAMES: frozenset[str] = frozenset(
         "decision.request",
         "decision.result",
         "evaluation.request",
+        "evaluation.checkpoint",
         "evaluation.show",
         "evaluation.configure",
         "message.send",
@@ -726,6 +745,7 @@ PRIMITIVE_PARAM_TYPES: Mapping[str, type[Any]] = MappingProxyType(
         "decision.request": DecisionRequestParams,
         "decision.result": DecisionResultParams,
         "evaluation.request": EvaluationRequestParams,
+        "evaluation.checkpoint": EvaluationCheckpointParams,
         "evaluation.show": EvaluationShowParams,
         "evaluation.configure": EvaluationConfigureParams,
         "message.send": MessageSendParams,
@@ -813,6 +833,7 @@ __all__ = [
     "DecisionResultParams",
     "DecisionSwitchParams",
     "EscalateParams",
+    "EvaluationCheckpointParams",
     "EvaluationCompletedParams",
     "EvaluationConfigureParams",
     "EvaluationRequestParams",

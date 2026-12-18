@@ -60,6 +60,7 @@ from swarmh.core.planes.control import (
     DecisionEngine,
     ObjectiveManager,
 )
+from swarmh.core.planes.evaluation import EvaluationGateway
 from swarmh.core.planes.execution import (
     AgentManager,
     HealthMonitor,
@@ -117,6 +118,7 @@ class RunRecovery:
         staleness_monitor: StalenessMonitor | None,
         workspace_manager: WorkspaceManager | None = None,
         approval_gate: ApprovalGate | None = None,
+        evaluation_gateway: EvaluationGateway | None = None,
         abandon_orphaned: bool = False,
     ) -> None:
         self._bus = bus
@@ -132,6 +134,7 @@ class RunRecovery:
         self._staleness = staleness_monitor
         self._approvals = approval_gate
         self._workspace = workspace_manager
+        self._evaluation_gateway = evaluation_gateway
         self._abandon_orphaned = abandon_orphaned
         self._plans: dict[RunId, _SessionPlan] = {}
         bus.register_handler("run.recovered", self._handle_run_recovered)
@@ -309,6 +312,9 @@ class RunRecovery:
         if pending_decision is not None:
             self._decision.resume_pending(pending_decision)
             resumed.append(f"decision:{pending_decision.event_id}")
+        if self._evaluation_gateway is not None:
+            for eval_id in self._evaluation_gateway.resume_pending(run_id):
+                resumed.append(f"evaluation:{eval_id}")
         return RunRecoveryReport(
             run_id=run_id,
             epoch=epoch,

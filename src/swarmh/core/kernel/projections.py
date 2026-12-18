@@ -157,9 +157,12 @@ def _fold_run_state(state: RunStateProjection, event: Event) -> RunStateProjecti
         if status == "running":
             status = "evaluating"
         applied_count += 1
-    elif etype == "evaluation.completed":
+    elif etype in {"evaluation.completed", "evaluation.failed", "evaluation.superseded"}:
         if status == "evaluating":
             status = "running"
+        applied_count += 1
+    elif etype in {"evaluation.checkpoint.requested", "evaluation.checkpoint.completed"}:
+        # Checkpoints never alter run lifecycle status or phase.
         applied_count += 1
     elif etype == "decision.requested":
         if status in {"running", "evaluating"}:
@@ -325,6 +328,26 @@ def _apply_fork_seed(state: RunProjectionSet, event: Event) -> RunProjectionSet:
             if isinstance(tree, Mapping) and str(tree.get("tree_id")) in trees:
                 trees[str(tree["tree_id"])]["path"] = str(tree.get("path"))
         workspace = WorkspaceProjection.from_dict({**workspace.to_dict(), "trees": trees})
+    # Forks inherit completed evaluation/checkpoint history only — pending work is cleared.
+    eval_proj = state.evaluation
+    if eval_proj.pending_checkpoints or any(
+        r.get("status") == "pending" for r in eval_proj.requests.values()
+    ):
+        clean_reqs = {
+            k: dict(v) for k, v in eval_proj.requests.items() if v.get("status") != "pending"
+        }
+        eval_proj = EvaluationProjection(
+            run_id=eval_proj.run_id,
+            at_seq=eval_proj.at_seq,
+            evaluators=eval_proj.evaluators,
+            requests=clean_reqs,
+            results=eval_proj.results,
+            latest_eval_id=eval_proj.latest_eval_id,
+            diagnostics=eval_proj.diagnostics,
+            checkpoints=eval_proj.checkpoints,
+            pending_checkpoints={},
+            latest_checkpoint_id=eval_proj.latest_checkpoint_id,
+        )
     return RunProjectionSet(
         run_id=state.run_id,
         at_seq=state.at_seq,
@@ -335,7 +358,7 @@ def _apply_fork_seed(state: RunProjectionSet, event: Event) -> RunProjectionSet:
         candidates=state.candidates,
         shared_state=state.shared_state,
         control=state.control,
-        evaluation=state.evaluation,
+        evaluation=eval_proj,
         health=state.health,
         workspace=workspace,
     )
@@ -1221,7 +1244,12 @@ def _fold_evaluation(evaluation: EvaluationProjection, event: Event) -> Evaluati
     evaluators = list(evaluation.evaluators)
     requests = {k: copy.deepcopy(dict(v)) for k, v in evaluation.requests.items()}
     results = {k: copy.deepcopy(dict(v)) for k, v in evaluation.results.items()}
+    checkpoints = {k: copy.deepcopy(dict(v)) for k, v in evaluation.checkpoints.items()}
+    pending_checkpoints = {
+        k: copy.deepcopy(dict(v)) for k, v in evaluation.pending_checkpoints.items()
+    }
     latest_eval_id = evaluation.latest_eval_id
+    latest_checkpoint_id = evaluation.latest_checkpoint_id
 
     etype = event.type
     payload = event.payload
@@ -1235,7 +1263,7 @@ def _fold_evaluation(evaluation: EvaluationProjection, event: Event) -> Evaluati
         pass
     elif etype == "evaluation.requested":
         eid = str(payload["eval_id"])
-        requests[eid] = {
+        req_entry: dict[str, Any] = {
             "eval_id": eid,
             "category": str(payload["category"]),
             "evaluator_id": str(payload["evaluator_id"]),
@@ -1246,16 +1274,27 @@ def _fold_evaluation(evaluation: EvaluationProjection, event: Event) -> Evaluati
             "requested_at_seq": event.seq,
             "status": "pending",
         }
+        for opt_key in ("spec_digest", "binding_digest", "phase", "binding"):
+            if payload.get(opt_key) is not None:
+                req_entry[opt_key] = copy.deepcopy(payload[opt_key])
+        requests[eid] = req_entry
     elif etype == "evaluation.completed":
         eid = str(payload["eval_id"])
         req = requests.get(eid)
         if req is not None:
             req["status"] = "completed"
-        results[eid] = {
+            req["recorded_at_seq"] = event.seq
+        rec: dict[str, Any] = {
             "eval_id": eid,
             "category": str(payload["category"]),
             "at_seq": int(payload.get("at_seq", event.seq)),
+            "requested_at_seq": (
+                int(req["requested_at_seq"])
+                if req is not None and req.get("requested_at_seq") is not None
+                else int(payload.get("at_seq", event.seq))
+            ),
             "recorded_at_seq": event.seq,
+            "status": "completed",
             "evaluator_id": (
                 str(payload["evaluator_id"])
                 if payload.get("evaluator_id") is not None
@@ -1295,7 +1334,173 @@ def _fold_evaluation(evaluation: EvaluationProjection, event: Event) -> Evaluati
             ),
             "stale": bool(payload.get("stale", False)),
         }
+        if payload.get("spec_digest") is not None:
+            rec["spec_digest"] = str(payload["spec_digest"])
+        elif req is not None and req.get("spec_digest") is not None:
+            rec["spec_digest"] = str(req["spec_digest"])
+        if payload.get("binding_digest") is not None:
+            rec["binding_digest"] = str(payload["binding_digest"])
+        if isinstance(payload.get("protected_path_violations"), Mapping):
+            rec["protected_path_violations"] = copy.deepcopy(
+                dict(payload["protected_path_violations"])
+            )
+        results[eid] = rec
         latest_eval_id = eid
+    elif etype in {"evaluation.failed", "evaluation.superseded"}:
+        eid = str(payload["eval_id"])
+        terminal_status = "failed" if etype == "evaluation.failed" else "superseded"
+        req = requests.get(eid)
+        if req is not None:
+            req["status"] = terminal_status
+            req["recorded_at_seq"] = event.seq
+            if payload.get("reason") is not None:
+                req["reason"] = str(payload["reason"])
+            if payload.get("error") is not None:
+                req["error"] = copy.deepcopy(payload["error"])
+        else:
+            requests[eid] = {
+                "eval_id": eid,
+                "category": str(payload.get("category", "artifact")),
+                "evaluator_id": payload.get("evaluator_id"),
+                "criteria_revision": int(payload.get("criteria_revision", 1)),
+                "requested_at_seq": int(payload.get("at_seq", event.seq)),
+                "recorded_at_seq": event.seq,
+                "status": terminal_status,
+                "reason": payload.get("reason"),
+            }
+    elif etype == "evaluation.checkpoint.requested":
+        eid = str(payload["eval_id"])
+        cp_req: dict[str, Any] = {
+            "eval_id": eid,
+            "purpose": "checkpoint",
+            "evaluator_id": str(payload["evaluator_id"]),
+            "criteria_revision": int(payload.get("criteria_revision", 1)),
+            "through_seq": int(payload.get("through_seq", event.seq - 1)),
+            "requested_at_seq": event.seq,
+            "status": "pending",
+            "candidate_ids": list(payload.get("candidate_ids", ())),
+            "candidate_revisions": dict(payload.get("candidate_revisions", {})),
+            "candidate_authors": dict(payload.get("candidate_authors", {})),
+        }
+        for opt_key in (
+            "spec_digest",
+            "binding_digest",
+            "phase",
+            "tree_id",
+            "run_facts",
+            "binding",
+            "coalesce_key",
+        ):
+            if payload.get(opt_key) is not None:
+                cp_req[opt_key] = copy.deepcopy(payload[opt_key])
+        pending_checkpoints[eid] = cp_req
+    elif etype == "evaluation.checkpoint.completed":
+        eid = str(payload["eval_id"])
+        pending_rec = pending_checkpoints.pop(eid, None)
+        req_seq = int(
+            payload.get(
+                "requested_at_seq",
+                pending_rec["requested_at_seq"] if pending_rec is not None else event.seq,
+            )
+        )
+        cp_done: dict[str, Any] = {
+            "eval_id": eid,
+            "purpose": "checkpoint",
+            "status": str(payload.get("status", "complete")),
+            "at_seq": int(payload.get("at_seq", req_seq)),
+            "requested_at_seq": req_seq,
+            "recorded_at_seq": event.seq,
+            "through_seq": int(
+                payload.get(
+                    "through_seq",
+                    pending_rec["through_seq"] if pending_rec is not None else max(0, req_seq - 1),
+                )
+            ),
+            "evaluator_id": (
+                str(payload["evaluator_id"])
+                if payload.get("evaluator_id") is not None
+                else (str(pending_rec["evaluator_id"]) if pending_rec is not None else None)
+            ),
+            "evaluator_version": (
+                str(payload["evaluator_version"])
+                if payload.get("evaluator_version") is not None
+                else None
+            ),
+            "criteria_revision": int(
+                payload.get(
+                    "criteria_revision",
+                    pending_rec["criteria_revision"] if pending_rec is not None else 1,
+                )
+            ),
+            "spec_digest": (
+                str(payload["spec_digest"])
+                if payload.get("spec_digest") is not None
+                else (
+                    str(pending_rec["spec_digest"])
+                    if pending_rec is not None and pending_rec.get("spec_digest") is not None
+                    else None
+                )
+            ),
+            "binding_digest": (
+                str(payload["binding_digest"])
+                if payload.get("binding_digest") is not None
+                else (
+                    str(pending_rec["binding_digest"])
+                    if pending_rec is not None and pending_rec.get("binding_digest") is not None
+                    else None
+                )
+            ),
+            "candidate_revisions": dict(
+                payload.get(
+                    "candidate_revisions",
+                    pending_rec.get("candidate_revisions", {}) if pending_rec is not None else {},
+                )
+            ),
+            "checkpoint": (
+                copy.deepcopy(dict(payload["checkpoint"]))
+                if isinstance(payload.get("checkpoint"), Mapping)
+                else {}
+            ),
+        }
+        if payload.get("error") is not None:
+            cp_done["error"] = copy.deepcopy(payload["error"])
+        if payload.get("telemetry") is not None:
+            cp_done["telemetry"] = copy.deepcopy(payload["telemetry"])
+        if pending_rec is not None and pending_rec.get("phase") is not None:
+            cp_done["phase"] = str(pending_rec["phase"])
+        checkpoints[eid] = cp_done
+
+        # Monotonic ordering by requested_at_seq (never completion time).
+        if latest_checkpoint_id is None:
+            latest_checkpoint_id = eid
+        else:
+            prev_cp = checkpoints.get(latest_checkpoint_id)
+            prev_seq = int(prev_cp.get("requested_at_seq", 0)) if prev_cp is not None else -1
+            if (req_seq, eid) >= (prev_seq, latest_checkpoint_id):
+                latest_checkpoint_id = eid
+    elif etype == "run.terminated":
+        # Cancel all pending checkpoints and pending decision evaluation requests.
+        for req in requests.values():
+            if req.get("status") == "pending":
+                req["status"] = "cancelled"
+                req["recorded_at_seq"] = event.seq
+        for eid in list(pending_checkpoints.keys()):
+            pend = pending_checkpoints.pop(eid)
+            checkpoints[eid] = {
+                "eval_id": eid,
+                "purpose": "checkpoint",
+                "status": "cancelled",
+                "at_seq": int(pend.get("requested_at_seq", event.seq)),
+                "requested_at_seq": int(pend.get("requested_at_seq", event.seq)),
+                "recorded_at_seq": event.seq,
+                "through_seq": int(pend.get("through_seq", max(0, event.seq - 1))),
+                "evaluator_id": pend.get("evaluator_id"),
+                "criteria_revision": int(pend.get("criteria_revision", 1)),
+                "spec_digest": pend.get("spec_digest"),
+                "binding_digest": pend.get("binding_digest"),
+                "candidate_revisions": dict(pend.get("candidate_revisions", {})),
+                "checkpoint": {},
+            }
     elif etype == "internal.signal.recorded" and payload.get("primitive") == "evaluation.completed":
         raw_params = payload.get("params")
         if isinstance(raw_params, Mapping) and "eval_id" in raw_params:
@@ -1346,6 +1551,9 @@ def _fold_evaluation(evaluation: EvaluationProjection, event: Event) -> Evaluati
         results=results,
         latest_eval_id=latest_eval_id,
         diagnostics=diagnostics,
+        checkpoints=checkpoints,
+        pending_checkpoints=pending_checkpoints,
+        latest_checkpoint_id=latest_checkpoint_id,
     )
 
 

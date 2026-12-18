@@ -62,6 +62,7 @@ ARCH_8_3_CATALOGUE: frozenset[str] = frozenset(
         "decision.result",
         # Evaluation
         "evaluation.request",
+        "evaluation.checkpoint",
         "evaluation.show",
         "evaluation.configure",
         # Shared state

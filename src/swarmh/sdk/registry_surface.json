@@ -1183,7 +1183,47 @@
         "swarm_agent": "allow",
         "user": "allow"
       },
-      "description": "Inspect recorded evaluation results.",
+      "description": "Run a non-blocking mid-run deterministic verification checkpoint without affecting run phase or decisions.",
+      "internal_only": false,
+      "name": "evaluation.checkpoint",
+      "params": [
+        {
+          "items_type": "string",
+          "name": "candidate_ids",
+          "required": false,
+          "type": "array"
+        },
+        {
+          "name": "tree_id",
+          "required": false,
+          "type": "string"
+        },
+        {
+          "name": "evaluator_id",
+          "required": false,
+          "type": "string"
+        },
+        {
+          "name": "criteria_revision",
+          "required": false,
+          "type": "integer"
+        }
+      ],
+      "policy_action": "EVALUATE",
+      "read_only": false,
+      "structural": false
+    },
+    {
+      "allow_additional_params": false,
+      "category": "evaluation",
+      "default_permissions": {
+        "operator": "allow",
+        "policy": "allow",
+        "service": "deny",
+        "swarm_agent": "allow",
+        "user": "allow"
+      },
+      "description": "Inspect recorded evaluation and checkpoint results.",
       "internal_only": false,
       "name": "evaluation.show",
       "params": [
@@ -1191,6 +1231,11 @@
           "name": "eval_id",
           "required": false,
           "type": "string"
+        },
+        {
+          "name": "checkpoints",
+          "required": false,
+          "type": "boolean"
         }
       ],
       "read_only": true,
@@ -2724,6 +2769,51 @@
           "name": "recommended_action",
           "required": false,
           "type": "string"
+        },
+        {
+          "name": "purpose",
+          "required": false,
+          "type": "string"
+        },
+        {
+          "name": "binding_digest",
+          "required": false,
+          "type": "string"
+        },
+        {
+          "name": "outcome",
+          "required": false,
+          "type": "string"
+        },
+        {
+          "name": "error",
+          "required": false,
+          "type": "object"
+        },
+        {
+          "name": "input_digests",
+          "required": false,
+          "type": "object"
+        },
+        {
+          "name": "spec_digest",
+          "required": false,
+          "type": "string"
+        },
+        {
+          "name": "telemetry",
+          "required": false,
+          "type": "object"
+        },
+        {
+          "name": "protected_path_violations",
+          "required": false,
+          "type": "object"
+        },
+        {
+          "name": "checkpoint",
+          "required": false,
+          "type": "object"
         }
       ],
       "read_only": false,
