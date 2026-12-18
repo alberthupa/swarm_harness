@@ -218,6 +218,32 @@ class EvaluatorPort(Protocol):
 
 
 @runtime_checkable
+class EvaluatorConfigValidator(Protocol):
+    """Pure validator hook supplied by an evaluator adapter to validate & pin run config."""
+
+    def validate_config(self, config: Mapping[str, Any]) -> Mapping[str, Any]: ...
+
+
+@dataclass(frozen=True, slots=True)
+class SnapshotEntry:
+    """One file entry in an immutable workspace snapshot manifest."""
+
+    path: str  # normalized relative POSIX path
+    mode: str  # git/POSIX file mode string, e.g. "100644", "100755", "120000"
+    size: int
+    sha256: str  # lowercase hex SHA-256 content digest
+
+
+@runtime_checkable
+class SnapshotReader(Protocol):
+    """Narrow read-only port exposing binary manifests & bounded byte reads at a pinned ref."""
+
+    def manifest(self, run_id: RunId, ref: str) -> tuple[SnapshotEntry, ...]: ...
+
+    def read_bytes(self, run_id: RunId, ref: str, path: str, *, max_bytes: int) -> bytes | None: ...
+
+
+@runtime_checkable
 class StoragePort(Protocol):
     """Port for append-only event storage, rebuildable projections, pending effects, and blobs."""
 
@@ -372,10 +398,13 @@ __all__ = [
     "ControlEndpoint",
     "EvaluationRequest",
     "EvaluationResult",
+    "EvaluatorConfigValidator",
     "EvaluatorPort",
     "HarnessDriverPort",
     "HealthCheckerPort",
     "SessionPort",
+    "SnapshotEntry",
+    "SnapshotReader",
     "StoragePort",
     "WorkspacePort",
 ]

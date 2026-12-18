@@ -29,6 +29,7 @@ from swarmh.core.domain import (
     PromoteOutcome,
     RunId,
     RunRootInfo,
+    SnapshotEntry,
     TreeInfo,
     TreeKind,
     WorkspaceBackend,
@@ -46,6 +47,7 @@ class _Commit:
     parents: tuple[str, ...]
     files: Mapping[str, str]
     message: str
+    modes: Mapping[str, str] = field(default_factory=dict)
 
 
 @dataclass(slots=True)
@@ -58,6 +60,7 @@ class _Tree:
     base_ref: str | None = None
     owner_agent_id: str | None = None
     parent_tree: str | None = None
+    working_modes: dict[str, str] = field(default_factory=dict)
 
     def info(self) -> TreeInfo:
         return TreeInfo(
@@ -129,9 +132,19 @@ class FakeWorkspaceAdapter:
             raise WorkspaceError(msg, code="unknown_tree")
         return tree
 
-    def _store(self, run: _Run, parents: Sequence[str], files: Mapping[str, str], msg: str) -> str:
+    def _store(
+        self,
+        run: _Run,
+        parents: Sequence[str],
+        files: Mapping[str, str],
+        msg: str,
+        *,
+        modes: Mapping[str, str] | None = None,
+    ) -> str:
         sha = _commit_id(parents, files, msg)
-        run.commits.setdefault(sha, _Commit(tuple(parents), dict(files), msg))
+        run.commits.setdefault(
+            sha, _Commit(tuple(parents), dict(files), msg, dict(modes) if modes else {})
+        )
         return sha
 
     def _resolve(self, run: _Run, ref: str) -> str:
@@ -208,14 +221,23 @@ class FakeWorkspaceAdapter:
 
     # ------------------------------------------------------------------ test hooks
 
-    def write_file(self, run_id: RunId, tree_id: str, path: str, content: str) -> None:
+    def write_file(
+        self, run_id: RunId, tree_id: str, path: str, content: str, *, mode: str = "100644"
+    ) -> None:
         """Edit a tree's working copy (what an agent would do in its cwd)."""
         with self._lock:
-            self._tree(self._run(run_id), tree_id).working[path] = content
+            tree = self._tree(self._run(run_id), tree_id)
+            tree.working[path] = content
+            if mode != "100644":
+                tree.working_modes[path] = mode
+            else:
+                tree.working_modes.pop(path, None)
 
     def delete_file(self, run_id: RunId, tree_id: str, path: str) -> None:
         with self._lock:
-            self._tree(self._run(run_id), tree_id).working.pop(path, None)
+            tree = self._tree(self._run(run_id), tree_id)
+            tree.working.pop(path, None)
+            tree.working_modes.pop(path, None)
 
     def working_file(self, run_id: RunId, tree_id: str, path: str) -> str | None:
         with self._lock:
@@ -310,9 +332,13 @@ class FakeWorkspaceAdapter:
             run = self._run(run_id)
             tree = self._tree(run, tree_id)
             previous = tree.head
-            if tree.working == dict(run.commits[previous].files):
+            if tree.working == dict(run.commits[previous].files) and tree.working_modes == dict(
+                run.commits[previous].modes
+            ):
                 return CommitOutcome(tree_id, previous, previous, changed=False)
-            tree.head = self._store(run, (previous,), tree.working, message or "snapshot")
+            tree.head = self._store(
+                run, (previous,), tree.working, message or "snapshot", modes=tree.working_modes
+            )
             return CommitOutcome(tree_id, previous, tree.head, changed=True)
 
     def merge(self, run_id: RunId, target_tree: str, source_ref: str) -> MergeOutcome:
@@ -401,6 +427,38 @@ class FakeWorkspaceAdapter:
         with self._lock:
             run = self._run(run_id)
             return run.commits[self._resolve(run, ref)].files.get(path)
+
+    # ------------------------------------------------------------------ SnapshotReader
+
+    def manifest(self, run_id: RunId, ref: str) -> tuple[SnapshotEntry, ...]:
+        with self._lock:
+            run = self._run(run_id)
+            commit = run.commits[self._resolve(run, ref)]
+            entries: list[SnapshotEntry] = []
+            for rel_path, text in sorted(commit.files.items()):
+                raw = text.encode("utf-8")
+                mode = commit.modes.get(rel_path, "100644")
+                entries.append(
+                    SnapshotEntry(
+                        path=rel_path,
+                        mode=mode,
+                        size=len(raw),
+                        sha256=hashlib.sha256(raw).hexdigest(),
+                    )
+                )
+            return tuple(entries)
+
+    def read_bytes(self, run_id: RunId, ref: str, path: str, *, max_bytes: int) -> bytes | None:
+        with self._lock:
+            run = self._run(run_id)
+            text = run.commits[self._resolve(run, ref)].files.get(path)
+            if text is None:
+                return None
+            raw = text.encode("utf-8")
+            if len(raw) > max_bytes:
+                msg = f"File '{path}' exceeds max_bytes ({len(raw)} > {max_bytes})"
+                raise WorkspaceError(msg, code="file_too_large")
+            return raw
 
     def bind_view(self, run_id: RunId, agent_id: str, tree_id: str) -> str:
         with self._lock:

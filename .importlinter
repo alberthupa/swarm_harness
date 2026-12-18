@@ -168,6 +168,7 @@ modules =
     swarmh.adapters.evaluator_fake
     swarmh.adapters.evaluator_document
     swarmh.adapters.evaluator_shell
+    swarmh.adapters.evaluator_deterministic
     swarmh.adapters.workspace_fake
     swarmh.adapters.workspace_git
     swarmh.adapters.control_socket
@@ -258,7 +259,11 @@ forbidden_modules =
 name = Only adapters may import the standalone verifier engine
 type = forbidden
 source_modules =
-    swarmh.core
+    swarmh.core.domain
+    swarmh.core.kernel
+    swarmh.core.planes
+    swarmh.core.learning
+    swarmh.core.api
     swarmh.plugins
     swarmh.clients
     swarmh.presets

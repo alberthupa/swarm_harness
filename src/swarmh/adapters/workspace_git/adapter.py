@@ -18,6 +18,7 @@ behave the same on every machine.
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import json
 import os
 import shutil
@@ -38,6 +39,7 @@ from swarmh.core.domain import (
     PromoteOutcome,
     RunId,
     RunRootInfo,
+    SnapshotEntry,
     TreeInfo,
     TreeKind,
     WorkspaceBackend,
@@ -478,6 +480,115 @@ class GitWorkspaceAdapter:
                 self._repo(run_id), "cat-file", "blob", f"{sha}:{path}", check=False
             )
             return proc.stdout if proc.returncode == 0 else None
+
+    # ------------------------------------------------------------------ SnapshotReader
+
+    def _run_git_bytes(
+        self, cwd: Path, *args: str, check: bool = True, code: str = "git_failed"
+    ) -> subprocess.CompletedProcess[bytes]:
+        try:
+            proc = subprocess.run(
+                [self._git, *_GIT_CONFIG, *args],
+                cwd=str(cwd),
+                env=self._env,
+                capture_output=True,
+                timeout=self._timeout_s,
+                check=False,
+            )
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            msg = f"git {' '.join(args[:2])} failed: {exc}"
+            raise WorkspaceError(msg, code=code) from exc
+        if check and proc.returncode != 0:
+            detail = (proc.stderr or proc.stdout).decode("utf-8", errors="replace").strip()
+            last = detail.splitlines()[-1] if detail else str(proc.returncode)
+            msg = f"git {' '.join(args[:2])} failed: {last}"
+            raise WorkspaceError(msg, code=code)
+        return proc
+
+    def _hash_git_blob(self, repo: Path, oid: str) -> str:
+        """Stream a git blob into SHA-256 without loading arbitrary huge blobs into memory."""
+        digest = hashlib.sha256()
+        try:
+            with subprocess.Popen(
+                [self._git, *_GIT_CONFIG, "cat-file", "blob", oid],
+                cwd=str(repo),
+                env=self._env,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+            ) as proc:
+                assert proc.stdout is not None
+                while True:
+                    chunk = proc.stdout.read(65536)
+                    if not chunk:
+                        break
+                    digest.update(chunk)
+                proc.wait(timeout=self._timeout_s)
+                if proc.returncode != 0:
+                    err = (
+                        proc.stderr.read().decode("utf-8", errors="replace").strip()
+                        if proc.stderr is not None
+                        else str(proc.returncode)
+                    )
+                    msg = f"git cat-file blob {oid} failed: {err}"
+                    raise WorkspaceError(msg, code="git_failed")
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            msg = f"git cat-file blob {oid} failed: {exc}"
+            raise WorkspaceError(msg, code="git_failed") from exc
+        return digest.hexdigest()
+
+    def manifest(self, run_id: RunId, ref: str) -> tuple[SnapshotEntry, ...]:
+        with self._lock:
+            repo = self._repo(run_id)
+            sha = self._resolve(run_id, self._load_meta(run_id), ref)
+            proc = self._run_git_bytes(repo, "ls-tree", "-r", "-l", "-z", sha)
+            entries: list[SnapshotEntry] = []
+            for raw_rec in proc.stdout.split(b"\x00"):
+                if not raw_rec:
+                    continue
+                header_b, sep, path_b = raw_rec.partition(b"\t")
+                if not sep:
+                    continue
+                header_parts = header_b.decode("ascii", errors="replace").split()
+                if len(header_parts) < 4:
+                    continue
+                mode, obj_type, oid, size_str = header_parts[:4]
+                rel_path = path_b.decode("utf-8", errors="surrogateescape")
+                if obj_type == "blob":
+                    size = int(size_str) if size_str.isdigit() else 0
+                    sha256_hex = self._hash_git_blob(repo, oid)
+                else:
+                    size = 0
+                    sha256_hex = oid
+                entries.append(
+                    SnapshotEntry(
+                        path=rel_path,
+                        mode=mode,
+                        size=size,
+                        sha256=sha256_hex,
+                    )
+                )
+            entries.sort(key=lambda e: e.path)
+            return tuple(entries)
+
+    def read_bytes(self, run_id: RunId, ref: str, path: str, *, max_bytes: int) -> bytes | None:
+        with self._lock:
+            repo = self._repo(run_id)
+            sha = self._resolve(run_id, self._load_meta(run_id), ref)
+            size_proc = self._run_git(repo, "cat-file", "-s", f"{sha}:{path}", check=False)
+            if size_proc.returncode != 0:
+                return None
+            size_text = size_proc.stdout.strip()
+            size = int(size_text) if size_text.isdigit() else 0
+            if size > max_bytes:
+                msg = f"File '{path}' exceeds max_bytes ({size} > {max_bytes})"
+                raise WorkspaceError(msg, code="file_too_large")
+            blob_proc = self._run_git_bytes(repo, "cat-file", "blob", f"{sha}:{path}", check=False)
+            if blob_proc.returncode != 0:
+                return None
+            if len(blob_proc.stdout) > max_bytes:
+                msg = f"File '{path}' exceeds max_bytes ({len(blob_proc.stdout)} > {max_bytes})"
+                raise WorkspaceError(msg, code="file_too_large")
+            return blob_proc.stdout
 
     def bind_view(self, run_id: RunId, agent_id: str, tree_id: str) -> str:
         with self._lock:

@@ -189,6 +189,11 @@ def test_ast_guard_catches_forbidden_domain_imports(tmp_path: Path) -> None:
             "Concrete adapters are independent leaves",
         ),
         (
+            "adapters/evaluator_deterministic/_bad_git_import.py",
+            "import swarmh.adapters.workspace_git\n",
+            "Concrete adapters are independent leaves",
+        ),
+        (
             "verifier/_bad_core_import.py",
             "import swarmh.core.domain\n",
             "Verifier engine is standalone, pure, and I/O-free",

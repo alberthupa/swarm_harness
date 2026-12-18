@@ -30,6 +30,7 @@ from swarmh.adapters.control_socket import (
     read_or_create_token,
 )
 from swarmh.adapters.control_websocket import LoopbackWebServer
+from swarmh.adapters.evaluator_deterministic import DeterministicVerifierAdapter
 from swarmh.adapters.evaluator_document import DocumentRulesEvaluator, workspace_loader
 from swarmh.adapters.evaluator_fake import FakeEvaluatorAdapter
 from swarmh.adapters.harness_agy import AgyHarnessDriver
@@ -61,6 +62,8 @@ from swarmh.core.domain import (
     SessionEventKind,
     SessionPort,
     SessionStatus,
+    SnapshotReader,
+    StoragePort,
     WorkspacePort,
 )
 from swarmh.sdk.run_config import VALID_PERMISSION_PROFILES, plan_start
@@ -143,11 +146,23 @@ def _build_drivers(session: str) -> dict[str, HarnessDriverPort]:
     }
 
 
-def _build_evaluators(paths: DaemonPaths, session: str) -> dict[str, EvaluatorPort]:
+def _build_evaluators(
+    paths: DaemonPaths,
+    session: str,
+    *,
+    workspace: WorkspacePort | None = None,
+    storage: StoragePort | None = None,
+) -> dict[str, EvaluatorPort]:
+    reader = workspace if isinstance(workspace, SnapshotReader) else None
     evaluators: dict[str, EvaluatorPort] = {
         "eval:document": DocumentRulesEvaluator(
             workspace_loader(paths.state_dir.parent),
             evaluator_id="eval:document",
+        ),
+        "eval:deterministic": DeterministicVerifierAdapter(
+            evaluator_id="eval:deterministic",
+            snapshot_reader=reader,
+            storage=storage,
         ),
     }
     if session == "fake":
@@ -343,11 +358,18 @@ class LocalSwarmd:
         )
         self._owns_session_port = session_port is None
         self._session_port = effective_session
-        effective_evaluators = (
-            dict(evaluators) if evaluators is not None else _build_evaluators(self.paths, session)
-        )
         effective_workspace = (
             workspace if workspace is not None else _build_workspace(self.paths, session)
+        )
+        effective_evaluators = (
+            dict(evaluators)
+            if evaluators is not None
+            else _build_evaluators(
+                self.paths,
+                session,
+                workspace=effective_workspace,
+                storage=self.storage,
+            )
         )
         effective_health = (
             dict(health_checkers)
