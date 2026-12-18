@@ -45,7 +45,11 @@ from swarmh.core.planes.control import (
     LifecycleManager,
     ObjectiveManager,
 )
-from swarmh.core.planes.evaluation import DiagnosticEngine, EvaluationGateway
+from swarmh.core.planes.evaluation import (
+    DiagnosticEngine,
+    EvaluationCoordinator,
+    EvaluationGateway,
+)
 from swarmh.core.planes.execution import (
     DEFAULT_HEALTH_CACHE_TTL_SECONDS,
     AgentManager,
@@ -244,6 +248,9 @@ class SwarmDaemon:
         auto_apply_approved_config: bool = True,
         auto_activate_policy: bool = True,
         auto_execute_evaluations: bool = True,
+        async_evaluations: bool = True,
+        max_checkpoints_per_run: int = 50,
+        min_checkpoint_interval_seconds: float = 0.0,
         policy_cooldown_seqs: int = 0,
         health_checkers: Mapping[str, HealthCheckerPort] | None = None,
         require_preflight: bool | None = None,
@@ -329,10 +336,19 @@ class SwarmDaemon:
             if workspace is not None
             else None
         )
+        # 4. Evaluation plane (create coordinator before wiring CompositeEffectDispatcher).
+        self._evaluation_coordinator = EvaluationCoordinator(
+            evaluator_lookup=lambda eid: self._evaluation_gateway.get_evaluator(eid),
+            async_mode=async_evaluations,
+        )
         dispatchers: list[EffectDispatcher] = []
         if self._workspace_manager is not None:
             dispatchers.append(self._workspace_manager.effect_dispatcher)
-        dispatchers += [self._agent_manager.effect_dispatcher, self._report_dispatcher]
+        dispatchers += [
+            self._agent_manager.effect_dispatcher,
+            self._evaluation_coordinator,
+            self._report_dispatcher,
+        ]
         self._bus.set_effect_dispatcher(CompositeEffectDispatcher(dispatchers))
         self._topology_service = TopologyService(
             self._bus,
@@ -390,6 +406,10 @@ class SwarmDaemon:
             default_evaluator_id=default_evaluator_id,
             scheduler=self._scheduler,
             auto_execute=auto_execute_evaluations,
+            coordinator=self._evaluation_coordinator,
+            storage=storage,
+            max_checkpoints_per_run=max_checkpoints_per_run,
+            min_checkpoint_interval_seconds=min_checkpoint_interval_seconds,
         )
         # Out-of-band process diagnostics on the trace (M9-T4, arch §12.3).
         self._diagnostics = DiagnosticEngine(
@@ -416,6 +436,7 @@ class SwarmDaemon:
                 staleness_monitor=self._staleness_monitor,
                 workspace_manager=self._workspace_manager,
                 approval_gate=self._approval_gate,
+                evaluation_gateway=self._evaluation_gateway,
                 abandon_orphaned=abandon_orphaned_runs,
             )
             if storage is not None
@@ -505,6 +526,10 @@ class SwarmDaemon:
     @property
     def evaluation_gateway(self) -> EvaluationGateway:
         return self._evaluation_gateway
+
+    @property
+    def evaluation_coordinator(self) -> EvaluationCoordinator:
+        return self._evaluation_coordinator
 
     @property
     def learning(self) -> LearningService | None:

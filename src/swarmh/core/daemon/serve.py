@@ -430,6 +430,7 @@ class LocalSwarmd:
             extensions=extensions,
         )
         self._gateway_ready = self.gateway
+        self.daemon.evaluation_coordinator.bind_runtime_lock(self.gateway.runtime_lock)
         self._session_pump = _SessionEventPump(
             effective_session,
             self.daemon,

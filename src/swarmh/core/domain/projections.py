@@ -940,7 +940,7 @@ class ControlProjection:
 
 @dataclass(frozen=True, slots=True)
 class EvaluationProjection:
-    """Projected evaluator configurations, requests, and verified evaluation results (M5)."""
+    """Projected evaluator configurations, requests, verified results, and checkpoints."""
 
     run_id: RunId
     at_seq: int = 0
@@ -950,6 +950,14 @@ class EvaluationProjection:
     latest_eval_id: str | None = None
     # Process diagnostics raised out-of-band on the trace (M9-T4, arch §12.3), oldest first.
     diagnostics: tuple[Mapping[str, Any], ...] = ()
+    # Mid-run deterministic checkpoints isolated from decision evidence & latest_eval_id.
+    checkpoints: Mapping[str, Mapping[str, Any]] = field(
+        default_factory=lambda: MappingProxyType({})
+    )
+    pending_checkpoints: Mapping[str, Mapping[str, Any]] = field(
+        default_factory=lambda: MappingProxyType({})
+    )
+    latest_checkpoint_id: str | None = None
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "evaluators", tuple(_freeze_mapping(e) for e in self.evaluators))
@@ -970,6 +978,25 @@ class EvaluationProjection:
                     {str(k): _freeze_mapping(v) for k, v in sorted(self.results.items())}
                 ),
             )
+        if not isinstance(self.checkpoints, MappingProxyType):
+            object.__setattr__(
+                self,
+                "checkpoints",
+                MappingProxyType(
+                    {str(k): _freeze_mapping(v) for k, v in sorted(self.checkpoints.items())}
+                ),
+            )
+        if not isinstance(self.pending_checkpoints, MappingProxyType):
+            object.__setattr__(
+                self,
+                "pending_checkpoints",
+                MappingProxyType(
+                    {
+                        str(k): _freeze_mapping(v)
+                        for k, v in sorted(self.pending_checkpoints.items())
+                    }
+                ),
+            )
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -980,6 +1007,11 @@ class EvaluationProjection:
             "results": {k: copy.deepcopy(dict(v)) for k, v in sorted(self.results.items())},
             "latest_eval_id": self.latest_eval_id,
             "diagnostics": [copy.deepcopy(dict(d)) for d in self.diagnostics],
+            "checkpoints": {k: copy.deepcopy(dict(v)) for k, v in sorted(self.checkpoints.items())},
+            "pending_checkpoints": {
+                k: copy.deepcopy(dict(v)) for k, v in sorted(self.pending_checkpoints.items())
+            },
+            "latest_checkpoint_id": self.latest_checkpoint_id,
         }
 
     @classmethod
@@ -994,6 +1026,15 @@ class EvaluationProjection:
                 str(data["latest_eval_id"]) if data.get("latest_eval_id") is not None else None
             ),
             diagnostics=tuple(dict(d) for d in data.get("diagnostics", ())),
+            checkpoints={str(k): dict(v) for k, v in dict(data.get("checkpoints", {})).items()},
+            pending_checkpoints={
+                str(k): dict(v) for k, v in dict(data.get("pending_checkpoints", {})).items()
+            },
+            latest_checkpoint_id=(
+                str(data["latest_checkpoint_id"])
+                if data.get("latest_checkpoint_id") is not None
+                else None
+            ),
         )
 
 

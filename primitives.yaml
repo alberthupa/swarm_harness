@@ -786,9 +786,34 @@ primitives:
         type: integer
         required: false
 
+  - name: evaluation.checkpoint
+    category: evaluation
+    description: Run a non-blocking mid-run deterministic verification checkpoint without affecting run phase or decisions.
+    policy_action: EVALUATE
+    default_permissions:
+      user: allow
+      operator: allow
+      swarm_agent: allow
+      policy: allow
+      service: deny
+    params:
+      - name: candidate_ids
+        type: array
+        items_type: string
+        required: false
+      - name: tree_id
+        type: string
+        required: false
+      - name: evaluator_id
+        type: string
+        required: false
+      - name: criteria_revision
+        type: integer
+        required: false
+
   - name: evaluation.show
     category: evaluation
-    description: Inspect recorded evaluation results.
+    description: Inspect recorded evaluation and checkpoint results.
     read_only: true
     default_permissions:
       user: allow
@@ -799,6 +824,9 @@ primitives:
     params:
       - name: eval_id
         type: string
+        required: false
+      - name: checkpoints
+        type: boolean
         required: false
 
   - name: evaluation.configure
@@ -1760,6 +1788,33 @@ primitives:
         required: false
       - name: recommended_action
         type: string
+        required: false
+      - name: purpose
+        type: string
+        required: false
+      - name: binding_digest
+        type: string
+        required: false
+      - name: outcome
+        type: string
+        required: false
+      - name: error
+        type: object
+        required: false
+      - name: input_digests
+        type: object
+        required: false
+      - name: spec_digest
+        type: string
+        required: false
+      - name: telemetry
+        type: object
+        required: false
+      - name: protected_path_violations
+        type: object
+        required: false
+      - name: checkpoint
+        type: object
         required: false
 
   - name: subrun.report

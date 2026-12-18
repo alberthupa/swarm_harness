@@ -158,6 +158,115 @@
       }
     ]
   },
+  "approval.granted": {
+    "event_type": "approval.granted",
+    "schema_version": 1,
+    "fields": [
+      {
+        "name": "command_id",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "primitive",
+        "type": "string",
+        "required": false
+      },
+      {
+        "name": "note",
+        "type": "string",
+        "required": false
+      },
+      {
+        "name": "auto",
+        "type": "boolean",
+        "required": false
+      },
+      {
+        "name": "after_seconds",
+        "type": "number",
+        "required": false
+      }
+    ]
+  },
+  "approval.denied": {
+    "event_type": "approval.denied",
+    "schema_version": 1,
+    "fields": [
+      {
+        "name": "command_id",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "primitive",
+        "type": "string",
+        "required": false
+      },
+      {
+        "name": "reason",
+        "type": "string",
+        "required": true
+      }
+    ]
+  },
+  "approval.executed": {
+    "event_type": "approval.executed",
+    "schema_version": 1,
+    "fields": [
+      {
+        "name": "command_id",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "executed_command_id",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "primitive",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "status",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "auto",
+        "type": "boolean",
+        "required": false
+      }
+    ]
+  },
+  "approval.configured": {
+    "event_type": "approval.configured",
+    "schema_version": 1,
+    "fields": [
+      {
+        "name": "approval_mode",
+        "type": "string",
+        "required": false
+      },
+      {
+        "name": "auto_approve_after_seconds",
+        "type": "number",
+        "required": false
+      },
+      {
+        "name": "permission_overrides",
+        "type": "object",
+        "required": false
+      },
+      {
+        "name": "operator_denied_primitives",
+        "type": "array",
+        "required": false
+      }
+    ]
+  },
   "run.created": {
     "event_type": "run.created",
     "schema_version": 1,
@@ -371,6 +480,293 @@
       {
         "name": "health_verdict",
         "type": "string",
+        "required": false
+      }
+    ]
+  },
+  "agent.health.changed": {
+    "event_type": "agent.health.changed",
+    "schema_version": 1,
+    "fields": [
+      {
+        "name": "agent_id",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "previous_state",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "new_state",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "reason",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "detector",
+        "type": "string",
+        "required": false
+      },
+      {
+        "name": "evidence",
+        "type": "object",
+        "required": false
+      }
+    ]
+  },
+  "agent.nudged": {
+    "event_type": "agent.nudged",
+    "schema_version": 1,
+    "fields": [
+      {
+        "name": "agent_id",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "prompt",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "interrupt",
+        "type": "boolean",
+        "required": true
+      }
+    ]
+  },
+  "run.recovered": {
+    "event_type": "run.recovered",
+    "schema_version": 1,
+    "fields": [
+      {
+        "name": "epoch",
+        "type": "integer",
+        "required": true
+      },
+      {
+        "name": "rebound_sessions",
+        "type": "object",
+        "required": true
+      },
+      {
+        "name": "lost_agents",
+        "type": "array",
+        "required": true
+      },
+      {
+        "name": "orphan_sessions",
+        "type": "array",
+        "required": false
+      },
+      {
+        "name": "rearmed_timers",
+        "type": "array",
+        "required": true
+      },
+      {
+        "name": "restored_plugins",
+        "type": "object",
+        "required": true
+      },
+      {
+        "name": "pending_effects",
+        "type": "object",
+        "required": false
+      }
+    ]
+  },
+  "limit.detected": {
+    "event_type": "limit.detected",
+    "schema_version": 1,
+    "fields": [
+      {
+        "name": "agent_id",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "limit_kind",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "detail",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "harness",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "model",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "pairing",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "occurrence",
+        "type": "integer",
+        "required": true
+      },
+      {
+        "name": "retry_after_seconds",
+        "type": "number",
+        "required": false
+      },
+      {
+        "name": "session_id",
+        "type": "string",
+        "required": false
+      }
+    ]
+  },
+  "agent.restart.scheduled": {
+    "event_type": "agent.restart.scheduled",
+    "schema_version": 1,
+    "fields": [
+      {
+        "name": "agent_id",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "delay_seconds",
+        "type": "number",
+        "required": true
+      },
+      {
+        "name": "reason",
+        "type": "string",
+        "required": true
+      }
+    ]
+  },
+  "health.check.requested": {
+    "event_type": "health.check.requested",
+    "schema_version": 1,
+    "fields": [
+      {
+        "name": "check_id",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "harness",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "model",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "working_dir",
+        "type": "string",
+        "required": false
+      },
+      {
+        "name": "effort",
+        "type": "string",
+        "required": false
+      },
+      {
+        "name": "options",
+        "type": "object",
+        "required": false
+      },
+      {
+        "name": "agent_id",
+        "type": "string",
+        "required": false
+      },
+      {
+        "name": "probe_timeout_seconds",
+        "type": "integer",
+        "required": false
+      }
+    ]
+  },
+  "health.checked": {
+    "event_type": "health.checked",
+    "schema_version": 1,
+    "fields": [
+      {
+        "name": "check_id",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "harness",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "model",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "working_dir",
+        "type": "string",
+        "required": false
+      },
+      {
+        "name": "agent_id",
+        "type": "string",
+        "required": false
+      },
+      {
+        "name": "verdict",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "items",
+        "type": "array",
+        "required": true
+      },
+      {
+        "name": "probe",
+        "type": "object",
+        "required": false
+      },
+      {
+        "name": "missing_capabilities",
+        "type": "array",
+        "required": false
+      },
+      {
+        "name": "harness_version",
+        "type": "string",
+        "required": false
+      },
+      {
+        "name": "cache_key",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "cached",
+        "type": "boolean",
+        "required": true
+      },
+      {
+        "name": "cost_usd",
+        "type": "number",
         "required": false
       }
     ]
@@ -1180,6 +1576,27 @@
       }
     ]
   },
+  "rsi.advice.recorded": {
+    "event_type": "rsi.advice.recorded",
+    "schema_version": 1,
+    "fields": [
+      {
+        "name": "task_category",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "advice",
+        "type": "object",
+        "required": false
+      },
+      {
+        "name": "error",
+        "type": "string",
+        "required": false
+      }
+    ]
+  },
   "config.amended": {
     "event_type": "config.amended",
     "schema_version": 1,
@@ -1549,6 +1966,280 @@
         "name": "stale",
         "type": "boolean",
         "required": false
+      },
+      {
+        "name": "spec_digest",
+        "type": "string",
+        "required": false
+      },
+      {
+        "name": "binding_digest",
+        "type": "string",
+        "required": false
+      },
+      {
+        "name": "protected_path_violations",
+        "type": "object",
+        "required": false
+      }
+    ]
+  },
+  "evaluation.failed": {
+    "event_type": "evaluation.failed",
+    "schema_version": 1,
+    "fields": [
+      {
+        "name": "eval_id",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "category",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "at_seq",
+        "type": "integer",
+        "required": true
+      },
+      {
+        "name": "evaluator_id",
+        "type": "string",
+        "required": false
+      },
+      {
+        "name": "evaluator_version",
+        "type": "string",
+        "required": false
+      },
+      {
+        "name": "criteria_revision",
+        "type": "integer",
+        "required": false
+      },
+      {
+        "name": "spec_digest",
+        "type": "string",
+        "required": false
+      },
+      {
+        "name": "binding_digest",
+        "type": "string",
+        "required": false
+      },
+      {
+        "name": "reason",
+        "type": "string",
+        "required": false
+      },
+      {
+        "name": "error",
+        "type": "object",
+        "required": false
+      }
+    ]
+  },
+  "evaluation.superseded": {
+    "event_type": "evaluation.superseded",
+    "schema_version": 1,
+    "fields": [
+      {
+        "name": "eval_id",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "category",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "at_seq",
+        "type": "integer",
+        "required": true
+      },
+      {
+        "name": "evaluator_id",
+        "type": "string",
+        "required": false
+      },
+      {
+        "name": "evaluator_version",
+        "type": "string",
+        "required": false
+      },
+      {
+        "name": "criteria_revision",
+        "type": "integer",
+        "required": false
+      },
+      {
+        "name": "spec_digest",
+        "type": "string",
+        "required": false
+      },
+      {
+        "name": "binding_digest",
+        "type": "string",
+        "required": false
+      },
+      {
+        "name": "reason",
+        "type": "string",
+        "required": false
+      }
+    ]
+  },
+  "evaluation.checkpoint.requested": {
+    "event_type": "evaluation.checkpoint.requested",
+    "schema_version": 1,
+    "fields": [
+      {
+        "name": "eval_id",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "evaluator_id",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "criteria_revision",
+        "type": "integer",
+        "required": true
+      },
+      {
+        "name": "through_seq",
+        "type": "integer",
+        "required": true
+      },
+      {
+        "name": "spec_digest",
+        "type": "string",
+        "required": false
+      },
+      {
+        "name": "binding_digest",
+        "type": "string",
+        "required": false
+      },
+      {
+        "name": "phase",
+        "type": "string",
+        "required": false
+      },
+      {
+        "name": "candidate_ids",
+        "type": "array",
+        "required": false
+      },
+      {
+        "name": "candidate_revisions",
+        "type": "object",
+        "required": false
+      },
+      {
+        "name": "candidate_authors",
+        "type": "object",
+        "required": false
+      },
+      {
+        "name": "tree_id",
+        "type": "string",
+        "required": false
+      },
+      {
+        "name": "run_facts",
+        "type": "object",
+        "required": false
+      },
+      {
+        "name": "binding",
+        "type": "object",
+        "required": false
+      },
+      {
+        "name": "coalesce_key",
+        "type": "string",
+        "required": false
+      }
+    ]
+  },
+  "evaluation.checkpoint.completed": {
+    "event_type": "evaluation.checkpoint.completed",
+    "schema_version": 1,
+    "fields": [
+      {
+        "name": "eval_id",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "status",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "at_seq",
+        "type": "integer",
+        "required": true
+      },
+      {
+        "name": "requested_at_seq",
+        "type": "integer",
+        "required": true
+      },
+      {
+        "name": "through_seq",
+        "type": "integer",
+        "required": false
+      },
+      {
+        "name": "evaluator_id",
+        "type": "string",
+        "required": false
+      },
+      {
+        "name": "evaluator_version",
+        "type": "string",
+        "required": false
+      },
+      {
+        "name": "criteria_revision",
+        "type": "integer",
+        "required": false
+      },
+      {
+        "name": "spec_digest",
+        "type": "string",
+        "required": false
+      },
+      {
+        "name": "binding_digest",
+        "type": "string",
+        "required": false
+      },
+      {
+        "name": "candidate_revisions",
+        "type": "object",
+        "required": false
+      },
+      {
+        "name": "checkpoint",
+        "type": "object",
+        "required": false
+      },
+      {
+        "name": "error",
+        "type": "object",
+        "required": false
+      },
+      {
+        "name": "telemetry",
+        "type": "object",
+        "required": false
       }
     ]
   },
@@ -1658,314 +2349,160 @@
       }
     ]
   },
-  "budget.updated": {
-    "event_type": "budget.updated",
+  "run.forked": {
+    "event_type": "run.forked",
     "schema_version": 1,
     "fields": [
       {
-        "name": "max_tokens",
-        "type": "integer",
-        "required": false
-      },
-      {
-        "name": "max_cost_usd",
-        "type": "number",
-        "required": false
-      },
-      {
-        "name": "max_wall_seconds",
-        "type": "integer",
-        "required": false
-      },
-      {
-        "name": "max_turns",
-        "type": "integer",
-        "required": false
-      }
-    ]
-  },
-  "health.check.requested": {
-    "event_type": "health.check.requested",
-    "schema_version": 1,
-    "fields": [
-      {
-        "name": "check_id",
+        "name": "child_run_id",
         "type": "string",
         "required": true
       },
       {
-        "name": "harness",
+        "name": "at_seq",
+        "type": "integer",
+        "required": true
+      },
+      {
+        "name": "purpose",
         "type": "string",
         "required": true
       },
       {
-        "name": "model",
-        "type": "string",
-        "required": true
-      },
-      {
-        "name": "working_dir",
-        "type": "string",
-        "required": false
-      },
-      {
-        "name": "effort",
-        "type": "string",
-        "required": false
-      },
-      {
-        "name": "options",
+        "name": "config_overrides",
         "type": "object",
         "required": false
       },
       {
-        "name": "agent_id",
-        "type": "string",
-        "required": false
-      },
-      {
-        "name": "probe_timeout_seconds",
-        "type": "integer",
-        "required": false
-      }
-    ]
-  },
-  "health.checked": {
-    "event_type": "health.checked",
-    "schema_version": 1,
-    "fields": [
-      {
-        "name": "check_id",
-        "type": "string",
-        "required": true
-      },
-      {
-        "name": "harness",
-        "type": "string",
-        "required": true
-      },
-      {
-        "name": "model",
-        "type": "string",
-        "required": true
-      },
-      {
-        "name": "working_dir",
-        "type": "string",
-        "required": false
-      },
-      {
-        "name": "agent_id",
-        "type": "string",
-        "required": false
-      },
-      {
-        "name": "verdict",
-        "type": "string",
-        "required": true
-      },
-      {
-        "name": "items",
-        "type": "array",
-        "required": true
-      },
-      {
-        "name": "probe",
+        "name": "budget_slice",
         "type": "object",
         "required": false
       },
       {
-        "name": "missing_capabilities",
+        "name": "apply",
         "type": "array",
         "required": false
       },
       {
-        "name": "harness_version",
-        "type": "string",
+        "name": "candidate_ids",
+        "type": "array",
         "required": false
       },
       {
-        "name": "cache_key",
+        "name": "bundle_path",
+        "type": "string",
+        "required": false
+      }
+    ]
+  },
+  "run.fork.seeded": {
+    "event_type": "run.fork.seeded",
+    "schema_version": 1,
+    "fields": [
+      {
+        "name": "parent_run_id",
         "type": "string",
         "required": true
       },
       {
-        "name": "cached",
+        "name": "at_seq",
+        "type": "integer",
+        "required": true
+      },
+      {
+        "name": "purpose",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "fork_event_id",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "budget_slice",
+        "type": "object",
+        "required": false
+      },
+      {
+        "name": "candidate_ids",
+        "type": "array",
+        "required": false
+      },
+      {
+        "name": "restored_trees",
+        "type": "array",
+        "required": false
+      },
+      {
+        "name": "workspace_error",
+        "type": "string",
+        "required": false
+      }
+    ]
+  },
+  "subrun.reported": {
+    "event_type": "subrun.reported",
+    "schema_version": 1,
+    "fields": [
+      {
+        "name": "child_run_id",
+        "type": "string",
+        "required": true
+      },
+      {
+        "name": "accepted",
         "type": "boolean",
         "required": true
       },
       {
-        "name": "cost_usd",
-        "type": "number",
+        "name": "selected_candidate_id",
+        "type": "string",
+        "required": false
+      },
+      {
+        "name": "rationale",
+        "type": "string",
+        "required": false
+      },
+      {
+        "name": "protocol",
+        "type": "string",
         "required": false
       }
     ]
   },
-  "agent.health.changed": {
-    "event_type": "agent.health.changed",
+  "diagnostic.raised": {
+    "event_type": "diagnostic.raised",
     "schema_version": 1,
     "fields": [
       {
-        "name": "agent_id",
+        "name": "diagnostic",
         "type": "string",
         "required": true
       },
       {
-        "name": "previous_state",
+        "name": "kind",
         "type": "string",
         "required": true
       },
       {
-        "name": "new_state",
+        "name": "severity",
         "type": "string",
         "required": true
-      },
-      {
-        "name": "reason",
-        "type": "string",
-        "required": true
-      },
-      {
-        "name": "detector",
-        "type": "string",
-        "required": false
       },
       {
         "name": "evidence",
         "type": "object",
-        "required": false
-      }
-    ]
-  },
-  "agent.nudged": {
-    "event_type": "agent.nudged",
-    "schema_version": 1,
-    "fields": [
-      {
-        "name": "agent_id",
-        "type": "string",
         "required": true
       },
       {
-        "name": "prompt",
-        "type": "string",
-        "required": true
-      },
-      {
-        "name": "interrupt",
-        "type": "boolean",
-        "required": true
-      }
-    ]
-  },
-  "limit.detected": {
-    "event_type": "limit.detected",
-    "schema_version": 1,
-    "fields": [
-      {
-        "name": "agent_id",
-        "type": "string",
-        "required": true
-      },
-      {
-        "name": "limit_kind",
-        "type": "string",
-        "required": true
-      },
-      {
-        "name": "detail",
-        "type": "string",
-        "required": true
-      },
-      {
-        "name": "harness",
-        "type": "string",
-        "required": true
-      },
-      {
-        "name": "model",
-        "type": "string",
-        "required": true
-      },
-      {
-        "name": "pairing",
-        "type": "string",
-        "required": true
-      },
-      {
-        "name": "occurrence",
-        "type": "integer",
-        "required": true
-      },
-      {
-        "name": "retry_after_seconds",
-        "type": "number",
-        "required": false
-      },
-      {
-        "name": "session_id",
+        "name": "subject",
         "type": "string",
         "required": false
-      }
-    ]
-  },
-  "agent.restart.scheduled": {
-    "event_type": "agent.restart.scheduled",
-    "schema_version": 1,
-    "fields": [
-      {
-        "name": "agent_id",
-        "type": "string",
-        "required": true
       },
       {
-        "name": "delay_seconds",
-        "type": "number",
-        "required": true
-      },
-      {
-        "name": "reason",
-        "type": "string",
-        "required": true
-      }
-    ]
-  },
-  "run.recovered": {
-    "event_type": "run.recovered",
-    "schema_version": 1,
-    "fields": [
-      {
-        "name": "epoch",
-        "type": "integer",
-        "required": true
-      },
-      {
-        "name": "rebound_sessions",
-        "type": "object",
-        "required": true
-      },
-      {
-        "name": "lost_agents",
-        "type": "array",
-        "required": true
-      },
-      {
-        "name": "orphan_sessions",
-        "type": "array",
-        "required": false
-      },
-      {
-        "name": "rearmed_timers",
-        "type": "array",
-        "required": true
-      },
-      {
-        "name": "restored_plugins",
-        "type": "object",
-        "required": true
-      },
-      {
-        "name": "pending_effects",
+        "name": "suggested_primitive",
         "type": "object",
         "required": false
       }
@@ -2338,291 +2875,28 @@
       }
     ]
   },
-  "approval.granted": {
-    "event_type": "approval.granted",
+  "budget.updated": {
+    "event_type": "budget.updated",
     "schema_version": 1,
     "fields": [
       {
-        "name": "command_id",
-        "type": "string",
-        "required": true
-      },
-      {
-        "name": "primitive",
-        "type": "string",
+        "name": "max_tokens",
+        "type": "integer",
         "required": false
       },
       {
-        "name": "note",
-        "type": "string",
-        "required": false
-      },
-      {
-        "name": "auto",
-        "type": "boolean",
-        "required": false
-      },
-      {
-        "name": "after_seconds",
-        "type": "number",
-        "required": false
-      }
-    ]
-  },
-  "approval.denied": {
-    "event_type": "approval.denied",
-    "schema_version": 1,
-    "fields": [
-      {
-        "name": "command_id",
-        "type": "string",
-        "required": true
-      },
-      {
-        "name": "primitive",
-        "type": "string",
-        "required": false
-      },
-      {
-        "name": "reason",
-        "type": "string",
-        "required": true
-      }
-    ]
-  },
-  "approval.executed": {
-    "event_type": "approval.executed",
-    "schema_version": 1,
-    "fields": [
-      {
-        "name": "command_id",
-        "type": "string",
-        "required": true
-      },
-      {
-        "name": "executed_command_id",
-        "type": "string",
-        "required": true
-      },
-      {
-        "name": "primitive",
-        "type": "string",
-        "required": true
-      },
-      {
-        "name": "status",
-        "type": "string",
-        "required": true
-      },
-      {
-        "name": "auto",
-        "type": "boolean",
-        "required": false
-      }
-    ]
-  },
-  "approval.configured": {
-    "event_type": "approval.configured",
-    "schema_version": 1,
-    "fields": [
-      {
-        "name": "approval_mode",
-        "type": "string",
-        "required": false
-      },
-      {
-        "name": "auto_approve_after_seconds",
+        "name": "max_cost_usd",
         "type": "number",
         "required": false
       },
       {
-        "name": "permission_overrides",
-        "type": "object",
-        "required": false
-      },
-      {
-        "name": "operator_denied_primitives",
-        "type": "array",
-        "required": false
-      }
-    ]
-  },
-  "run.forked": {
-    "event_type": "run.forked",
-    "schema_version": 1,
-    "fields": [
-      {
-        "name": "child_run_id",
-        "type": "string",
-        "required": true
-      },
-      {
-        "name": "at_seq",
+        "name": "max_wall_seconds",
         "type": "integer",
-        "required": true
-      },
-      {
-        "name": "purpose",
-        "type": "string",
-        "required": true
-      },
-      {
-        "name": "config_overrides",
-        "type": "object",
         "required": false
       },
       {
-        "name": "budget_slice",
-        "type": "object",
-        "required": false
-      },
-      {
-        "name": "apply",
-        "type": "array",
-        "required": false
-      },
-      {
-        "name": "candidate_ids",
-        "type": "array",
-        "required": false
-      },
-      {
-        "name": "bundle_path",
-        "type": "string",
-        "required": false
-      }
-    ]
-  },
-  "run.fork.seeded": {
-    "event_type": "run.fork.seeded",
-    "schema_version": 1,
-    "fields": [
-      {
-        "name": "parent_run_id",
-        "type": "string",
-        "required": true
-      },
-      {
-        "name": "at_seq",
+        "name": "max_turns",
         "type": "integer",
-        "required": true
-      },
-      {
-        "name": "purpose",
-        "type": "string",
-        "required": true
-      },
-      {
-        "name": "fork_event_id",
-        "type": "string",
-        "required": true
-      },
-      {
-        "name": "budget_slice",
-        "type": "object",
-        "required": false
-      },
-      {
-        "name": "candidate_ids",
-        "type": "array",
-        "required": false
-      },
-      {
-        "name": "restored_trees",
-        "type": "array",
-        "required": false
-      },
-      {
-        "name": "workspace_error",
-        "type": "string",
-        "required": false
-      }
-    ]
-  },
-  "subrun.reported": {
-    "event_type": "subrun.reported",
-    "schema_version": 1,
-    "fields": [
-      {
-        "name": "child_run_id",
-        "type": "string",
-        "required": true
-      },
-      {
-        "name": "accepted",
-        "type": "boolean",
-        "required": true
-      },
-      {
-        "name": "selected_candidate_id",
-        "type": "string",
-        "required": false
-      },
-      {
-        "name": "rationale",
-        "type": "string",
-        "required": false
-      },
-      {
-        "name": "protocol",
-        "type": "string",
-        "required": false
-      }
-    ]
-  },
-  "diagnostic.raised": {
-    "event_type": "diagnostic.raised",
-    "schema_version": 1,
-    "fields": [
-      {
-        "name": "diagnostic",
-        "type": "string",
-        "required": true
-      },
-      {
-        "name": "kind",
-        "type": "string",
-        "required": true
-      },
-      {
-        "name": "severity",
-        "type": "string",
-        "required": true
-      },
-      {
-        "name": "evidence",
-        "type": "object",
-        "required": true
-      },
-      {
-        "name": "subject",
-        "type": "string",
-        "required": false
-      },
-      {
-        "name": "suggested_primitive",
-        "type": "object",
-        "required": false
-      }
-    ]
-  },
-  "rsi.advice.recorded": {
-    "event_type": "rsi.advice.recorded",
-    "schema_version": 1,
-    "fields": [
-      {
-        "name": "task_category",
-        "type": "string",
-        "required": true
-      },
-      {
-        "name": "advice",
-        "type": "object",
-        "required": false
-      },
-      {
-        "name": "error",
-        "type": "string",
         "required": false
       }
     ]
