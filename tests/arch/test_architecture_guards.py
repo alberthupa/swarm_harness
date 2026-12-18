@@ -188,6 +188,16 @@ def test_ast_guard_catches_forbidden_domain_imports(tmp_path: Path) -> None:
             "import swarmh.adapters.evaluator_fake\n",
             "Concrete adapters are independent leaves",
         ),
+        (
+            "verifier/_bad_core_import.py",
+            "import swarmh.core.domain\n",
+            "Verifier engine is standalone, pure, and I/O-free",
+        ),
+        (
+            "verifier/_bad_io_import.py",
+            "import os\n",
+            "Verifier engine is standalone, pure, and I/O-free",
+        ),
     ],
 )
 def test_import_linter_rejects_forbidden_imports(
@@ -603,3 +613,94 @@ def test_run_state_write_guard_is_deny_by_default() -> None:
         "execute_approved",
     ):
         assert write in derived, write
+
+
+# -- Deterministic verifier engine purity guard ---------------------------------------------------
+
+VERIFIER_DIR = REPO_ROOT / "src" / "swarmh" / "verifier"
+FORBIDDEN_VERIFIER_IMPORTS: frozenset[str] = frozenset(
+    {
+        "subprocess",
+        "socket",
+        "sqlite3",
+        "urllib",
+        "http",
+        "fcntl",
+        "pty",
+        "yaml",
+        "random",
+        "time",
+        "datetime",
+        "os",
+        "shutil",
+        "tempfile",
+        "glob",
+        "threading",
+        "multiprocessing",
+        "asyncio",
+    }
+)
+
+
+def find_verifier_purity_violations(directory: Path) -> list[str]:
+    """Scan `swarmh.verifier` for forbidden imports, `pathlib.Path`, or direct `open()` calls."""
+    violations: list[str] = []
+    for py_file in sorted(directory.rglob("*.py")):
+        rel = py_file.relative_to(directory).as_posix()
+        tree = ast.parse(py_file.read_text(encoding="utf-8"), filename=str(py_file))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                for alias in node.names:
+                    top = alias.name.split(".")[0]
+                    if top in FORBIDDEN_VERIFIER_IMPORTS:
+                        violations.append(f"{rel}:{node.lineno} imports '{alias.name}'")
+                    if alias.name.startswith("swarmh.") and not alias.name.startswith(
+                        "swarmh.verifier"
+                    ):
+                        violations.append(f"{rel}:{node.lineno} imports '{alias.name}'")
+            elif isinstance(node, ast.ImportFrom) and node.module is not None:
+                top = node.module.split(".")[0]
+                if top in FORBIDDEN_VERIFIER_IMPORTS:
+                    violations.append(f"{rel}:{node.lineno} imports from '{node.module}'")
+                if node.module.startswith("swarmh.") and not node.module.startswith(
+                    "swarmh.verifier"
+                ):
+                    violations.append(f"{rel}:{node.lineno} imports from '{node.module}'")
+                if node.module == "pathlib":
+                    for alias in node.names:
+                        if alias.name in {"Path", "PosixPath", "WindowsPath"}:
+                            violations.append(
+                                f"{rel}:{node.lineno} imports concrete '{alias.name}' from pathlib"
+                            )
+            elif (
+                isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Name)
+                and node.func.id == "open"
+            ):
+                violations.append(f"{rel}:{node.lineno} calls builtin 'open()'")
+    return violations
+
+
+@pytest.mark.arch
+def test_verifier_engine_is_pure_and_io_free() -> None:
+    violations = find_verifier_purity_violations(VERIFIER_DIR)
+    assert violations == [], f"Purity violations in swarmh.verifier: {violations}"
+
+
+@pytest.mark.arch
+def test_verifier_purity_guard_catches_violations(tmp_path: Path) -> None:
+    bad = tmp_path / "bad.py"
+    bad.write_text(
+        "import time\n"
+        "from pathlib import Path\n"
+        "from swarmh.core.domain import RunId\n"
+        "open('x.txt')\n",
+        encoding="utf-8",
+    )
+    found = find_verifier_purity_violations(tmp_path)
+    assert len(found) == 4
+    joined = "\n".join(found)
+    assert "time" in joined
+    assert "Path" in joined
+    assert "swarmh.core.domain" in joined
+    assert "open()" in joined

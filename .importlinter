@@ -226,3 +226,42 @@ source_modules =
     swarmh.core.daemon
 forbidden_modules =
     swarmh.clients
+
+[importlinter:contract:verifier-is-standalone]
+name = Verifier engine is standalone, pure, and I/O-free
+type = forbidden
+source_modules =
+    swarmh.verifier
+forbidden_modules =
+    swarmh.core
+    swarmh.plugins
+    swarmh.adapters
+    swarmh.clients
+    swarmh.presets
+    swarmh.sdk
+    subprocess
+    socket
+    sqlite3
+    urllib
+    http
+    fcntl
+    pty
+    yaml
+    random
+    time
+    datetime
+    os
+    shutil
+    tempfile
+
+[importlinter:contract:only-adapters-import-verifier]
+name = Only adapters may import the standalone verifier engine
+type = forbidden
+source_modules =
+    swarmh.core
+    swarmh.plugins
+    swarmh.clients
+    swarmh.presets
+    swarmh.sdk
+forbidden_modules =
+    swarmh.verifier
