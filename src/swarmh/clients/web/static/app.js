@@ -38,6 +38,7 @@
   const TERMINATE = "run.terminate";
   const PAUSE = "run.pause";
   const RESUME = "run.resume";
+  const CHECKPOINT = "evaluation.checkpoint";
   const PLAN_DEBOUNCE_MS = 350;
 
   const $ = (id) => document.getElementById(id);
@@ -252,12 +253,15 @@
 
   const TONES = {
     running: "on", active: "on", working: "on", busy: "on", healthy: "on", accepted: "on",
-    selected: "on", approved: "on", open: "info", published: "info", idle: "info", info: "info",
+    selected: "on", approved: "on", pass: "on", complete: "on", completed: "on",
+    open: "info", published: "info", idle: "info", info: "info",
     paused: "wait", awaiting_approval: "wait", starting: "wait", finalizing: "wait",
     warning: "wait", degraded: "wait", stalled: "wait", pending: "wait", budget_exhausted: "wait",
-    aborted: "off", rejected: "off", failed: "off", dead: "off", unhealthy: "off",
+    waiting: "wait", incomplete: "wait", partial: "wait",
+    aborted: "off", rejected: "off", failed: "off", fail: "off", dead: "off", unhealthy: "off",
     error: "off", critical: "off", withdrawn: "off", refuted: "off",
     terminated: "dim", exited: "dim", draft: "dim", created: "dim", superseded: "dim",
+    unchecked: "dim", cancelled: "dim",
   };
   const pill = (text, tone) =>
     el("span", { class: `pill pill-${tone || TONES[String(text)] || "dim"}` }, String(text));
@@ -785,6 +789,7 @@
       decisions: list(ctrl.decisions).length,
       phases: list(ctrl.phases).length,
       evaluations: Object.keys(dict(proj("evaluation").results)).length,
+      checkpoints: Object.keys(dict(proj("evaluation").checkpoints)).length,
       diagnostics: list(proj("evaluation").diagnostics).length,
       agents: Object.keys(dict(proj("roster").agents)).length,
       // Proposals nobody decided before the run ended no longer wait for anyone.
@@ -819,15 +824,31 @@
     $("count-events").textContent = view.lastSeq || "";
   }
 
-  // Pause / resume / stop, for a run that is still going (and only while looking at "now").
+  function hasCheckpointEvaluator(evaluation) {
+    return list(evaluation.evaluators).some((e) => {
+      if (!e || typeof e !== "object") return false;
+      const usage = String(e.usage || "").trim();
+      return usage === "checkpoints_only" || usage === "both";
+    });
+  }
+
+  // Pause / resume / stop / run check, for a run that is still going (and only while looking at "now").
   function renderRunActions(rs) {
-    paint("run-actions", [rs.status, isLive(), view.runId], () => {
+    const evaluation = proj("evaluation");
+    const canCheck = hasCheckpointEvaluator(evaluation);
+    const pendingCps = Object.keys(dict(evaluation.pending_checkpoints)).length;
+    paint("run-actions", [rs.status, isLive(), view.runId, canCheck, pendingCps], () => {
       if (!isLive() || !has(rs.status) || rs.status === "terminated") return [];
       const act = (label, primitive, cls) => el("button", {
         type: "button", class: `mini ${cls || ""}`,
         onclick: () => submit(envelope(primitive, {})).catch(showError),
       }, label);
       return [
+        canCheck && rs.status !== "draft" ? el("button", {
+          type: "button", class: "mini ok", disabled: pendingCps > 0,
+          title: "Run a non-authoritative mid-run verification checkpoint",
+          onclick: () => submit(envelope(CHECKPOINT, {})).catch(showError),
+        }, pendingCps > 0 ? "Check running…" : "Run Check") : null,
         rs.status === "paused" ? act("Resume", RESUME) : rs.status === "running" ? act("Pause", PAUSE) : null,
         el("button", { type: "button", class: "mini bad", onclick: () => openStop() }, "Stop run…"),
       ];
@@ -974,6 +995,7 @@
         tile(n.candidates, "candidates", "results"),
         tile(n.decisions, "decisions", "results"),
         tile(n.evaluations, "evaluations", "results"),
+        n.checkpoints ? tile(n.checkpoints, "checkpoints", "results") : null,
         tile(n.diagnostics, "diagnostics", "results"),
         tile(n.phases, "phases", "control"),
         tile(rs.applied_count, "events applied", "events"),
@@ -1083,6 +1105,117 @@
         ? el("p", { class: "muted small" }, `preserved: ${list(d.preserved_candidate_ids).join(", ")}`) : null));
   }
 
+  function formatPct(bps) {
+    if (!has(bps)) return "—";
+    return `${(Number(bps) / 100).toFixed(1)}%`;
+  }
+
+  function computeLocalDelta(cp, checkpoints) {
+    const body = dict(cp.checkpoint);
+    const prog = dict(body.progress);
+    const curRows = list(prog.candidates);
+    if (!curRows.length) return null;
+    const curSeq = Number(cp.requested_at_seq || 0);
+    const curId = String(cp.eval_id || "");
+    const prev = checkpoints.find((other) => {
+      if (!other || String(other.eval_id || "") === curId || other.status === "cancelled") return false;
+      const oSeq = Number(other.requested_at_seq || 0);
+      if (oSeq > curSeq || (oSeq === curSeq && String(other.eval_id || "") >= curId)) return false;
+      return other.criteria_revision === cp.criteria_revision && other.spec_digest === cp.spec_digest;
+    });
+    if (!prev) return null;
+    const prevMap = new Map(list(dict(dict(prev.checkpoint).progress).candidates).map((r) => [String(r.subject_id), r]));
+    const lines = [];
+    for (const row of curRows) {
+      const sid = String(row.subject_id ?? "");
+      const prevRow = prevMap.get(sid);
+      const currPassed = Number(row.required_passed ?? 0);
+      const total = Number(row.required_total ?? 0);
+      const currBps = Number(row.score_bps ?? 0);
+      if (!prevRow || prevRow.verdict === "unchecked") {
+        lines.push(`${sid}: new (${currPassed}/${total})`);
+        continue;
+      }
+      const prevPassed = Number(prevRow.required_passed ?? 0);
+      const prevBps = Number(prevRow.score_bps ?? 0);
+      if (currBps > prevBps) lines.push(`${sid}: improved (${prevPassed}/${total} -> ${currPassed}/${total})`);
+      else if (currBps < prevBps) lines.push(`${sid}: regressed (${prevPassed}/${total} -> ${currPassed}/${total})`);
+      else lines.push(`${sid}: unchanged (${currPassed}/${total})`);
+    }
+    return { comparedTo: prev.eval_id, lines };
+  }
+
+  function renderCheckpointBoard(cp, cands, checkpoints) {
+    const body = dict(cp.checkpoint);
+    const prog = dict(body.progress);
+    const runReport = dict(body.run_report);
+    const runFindings = list(runReport.findings);
+    const rows = list(prog.candidates);
+    const board = [
+      el("div", { class: "decision-head cp-head" },
+        el("span", { class: "cand-id" }, cp.eval_id ?? "?"),
+        pill(prog.status ?? cp.status ?? "complete"),
+        chip("through seq", cp.through_seq ?? "—"),
+        chip("criteria", `v${cp.criteria_revision ?? 1}`),
+        has(prog.checked_candidates)
+          ? chip("passing", `${prog.passing_candidates ?? 0}/${prog.checked_candidates ?? 0}`) : null,
+        has(prog.best_score_bps) ? chip("best score", formatPct(prog.best_score_bps)) : null,
+        has(prog.best_metric_value)
+          ? chip(prog.primary_metric_key ?? "metric", String(prog.best_metric_value)) : null,
+        chip("by", cp.evaluator_id ?? "?")),
+    ];
+
+    if (cp.error) {
+      board.push(el("p", { class: "error small" }, `Checkpoint error: ${compact(cp.error)}`));
+    }
+
+    if (runFindings.length) {
+      board.push(el("div", { class: "cp-run-checks" },
+        el("span", { class: "muted small" }, "Run checks: "),
+        runFindings.map((f) => el("span", { class: "cp-check-item" },
+          pill(`${f.check_id ?? "?"}: ${f.status ?? "?"}`, TONES[f.status] || "dim"),
+          has(f.message) ? el("span", { class: "muted small" }, ` ${f.message}`) : null))));
+    }
+
+    if (rows.length) {
+      const hasMetric = rows.some((r) => has(r.primary_metric));
+      const cols = hasMetric
+        ? ["candidate", "rev", "freshness", "verdict", "checks", "score", "metric", "key finding"]
+        : ["candidate", "rev", "freshness", "verdict", "checks", "score", "key finding"];
+      board.push(table(cols, rows.map((r) => {
+        const sid = String(r.subject_id ?? "?");
+        const live = cands[sid];
+        const obsRev = r.observed_revision;
+        let freshness = r.freshness ?? "current";
+        if (live && r.verdict !== "unchecked" && has(obsRev) && Number(live.current_revision) > Number(obsRev)) {
+          freshness = `superseded_by_r${live.current_revision}`;
+        }
+        const cells = [
+          el("span", { class: "cand-id" }, sid),
+          has(obsRev) ? `r${obsRev}` : "—",
+          freshness === "current" ? pill("current", "on") : pill(freshness, freshness === "unchecked" ? "dim" : "wait"),
+          pill(r.verdict ?? "unchecked"),
+          r.required_total ? `${r.required_passed ?? 0}/${r.required_total}` : "—",
+          r.verdict === "unchecked" ? "—" : formatPct(r.score_bps),
+        ];
+        if (hasMetric) cells.push(has(r.primary_metric) ? String(r.primary_metric) : "—");
+        cells.push(el("span", { class: "small" }, r.key_finding ?? ""));
+        return cells;
+      })));
+    } else if (prog.status === "waiting") {
+      board.push(empty("Waiting for first checkable artifact (run checks above reflect current run facts)."));
+    }
+
+    const delta = computeLocalDelta(cp, checkpoints);
+    if (delta && delta.lines.length) {
+      board.push(el("div", { class: "cp-delta muted small" },
+        el("strong", {}, `Delta vs ${delta.comparedTo}: `),
+        delta.lines.join(" · ")));
+    }
+
+    return el("div", { class: "cp-board" }, board);
+  }
+
   function renderResults() {
     const rs = proj("run_state");
     const ctrl = proj("control");
@@ -1148,17 +1281,64 @@
       ];
     });
 
-    paint("rs-evaluation", [sansSeq(evaluation)], () => {
+    paint("rs-evaluation", [sansSeq(evaluation), cands, isLive(), rs.status], () => {
       const results = Object.values(dict(evaluation.results))
         .sort((a, b) => (a.recorded_at_seq || 0) - (b.recorded_at_seq || 0));
+      const checkpoints = Object.values(dict(evaluation.checkpoints))
+        .sort((a, b) => (b.requested_at_seq || 0) - (a.requested_at_seq || 0) || String(b.eval_id || "").localeCompare(String(a.eval_id || "")));
+      const pendingCps = Object.values(dict(evaluation.pending_checkpoints))
+        .sort((a, b) => (a.requested_at_seq || 0) - (b.requested_at_seq || 0));
       const diagnostics = list(evaluation.diagnostics);
       const evaluators = list(evaluation.evaluators);
-      const out = [el("p", { class: "muted small" }, evaluators.length
-        ? `evaluators: ${evaluators.map((e) => (typeof e === "string" ? e : e.evaluator_id ?? compact(e))).join(", ")}`
-        : "No independent evaluator is configured for this run.")];
+      const canCheck = hasCheckpointEvaluator(evaluation);
+      const evalSummary = (e) => {
+        if (typeof e === "string") return e;
+        const id = e.evaluator_id ?? compact(e);
+        return e.usage ? `${id} (${e.usage})` : id;
+      };
+      const out = [el("div", { class: "cp-toolbar" },
+        el("span", { class: "muted small grow" }, evaluators.length
+          ? `evaluators: ${evaluators.map(evalSummary).join(", ")}`
+          : "No independent evaluator is configured for this run."),
+        canCheck && isLive() && rs.status !== "terminated" && rs.status !== "draft" ? el("button", {
+          type: "button", class: "mini ok", disabled: pendingCps.length > 0,
+          title: "Run a non-authoritative mid-run verification checkpoint",
+          onclick: () => submit(envelope(CHECKPOINT, {})).catch(showError),
+        }, pendingCps.length > 0 ? "Check running…" : "Run Check") : null)];
+
+      if (pendingCps.length) {
+        out.push(el("div", { class: "cp-pending" }, pendingCps.map((p) =>
+          el("div", { class: "decision-head" },
+            pill("pending", "wait"),
+            el("span", { class: "cand-id" }, p.eval_id ?? "?"),
+            chip("through seq", p.through_seq ?? "—"),
+            chip("by", p.evaluator_id ?? "?")))));
+      }
+
+      if (checkpoints.length) {
+        const latestCp = (evaluation.latest_checkpoint_id && dict(evaluation.checkpoints)[evaluation.latest_checkpoint_id])
+          || checkpoints[0];
+        out.push(el("h4", {}, "Mid-run checkpoint scoreboard (non-authoritative)"),
+          renderCheckpointBoard(latestCp, cands, checkpoints));
+        out.push(fold("cp:history", `checkpoint history (${checkpoints.length})`, () =>
+          checkpoints.map((cp) => fold(`cp:${cp.eval_id}`, [
+            el("span", { class: "cand-id" }, cp.eval_id ?? "?"), " ",
+            pill(cp.status ?? "complete"),
+            chip("through seq", cp.through_seq ?? "—"),
+            chip("criteria", `v${cp.criteria_revision ?? 1}`),
+            chip("by", cp.evaluator_id ?? "?"),
+          ], () => jsonBlock(cp, 2)))));
+      } else if (canCheck) {
+        out.push(el("h4", {}, "Mid-run checkpoint scoreboard (non-authoritative)"),
+          empty("No checkpoint recorded yet. Click Run Check to evaluate current run health."));
+      }
+
+      out.push(el("h4", {}, "Decision evaluations"));
       if (results.length) {
         out.push(results.map((r) => fold(`eval:${r.eval_id}`, [
-          el("span", { class: "cand-id" }, r.eval_id ?? "?"), " ", chip("category", r.category ?? "?"),
+          el("span", { class: "cand-id" }, r.eval_id ?? "?"), " ",
+          has(r.status) ? pill(r.status) : null,
+          chip("category", r.category ?? "?"),
           r.constraints_satisfied === true ? pill("constraints satisfied", "on")
             : r.constraints_satisfied === false ? pill("constraints not satisfied", "off") : null,
           has(r.score) ? chip("score", r.score) : null, chip("by", r.evaluator_id ?? "?"),

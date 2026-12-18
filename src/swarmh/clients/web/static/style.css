@@ -345,3 +345,15 @@ dialog h2 { font-size: 16px; margin-bottom: 6px; }
 /* a panel a banner button just jumped to */
 @keyframes flash { from { box-shadow: 0 0 0 3px var(--accent, #2f6fde); } to { box-shadow: 0 0 0 3px transparent; } }
 .card.flash { animation: flash 1.6s ease-out; }
+
+/* -- mid-run checkpoint scoreboard --------------------------------------------------------- */
+.cp-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 6px; }
+.cp-pending { border: 1px dashed var(--warn); border-radius: 6px; padding: 6px 10px; margin-bottom: 8px; }
+.cp-board {
+  border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; margin-bottom: 8px;
+  background: var(--raised);
+}
+.cp-head { margin-bottom: 6px; }
+.cp-run-checks { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 6px 0; }
+.cp-check-item { display: inline-flex; align-items: center; gap: 4px; }
+.cp-delta { margin-top: 8px; padding-top: 6px; border-top: 1px solid var(--line); }

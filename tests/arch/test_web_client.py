@@ -98,6 +98,7 @@ def test_web_client_names_only_the_primitives_the_cli_and_tui_shortcuts_name() -
         "run.terminate",
         "run.pause",
         "run.resume",
+        "evaluation.checkpoint",
         "agent.heartbeat",
     }
     assert in_web <= in_py_clients
