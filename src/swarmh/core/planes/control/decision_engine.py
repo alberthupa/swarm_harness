@@ -24,6 +24,7 @@ from swarmh.core.domain import (
     ProposedPrimitive,
     RunId,
     RunProjectionSet,
+    configured_deterministic_decision_binding,
     find_verified_independent_evaluation,
     parse_agent_state,
 )
@@ -79,6 +80,8 @@ def _build_decision_state_view(proj: RunProjectionSet) -> dict[str, Any]:
         "roster": {aid: rec.to_dict() for aid, rec in proj.roster.agents.items()},
         "candidates": {cid: rec.to_dict() for cid, rec in proj.candidates.candidates.items()},
         "evaluations": {eid: dict(rec) for eid, rec in proj.evaluation.results.items()},
+        "evaluation_requests": {eid: dict(rec) for eid, rec in proj.evaluation.requests.items()},
+        "evaluators": [dict(e) for e in proj.evaluation.evaluators],
         "latest_eval_id": proj.evaluation.latest_eval_id,
         # Argument graph for argument-based selection (M9-T3).
         "posts": [p.to_dict() for p in proj.shared_state.posts],
@@ -227,6 +230,16 @@ class DecisionEngine:
                     reason=f"Cannot select unknown candidate '{selected}'",
                     error_code="unknown_candidate",
                 )
+            req_eval_id, req_spec_digest = configured_deterministic_decision_binding(
+                proj.evaluation.evaluators
+            )
+            pub_id: str | None = None
+            for rev_entry in reversed(cand.revisions):
+                if int(rev_entry.get("revision", -1)) == cand.current_revision:
+                    actor_info = rev_entry.get("actor")
+                    if isinstance(actor_info, Mapping) and actor_info.get("id"):
+                        pub_id = str(actor_info["id"])
+                    break
             if protocol in TRUTH_BASED_DECISION_PROTOCOLS:
                 found = find_verified_independent_evaluation(
                     selected,
@@ -234,6 +247,10 @@ class DecisionEngine:
                     candidate_revision=cand.current_revision,
                     evaluation_results=proj.evaluation.results,
                     required_criteria_revision=proj.control.approved_objective_revision,
+                    evaluation_requests=proj.evaluation.requests,
+                    candidate_publisher_id=pub_id,
+                    required_spec_digest=req_spec_digest,
+                    required_evaluator_id=req_eval_id,
                 )
                 if found is None:
                     return _reject(
@@ -252,6 +269,10 @@ class DecisionEngine:
                     candidate_author_id=cand.author_id,
                     candidate_revision=cand.current_revision,
                     evaluation_results=proj.evaluation.results,
+                    evaluation_requests=proj.evaluation.requests,
+                    candidate_publisher_id=pub_id,
+                    required_spec_digest=req_spec_digest,
+                    required_evaluator_id=req_eval_id,
                 )
                 if found is not None:
                     verified_by_eval_id = found[0]

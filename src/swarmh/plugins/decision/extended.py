@@ -25,6 +25,7 @@ from swarmh.core.domain import (
     Primitive,
     ProposedPrimitive,
     RunId,
+    configured_deterministic_decision_binding,
     find_verified_independent_evaluation,
     resolve_revision_stances,
 )
@@ -258,14 +259,33 @@ class SatisficingDecisionPlugin(_BaseDecisionPlugin):
             {str(k): float(v) for k, v in raw_thr.items()} if isinstance(raw_thr, Mapping) else {}
         )
         req_raw = ctx.state.get("approved_objective_revision")
+        raw_reqs = ctx.state.get("evaluation_requests")
+        req_map = raw_reqs if isinstance(raw_reqs, Mapping) else None
+        raw_evals = ctx.state.get("evaluators")
+        eval_list = list(raw_evals) if isinstance(raw_evals, (list, tuple)) else []
+        req_eval_id, req_spec_digest = configured_deterministic_decision_binding(eval_list)
         qualifying: list[tuple[int, str, str]] = []
         for cid, cand in candidates.items():
+            cur_rev = int(cand.get("current_revision", 1))
+            pub_id: str | None = None
+            raw_revs = cand.get("revisions")
+            if isinstance(raw_revs, (list, tuple)):
+                for r in reversed(raw_revs):
+                    if isinstance(r, Mapping) and int(r.get("revision", -1)) == cur_rev:
+                        actor_info = r.get("actor")
+                        if isinstance(actor_info, Mapping) and actor_info.get("id"):
+                            pub_id = str(actor_info["id"])
+                        break
             found = find_verified_independent_evaluation(
                 cid,
                 candidate_author_id=str(cand.get("author_id", "")),
-                candidate_revision=int(cand.get("current_revision", 1)),
+                candidate_revision=cur_rev,
                 evaluation_results=_evaluations(ctx),
                 required_criteria_revision=int(req_raw) if req_raw is not None else None,
+                evaluation_requests=req_map,
+                candidate_publisher_id=pub_id,
+                required_spec_digest=req_spec_digest,
+                required_evaluator_id=req_eval_id,
             )
             if found is None:
                 continue

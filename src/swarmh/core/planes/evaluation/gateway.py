@@ -33,6 +33,7 @@ from swarmh.core.domain import (
     RunProjectionSet,
     StoragePort,
     assert_independent_evaluator,
+    configured_deterministic_decision_binding,
     parse_agent_state,
 )
 from swarmh.core.kernel import (
@@ -488,6 +489,31 @@ class EvaluationGateway:
                     )
             seen.add(eid)
             cleaned.append(entry)
+
+        # If a deterministic evaluator has usage='both' or 'decision_only', enforce that it is
+        # the sole decision-capable evaluator so a weaker alternative cannot bypass the gate.
+        det_decision_ids = [
+            str(e["evaluator_id"])
+            for e in cleaned
+            if str(e.get("usage", "")).strip() in {"both", "decision_only"}
+            and (e.get("spec_digest") is not None or isinstance(e.get("profile"), Mapping))
+        ]
+        if det_decision_ids:
+            other_decision_evals = [
+                str(e["evaluator_id"])
+                for e in cleaned
+                if str(e["evaluator_id"]) not in det_decision_ids
+                and str(e.get("usage", "")).strip() != "checkpoints_only"
+            ]
+            if other_decision_evals:
+                return _reject(
+                    ctx,
+                    reason=(
+                        f"Deterministic decision evaluator {det_decision_ids} cannot be paired "
+                        f"with weaker decision evaluator(s) {other_decision_evals}"
+                    ),
+                    error_code="ambiguous_decision_evaluator",
+                )
 
         return HandlerOutput(
             events=(
@@ -1012,7 +1038,9 @@ class EvaluationGateway:
             )
 
         # Registration alone must not activate a config-validated deterministic verifier.
-        if isinstance(adapter, EvaluatorConfigValidator) and cfg_entry is None:
+        adapter_any: Any = adapter
+        is_deterministic = isinstance(adapter_any, EvaluatorConfigValidator)
+        if is_deterministic and cfg_entry is None:
             return _reject(
                 ctx,
                 reason=f"Evaluator '{evaluator_id}' must be configured via evaluation.configure",
@@ -1037,6 +1065,165 @@ class EvaluationGateway:
             if params.get("criteria_revision") is not None
             else (proj.control.approved_objective_revision or 1)
         )
+
+        # Deterministic authoritative decision evaluation path (usage: 'both' | 'decision_only').
+        if is_deterministic and cfg_entry is not None:
+            usage = str(cfg_entry.get("usage", "")).strip()
+            if usage not in {"both", "decision_only"}:
+                return _reject(
+                    ctx,
+                    reason=f"Evaluator '{evaluator_id}' usage='{usage}' does not allow decisions",
+                    error_code="evaluator_usage_mismatch",
+                )
+            approved_rev = proj.control.approved_objective_revision or 1
+            if params.get("criteria_revision") is not None and criteria_rev != approved_rev:
+                return _reject(
+                    ctx,
+                    reason=(
+                        f"criteria_revision mismatch: requested {criteria_rev}, "
+                        f"approved is {approved_rev}"
+                    ),
+                    error_code="criteria_revision_mismatch",
+                )
+            if not target_cids:
+                return _reject(
+                    ctx,
+                    reason="Deterministic decision evaluation requires at least one candidate",
+                    error_code="empty_decision_targets",
+                )
+            # At most one pending deterministic decision evaluation per run.
+            for pend_id, pend_req in proj.evaluation.requests.items():
+                if (
+                    pend_req.get("status") == "pending"
+                    and pend_req.get("evaluator_id") == evaluator_id
+                ):
+                    return _reject(
+                        ctx,
+                        reason=f"Decision evaluation '{pend_id}' is already pending",
+                        error_code="evaluation_busy",
+                    )
+
+            targets: dict[str, dict[str, Any]] = {}
+            revision_publishers: dict[str, str] = {}
+            for cid in target_cids:
+                cand = proj.candidates.candidates[cid]
+                rev_entry = _exact_revision_entry(cand, cand.current_revision)
+                exact_commit: str | None = None
+                exact_tree_id: str | None = None
+                published_by = cand.author_id
+                if rev_entry is not None:
+                    raw_tc = rev_entry.get("tree_commit")
+                    exact_commit = str(raw_tc) if raw_tc else None
+                    raw_tid = rev_entry.get("tree_id")
+                    exact_tree_id = str(raw_tid) if raw_tid else None
+                    actor_info = rev_entry.get("actor")
+                    if isinstance(actor_info, Mapping) and actor_info.get("id"):
+                        published_by = str(actor_info["id"])
+                if not exact_commit:
+                    return _reject(
+                        ctx,
+                        reason=(
+                            f"Candidate '{cid}' revision {cand.current_revision} has no pinned "
+                            "tree_commit; unbound artifacts cannot qualify for decision gates"
+                        ),
+                        error_code="unbound_candidate_artifact",
+                    )
+                revision_publishers[cid] = published_by
+                targets[cid] = {
+                    "subject_kind": "candidate",
+                    "revision": cand.current_revision,
+                    "author_id": cand.author_id,
+                    "published_by": published_by,
+                    "tree_id": exact_tree_id,
+                    "tree_commit": exact_commit,
+                }
+
+            try:
+                assert_independent_evaluator(
+                    evaluator_id,
+                    candidate_authors,
+                    roster_ids=tuple(proj.roster.agents.keys()),
+                    revision_publishers=revision_publishers,
+                )
+            except EvaluatorIdentityError as exc:
+                return _reject(
+                    ctx,
+                    reason=str(exc),
+                    error_code="producer_evaluator_collision",
+                    extra_events=(_denied_event(evaluator_id, str(exc), exc.candidate_id),),
+                )
+
+            profile_dict = copy.deepcopy(dict(cfg_entry.get("profile", {})))
+            spec_digest = str(cfg_entry.get("spec_digest") or profile_dict.get("spec_digest") or "")
+            phase = str(
+                proj.run_state.interaction_protocol
+                or (proj.control.phases[-1].phase_id if proj.control.phases else "")
+            )
+            binding = {
+                "purpose": "decision",
+                "scope": "artifact",
+                "evaluator_id": evaluator_id,
+                "evaluator_version": str(getattr(adapter, "version", "1.0.0")),
+                "criteria_revision": criteria_rev,
+                "spec_digest": spec_digest,
+                "phase": phase,
+                "base_sha": proj.workspace.base_sha,
+                "targets": targets,
+                "profile": profile_dict,
+            }
+            binding_digest = _canonical_digest(binding)
+            eval_id = self._next_eval_id(run_id, existing_ids=list(proj.evaluation.requests.keys()))
+            det_payload: dict[str, Any] = {
+                "eval_id": str(eval_id),
+                "category": "artifact",
+                "evaluator_id": evaluator_id,
+                "criteria_revision": criteria_rev,
+                "candidate_ids": target_cids,
+                "candidate_revisions": candidate_revisions,
+                "candidate_authors": candidate_authors,
+                "spec_digest": spec_digest,
+                "binding_digest": binding_digest,
+                "phase": phase,
+                "binding": binding,
+            }
+            clean_ctx = self._clean_room_contexts.get(run_id)
+            job_payload: dict[str, Any] = {
+                "eval_id": str(eval_id),
+                "purpose": "decision",
+                "category": "artifact",
+                "evaluator_id": evaluator_id,
+                "evaluator_version": str(getattr(adapter, "version", "1.0.0")),
+                "criteria_revision": criteria_rev,
+                "candidate_ids": target_cids,
+                "candidate_revisions": candidate_revisions,
+                "candidate_authors": candidate_authors,
+                "base_dir": clean_ctx.base_dir if clean_ctx is not None else None,
+                "candidate_dirs": dict(clean_ctx.candidate_dirs) if clean_ctx is not None else {},
+                "allowed_paths": list(clean_ctx.allowed_paths) if clean_ctx is not None else [],
+                "protected_paths": list(
+                    clean_ctx.protected_paths if clean_ctx is not None else DEFAULT_PROTECTED_PATHS
+                ),
+                "timeout_seconds": clean_ctx.timeout_seconds if clean_ctx is not None else 30.0,
+                "at_seq": proj.at_seq + 1,
+                "binding_digest": binding_digest,
+                "metadata": {"deterministic_binding": binding},
+            }
+            pending_effects: tuple[PendingEffectSpec, ...] = ()
+            if self._coordinator is not None and self._auto_execute:
+                pending_effects = (
+                    PendingEffectSpec(
+                        kind=EFFECT_KIND_EVALUATE,
+                        target_id=str(eval_id),
+                        payload=job_payload,
+                        supports_dedup=True,
+                    ),
+                )
+            return HandlerOutput(
+                events=(EmittedEvent(event_type="evaluation.requested", payload=det_payload),),
+                pending_effects=pending_effects,
+                result=dict(det_payload),
+            )
+
         eval_id = self._next_eval_id(run_id, existing_ids=list(proj.evaluation.requests.keys()))
         payload: dict[str, Any] = {
             "eval_id": str(eval_id),
@@ -1074,6 +1261,9 @@ class EvaluationGateway:
             return self._handle_checkpoint_completed(ctx, proj, eval_id)
 
         req_rec = proj.evaluation.requests.get(eval_id)
+        if req_rec is not None and req_rec.get("binding_digest"):
+            return self._handle_deterministic_decision_completed(ctx, proj, eval_id, req_rec)
+
         evaluator_id = str(req_rec["evaluator_id"]) if req_rec is not None else "eval:external"
         criteria_rev = int(req_rec["criteria_revision"]) if req_rec is not None else 1
         cand_revs = (
@@ -1144,6 +1334,193 @@ class EvaluationGateway:
         return HandlerOutput(
             events=(EmittedEvent(event_type="evaluation.completed", payload=payload),),
             result=dict(payload),
+        )
+
+    def _handle_deterministic_decision_completed(
+        self,
+        ctx: CommandContext,
+        proj: RunProjectionSet,
+        eval_id: str,
+        req_rec: Mapping[str, Any],
+    ) -> HandlerOutput:
+        """Double applicability check at completion for authoritative deterministic evaluations."""
+        params = ctx.envelope.params
+        if str(req_rec.get("status", "")) != "pending":
+            return _reject(
+                ctx,
+                reason=(
+                    f"Decision evaluation '{eval_id}' is already closed ({req_rec.get('status')})"
+                ),
+                error_code="duplicate_completion",
+            )
+        expected_digest = str(req_rec.get("binding_digest", ""))
+        supplied_digest = str(params.get("binding_digest", ""))
+        if expected_digest and supplied_digest != expected_digest:
+            return _reject(
+                ctx,
+                reason=f"Decision evaluation '{eval_id}' binding_digest mismatch",
+                error_code="binding_digest_mismatch",
+            )
+
+        evaluator_id = str(req_rec["evaluator_id"])
+        cand_revs = {
+            str(k): int(v) for k, v in dict(req_rec.get("candidate_revisions", {})).items()
+        }
+        cand_authors = {
+            str(k): str(v) for k, v in dict(req_rec.get("candidate_authors", {})).items()
+        }
+        rev_publishers: dict[str, str] = {}
+        binding = req_rec.get("binding")
+        if isinstance(binding, Mapping) and isinstance(binding.get("targets"), Mapping):
+            for cid, tinfo in binding["targets"].items():
+                if isinstance(tinfo, Mapping) and tinfo.get("published_by"):
+                    rev_publishers[str(cid)] = str(tinfo["published_by"])
+
+        try:
+            assert_independent_evaluator(
+                evaluator_id,
+                cand_authors,
+                roster_ids=tuple(proj.roster.agents.keys()),
+                revision_publishers=rev_publishers,
+            )
+        except EvaluatorIdentityError as exc:
+            return _reject(
+                ctx,
+                reason=str(exc),
+                error_code="producer_evaluator_collision",
+            )
+
+        adapter = self._evaluators.get(evaluator_id)
+        evaluator_version = str(getattr(adapter, "version", "1.0.0"))
+        criteria_rev = int(req_rec.get("criteria_revision", 1))
+        spec_digest = str(req_rec.get("spec_digest", ""))
+        req_phase = str(req_rec.get("phase", ""))
+
+        # 1. Check supersession: revision, criteria, profile spec_digest, or phase changed!
+        superseded_reason: str | None = None
+        for cid, eval_rev in sorted(cand_revs.items()):
+            live_cand = proj.candidates.candidates.get(cid)
+            if live_cand is None or live_cand.current_revision != eval_rev:
+                superseded_reason = (
+                    f"Candidate '{cid}' revision changed from {eval_rev} to "
+                    f"{live_cand.current_revision if live_cand is not None else 'missing'}"
+                )
+                break
+        if superseded_reason is None:
+            current_criteria = proj.control.approved_objective_revision or 1
+            if current_criteria != criteria_rev:
+                superseded_reason = (
+                    f"Criteria revision changed from {criteria_rev} to {current_criteria}"
+                )
+        if superseded_reason is None:
+            _cfg_eid, current_spec = configured_deterministic_decision_binding(
+                proj.evaluation.evaluators
+            )
+            if current_spec != spec_digest:
+                superseded_reason = "Deterministic evaluator profile changed while evaluation ran"
+        if superseded_reason is None and req_phase:
+            current_phase = str(
+                proj.run_state.interaction_protocol
+                or (proj.control.phases[-1].phase_id if proj.control.phases else "")
+            )
+            if current_phase != req_phase:
+                superseded_reason = f"Phase changed from '{req_phase}' to '{current_phase}'"
+
+        if superseded_reason is not None:
+            sup_payload: dict[str, Any] = {
+                "eval_id": eval_id,
+                "category": str(params.get("category", "artifact")),
+                "at_seq": int(params.get("at_seq", req_rec.get("requested_at_seq", 0))),
+                "evaluator_id": evaluator_id,
+                "evaluator_version": evaluator_version,
+                "criteria_revision": criteria_rev,
+                "spec_digest": spec_digest,
+                "binding_digest": expected_digest,
+                "reason": superseded_reason,
+            }
+            return HandlerOutput(
+                events=(EmittedEvent(event_type="evaluation.superseded", payload=sup_payload),),
+                result=dict(sup_payload),
+            )
+
+        # 2. Check infrastructure failure, timeout, incomplete batch, or unpinned provenance!
+        artifact_dict = (
+            copy.deepcopy(dict(params["artifact"]))
+            if isinstance(params.get("artifact"), Mapping)
+            else {}
+        )
+        verdicts_map = artifact_dict.get("verdicts")
+        prov_map = artifact_dict.get("provenance")
+        fail_reason: str | None = None
+        if params.get("error") is not None or str(params.get("outcome", "")) in {
+            "error",
+            "failed",
+        }:
+            raw_err = params.get("error")
+            fail_reason = (
+                str(raw_err.get("message", "evaluation_error"))
+                if isinstance(raw_err, Mapping)
+                else "evaluation_error"
+            )
+        elif isinstance(verdicts_map, Mapping):
+            for cid in sorted(cand_revs):
+                v = str(verdicts_map.get(cid, ""))
+                if v in {"error", "incomplete", ""}:
+                    fail_reason = (
+                        f"Candidate '{cid}' assessment incomplete or errored (verdict={v!r})"
+                    )
+                    break
+        if fail_reason is None and isinstance(prov_map, Mapping):
+            for cid in sorted(cand_revs):
+                p = str(prov_map.get(cid, ""))
+                if p in {"unpinned_workdir", "unbound", "security_rejected"}:
+                    fail_reason = (
+                        f"Candidate '{cid}' provenance '{p}' is not eligible for decisions"
+                    )
+                    break
+
+        if fail_reason is not None:
+            fail_payload: dict[str, Any] = {
+                "eval_id": eval_id,
+                "category": str(params.get("category", "artifact")),
+                "at_seq": int(params.get("at_seq", req_rec.get("requested_at_seq", 0))),
+                "evaluator_id": evaluator_id,
+                "evaluator_version": evaluator_version,
+                "criteria_revision": criteria_rev,
+                "spec_digest": spec_digest,
+                "binding_digest": expected_digest,
+                "reason": fail_reason,
+            }
+            if isinstance(params.get("error"), Mapping):
+                fail_payload["error"] = copy.deepcopy(dict(params["error"]))
+            return HandlerOutput(
+                events=(EmittedEvent(event_type="evaluation.failed", payload=fail_payload),),
+                result=dict(fail_payload),
+            )
+
+        # 3. Complete valid batch (may contain genuine check failures so policy can react).
+        comp_payload: dict[str, Any] = {
+            "eval_id": eval_id,
+            "category": str(params.get("category", "artifact")),
+            "at_seq": int(params.get("at_seq", req_rec.get("requested_at_seq", 0))),
+            "evaluator_id": evaluator_id,
+            "evaluator_version": evaluator_version,
+            "criteria_revision": criteria_rev,
+            "candidate_revisions": cand_revs,
+            "spec_digest": spec_digest,
+            "binding_digest": expected_digest,
+            "artifact": artifact_dict,
+            "stale": False,
+        }
+        if isinstance(params.get("protected_path_violations"), Mapping):
+            ppv = copy.deepcopy(dict(params["protected_path_violations"]))
+            comp_payload["protected_path_violations"] = ppv
+            artifact_dict.setdefault("protected_path_violations", ppv)
+        if isinstance(params.get("process"), Mapping):
+            comp_payload["process"] = copy.deepcopy(dict(params["process"]))
+        return HandlerOutput(
+            events=(EmittedEvent(event_type="evaluation.completed", payload=comp_payload),),
+            result=dict(comp_payload),
         )
 
     def _handle_checkpoint_completed(
@@ -1465,6 +1842,35 @@ class EvaluationGateway:
             }
             if self._coordinator.enqueue_payload(run_id, job_payload):
                 resumed.append(str(eval_id))
+        for eval_id, req in sorted(proj.evaluation.requests.items()):
+            if req.get("status") != "pending":
+                continue
+            binding = req.get("binding")
+            if not isinstance(binding, Mapping):
+                continue
+            job_payload = {
+                "eval_id": str(eval_id),
+                "purpose": "decision",
+                "category": "artifact",
+                "evaluator_id": str(req["evaluator_id"]),
+                "evaluator_version": str(binding.get("evaluator_version", "1.0.0")),
+                "criteria_revision": int(req.get("criteria_revision", 1)),
+                "candidate_ids": list(req.get("candidate_ids", ())),
+                "candidate_revisions": dict(req.get("candidate_revisions", {})),
+                "candidate_authors": dict(req.get("candidate_authors", {})),
+                "base_dir": clean_ctx.base_dir if clean_ctx is not None else None,
+                "candidate_dirs": dict(clean_ctx.candidate_dirs) if clean_ctx is not None else {},
+                "allowed_paths": list(clean_ctx.allowed_paths) if clean_ctx is not None else [],
+                "protected_paths": list(
+                    clean_ctx.protected_paths if clean_ctx is not None else DEFAULT_PROTECTED_PATHS
+                ),
+                "timeout_seconds": clean_ctx.timeout_seconds if clean_ctx is not None else 30.0,
+                "at_seq": int(req.get("requested_at_seq", 0)),
+                "binding_digest": str(req.get("binding_digest", "")),
+                "metadata": {"deterministic_binding": copy.deepcopy(dict(binding))},
+            }
+            if self._coordinator.enqueue_payload(run_id, job_payload):
+                resumed.append(str(eval_id))
         return tuple(resumed)
 
     def execute_request_event(self, event: Event) -> None:
@@ -1557,6 +1963,69 @@ class EvaluationGateway:
             )
         )
 
+    def _execute_deterministic_decision_inline(self, event: Event) -> None:
+        """Fallback inline runner for deterministic decision jobs without a coordinator."""
+        run_id = event.run_id
+        payload = event.payload
+        eval_id = EvalId(str(payload["eval_id"]))
+        evaluator_id = str(payload["evaluator_id"])
+        adapter = self._evaluators.get(evaluator_id)
+        binding = payload.get("binding")
+        binding_digest = str(payload.get("binding_digest", ""))
+        if adapter is None or not isinstance(binding, Mapping):
+            return
+        clean_ctx = self._clean_room_contexts.get(run_id)
+        req = EvaluationRequest(
+            eval_id=eval_id,
+            run_id=run_id,
+            category="artifact",
+            candidate_ids=tuple(CandidateId(str(c)) for c in payload.get("candidate_ids", ())),
+            criteria_revision=int(payload.get("criteria_revision", 1)),
+            metadata={"deterministic_binding": copy.deepcopy(dict(binding))},
+            evaluator_id=evaluator_id,
+            evaluator_version=str(getattr(adapter, "version", "1.0.0")),
+            candidate_revisions={
+                str(k): int(v) for k, v in dict(payload.get("candidate_revisions", {})).items()
+            },
+            candidate_authors={
+                str(k): str(v) for k, v in dict(payload.get("candidate_authors", {})).items()
+            },
+            base_dir=clean_ctx.base_dir if clean_ctx is not None else None,
+            candidate_dirs=dict(clean_ctx.candidate_dirs) if clean_ctx is not None else {},
+            allowed_paths=clean_ctx.allowed_paths if clean_ctx is not None else (),
+            protected_paths=(
+                clean_ctx.protected_paths if clean_ctx is not None else DEFAULT_PROTECTED_PATHS
+            ),
+            timeout_seconds=clean_ctx.timeout_seconds if clean_ctx is not None else 30.0,
+            at_seq=event.seq,
+        )
+        try:
+            res = adapter.evaluate(req)
+            comp = EvaluationCompletion(
+                run_id=run_id,
+                eval_id=eval_id,
+                purpose="decision",
+                binding_digest=binding_digest,
+                evaluator_id=evaluator_id,
+                category=res.category,
+                at_seq=res.at_seq,
+                result=res,
+                cause_event_id=event.event_id,
+            )
+        except Exception as exc:
+            comp = EvaluationCompletion(
+                run_id=run_id,
+                eval_id=eval_id,
+                purpose="decision",
+                binding_digest=binding_digest,
+                evaluator_id=evaluator_id,
+                category="artifact",
+                at_seq=req.at_seq,
+                error={"code": "worker_error", "message": f"{type(exc).__name__}: {exc}"},
+                cause_event_id=event.event_id,
+            )
+        self.submit_completion(comp)
+
     def _execute_checkpoint_inline(self, event: Event) -> None:
         """Fallback inline execution only when no `EvaluationCoordinator` is wired."""
         run_id = event.run_id
@@ -1628,7 +2097,12 @@ class EvaluationGateway:
         if not self._auto_execute:
             return
         if event.type == "evaluation.requested":
-            self.execute_request_event(event)
+            if isinstance(event.payload.get("binding"), Mapping):
+                # Deterministic decision jobs run via PendingEffectSpec("evaluation.execute").
+                if self._coordinator is None:
+                    self._execute_deterministic_decision_inline(event)
+            else:
+                self.execute_request_event(event)
         elif event.type == "evaluation.checkpoint.requested" and self._coordinator is None:
             # With a coordinator attached, PendingEffectSpec("evaluation.execute") drives execution.
             self._execute_checkpoint_inline(event)
