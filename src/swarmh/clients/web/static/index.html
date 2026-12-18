@@ -121,6 +121,64 @@
           </div>
 
           <div class="card">
+            <h3>Deterministic verifier (optional)</h3>
+            <p class="muted small">Quickly attach <code>eval:deterministic</code> for mid-run
+              progress checks or strict <code>truth_wins</code> gating — no YAML boilerplate
+              needed. For multi-check custom profiles, copy to the Config file box below.</p>
+            <div class="fields">
+              <label class="field grow2"><span>Verifier mode</span>
+                <select id="l-verifier-mode">
+                  <option value="">Off (default — no verifier)</option>
+                  <option value="checkpoints_only">Checkpoints only — mid-run scoreboard (non-authoritative)</option>
+                  <option value="both">Checkpoints + Decision gate — scoreboard &amp; truth-gated acceptance</option>
+                  <option value="decision_only">Decision gate only — authoritative acceptance gate</option>
+                </select></label>
+              <label id="l-verifier-preset-box" class="field grow2" hidden><span>Check preset</span>
+                <select id="l-verifier-preset">
+                  <option value="script">Custom script / metric (ad-hoc eval, leaderboard, tests)</option>
+                  <option value="json">JSON deliverable (valid JSON + required keys)</option>
+                  <option value="csv">CSV deliverable (headers + min rows)</option>
+                  <option value="markdown">Markdown deliverable (required headings)</option>
+                  <option value="file">File presence check</option>
+                </select></label>
+            </div>
+            <div id="l-verifier-box" hidden>
+              <div id="l-v-script-box" class="fields">
+                <label class="field grow2"><span>Script command</span>
+                  <input id="l-v-cmd" autocomplete="off" placeholder="python eval/score.py"></label>
+                <label class="field"><span>Primary metric key</span>
+                  <input id="l-v-metric" autocomplete="off" placeholder="optional, e.g. cv_score"></label>
+                <label class="field"><span>Direction</span>
+                  <select id="l-v-direction">
+                    <option value="maximize">maximize (higher is better)</option>
+                    <option value="minimize">minimize (lower is better)</option>
+                  </select></label>
+              </div>
+              <div id="l-v-file-box" class="fields" hidden>
+                <label class="field grow2"><span>Target file path</span>
+                  <input id="l-v-path" autocomplete="off" placeholder="output/result.json"></label>
+                <label class="field grow2"><span id="l-v-required-label">Required keys (comma-separated)</span>
+                  <input id="l-v-required" autocomplete="off" placeholder="optional, e.g. answer, confidence"></label>
+                <label id="l-v-min-rows-box" class="field" hidden><span>Min rows</span>
+                  <input id="l-v-min-rows" type="number" min="0" placeholder="1"></label>
+              </div>
+              <div class="fields">
+                <label class="field grow2"><span>Allowed paths (comma-separated globs)</span>
+                  <input id="l-v-allowed" autocomplete="off" placeholder="output/** (blank = all non-protected)"></label>
+                <label class="field grow2"><span>Protected paths (restored from base)</span>
+                  <input id="l-v-protected" autocomplete="off" value="tests/**, eval/**, benchmarks/**"></label>
+                <label class="field"><span>Timeout (s)</span>
+                  <input id="l-v-timeout" type="number" min="1" max="3600" placeholder="30"></label>
+              </div>
+              <div class="toolbar">
+                <label id="l-v-network-box" class="check"><input id="l-v-network" type="checkbox"> Allow network in script (bypasses blob cache)</label>
+                <label id="l-v-auto-box" class="check"><input id="l-v-auto" type="checkbox"> Auto-run checkpoints on candidate publish / merge</label>
+                <button id="l-v-export" type="button" class="mini">Copy profile to Config file</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
             <h3>Config file (optional)</h3>
             <p class="muted small">Paste or load a <code>swarm.yaml</code> / <code>swarm.json</code>
               (as for <code>swarmh start --config</code>): agents, evaluators,

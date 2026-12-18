@@ -1440,6 +1440,8 @@ def resolve_start_config(
     cli_permission_profile: str | None = None,
     cli_bypass_permissions: bool | None = None,
     cli_objective: str | None = None,
+    cli_evaluators: Sequence[Mapping[str, Any]] | None = None,
+    cli_checkpoint_triggers: Mapping[str, Any] | None = None,
 ) -> StartConfig:
     """Resolve `swarmh start` parameters from defaults -> config file -> CLI overrides."""
     cfg = dict(file_config or {})
@@ -1671,10 +1673,10 @@ def resolve_start_config(
             agent_ids[0] if agent_ids else None,
         )
 
-    raw_evaluators = cfg.get("evaluators")
+    raw_evaluators = cli_evaluators if cli_evaluators is not None else cfg.get("evaluators")
     evaluators: tuple[dict[str, Any], ...] | None = None
     if raw_evaluators is not None:
-        if not isinstance(raw_evaluators, list):
+        if not isinstance(raw_evaluators, (list, tuple)):
             raise RunConfigError("config 'evaluators' must be a list of objects")
         parsed_evals: list[dict[str, Any]] = []
         for item in raw_evaluators:
@@ -1730,6 +1732,11 @@ def resolve_start_config(
             }
     else:
         control_policy_config = None
+
+    if cli_checkpoint_triggers is not None and control_policy == "rule_table":
+        merged_policy_cfg = dict(control_policy_config) if control_policy_config is not None else {}
+        merged_policy_cfg["checkpoint_triggers"] = dict(cli_checkpoint_triggers)
+        control_policy_config = merged_policy_cfg
 
     interaction_config = (
         dict(cfg["interaction_config"])
@@ -2039,6 +2046,8 @@ _OVERRIDE_KEYS: frozenset[str] = frozenset(
         "permission_profile",
         "bypass_permissions",
         "objective",
+        "evaluators",
+        "checkpoint_triggers",
     }
 )
 
@@ -2089,6 +2098,20 @@ def plan_start(
 
     raw_topo_cfg = over.get("topology_config")
     topo_cfg_override = dict(raw_topo_cfg) if isinstance(raw_topo_cfg, Mapping) else None
+    raw_evals_override = over.get("evaluators")
+    evals_override: list[Mapping[str, Any]] | None = None
+    if raw_evals_override is not None:
+        if not isinstance(raw_evals_override, list) or not all(
+            isinstance(item, Mapping) for item in raw_evals_override
+        ):
+            raise RunConfigError("'evaluators' override must be a list of objects")
+        evals_override = [dict(item) for item in raw_evals_override]
+    raw_cp_triggers = over.get("checkpoint_triggers")
+    cp_triggers_override: dict[str, Any] | None = None
+    if raw_cp_triggers is not None:
+        if not isinstance(raw_cp_triggers, Mapping):
+            raise RunConfigError("'checkpoint_triggers' override must be an object")
+        cp_triggers_override = dict(raw_cp_triggers)
     resolved = resolve_start_config(
         file_config=file_cfg,
         cli_agents=spec_agents,
@@ -2106,6 +2129,8 @@ def plan_start(
         cli_permission_profile=_text(over.get("permission_profile")),
         cli_bypass_permissions=over.get("bypass_permissions"),
         cli_objective=_text(over.get("objective")),
+        cli_evaluators=evals_override,
+        cli_checkpoint_triggers=cp_triggers_override,
     )
     statement = str(resolved.objective or aim or "").strip()
     cwd = _text(working_dir)

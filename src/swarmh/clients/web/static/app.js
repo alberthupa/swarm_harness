@@ -1777,7 +1777,9 @@
   // -- launch: define a run and start it ----------------------------------------------------------
 
   const LAUNCH_FIELDS = ["l-aim", "l-id", "l-mode", "l-cwd", "l-count", "l-harness", "l-model", "l-effort",
-    "l-topology", "l-lead", "l-interaction", "l-decision", "l-policy", "l-permission", "l-config"];
+    "l-topology", "l-lead", "l-interaction", "l-decision", "l-policy", "l-permission", "l-config",
+    "l-verifier-mode", "l-verifier-preset", "l-v-cmd", "l-v-metric", "l-v-direction",
+    "l-v-path", "l-v-required", "l-v-min-rows", "l-v-allowed", "l-v-protected", "l-v-timeout"];
 
   // What this swarmhd can launch, and the defaults an empty form resolves to.
   async function loadChoices() {
@@ -1810,6 +1812,10 @@
     view.launchFor = runId;
     $("l-bypass").checked = false;
     $("l-permission").disabled = false;
+    $("l-verifier-mode").value = "";
+    $("l-v-network").checked = false;
+    $("l-v-auto").checked = false;
+    syncVerifierForm();
     const rs = runId ? proj("run_state") : {};
     $("l-title").textContent = runId ? `Configure & start ${runId}` : "New run";
     $("l-id").value = runId || "";
@@ -1881,6 +1887,10 @@
     $("l-roster-count").dispatchEvent(new Event("change", { bubbles: true }));
     $("l-file").value = "";
     $("l-config").value = config ? JSON.stringify(cloneConfig(config), null, 2) : "";
+    $("l-verifier-mode").value = "";
+    $("l-v-network").checked = false;
+    $("l-v-auto").checked = false;
+    syncVerifierForm();
     schedulePlan();
   }
 
@@ -1894,6 +1904,106 @@
       input("role", "role"), input("parent", "parent (hierarchy)"),
       el("button", { type: "button", class: "mini", title: "remove", onclick: () => { row.remove(); schedulePlan(); } }, "×"));
     return row;
+  }
+
+  function splitGlobs(text) {
+    return String(text || "").split(",").map((s) => s.trim()).filter(Boolean);
+  }
+
+  function splitArgv(text) {
+    const out = [];
+    const re = /"([^"]*)"|'([^']*)'|(\S+)/g;
+    let m;
+    while ((m = re.exec(String(text || ""))) !== null) {
+      out.push(m[1] ?? m[2] ?? m[3]);
+    }
+    return out;
+  }
+
+  function syncVerifierForm() {
+    const mode = $("l-verifier-mode").value;
+    const preset = $("l-verifier-preset").value || "script";
+    const active = Boolean(mode);
+    $("l-verifier-preset-box").hidden = !active;
+    $("l-verifier-box").hidden = !active;
+    if (!active) return;
+    const isScript = preset === "script";
+    $("l-v-script-box").hidden = !isScript;
+    $("l-v-file-box").hidden = isScript;
+    $("l-v-network-box").hidden = !isScript;
+    $("l-v-auto-box").hidden = mode === "decision_only";
+    $("l-v-min-rows-box").hidden = preset !== "csv";
+    const labels = {
+      json: ["output/result.json", "Required keys (comma-separated)", "optional, e.g. answer, confidence"],
+      csv: ["output/submission.csv", "Required columns (comma-separated)", "optional, e.g. id, prediction"],
+      markdown: ["output/report.md", "Required headings (comma-separated)", "optional, e.g. Summary, Results"],
+      file: ["output/result.txt", "Required items (unused for file check)", "not needed for file presence"],
+    };
+    const [pathPh, reqLabel, reqPh] = labels[preset] || labels.json;
+    $("l-v-path").placeholder = pathPh;
+    $("l-v-required-label").textContent = reqLabel;
+    $("l-v-required").placeholder = reqPh;
+    $("l-v-required").disabled = preset === "file";
+  }
+
+  function buildVerifierOverride() {
+    const mode = $("l-verifier-mode").value;
+    if (!mode) return null;
+    const preset = $("l-verifier-preset").value || "script";
+    const timeoutRaw = Number($("l-v-timeout").value);
+    const timeout = Number.isFinite(timeoutRaw) && timeoutRaw > 0 ? timeoutRaw : 30;
+    const allowed = splitGlobs($("l-v-allowed").value);
+    const protectedPaths = splitGlobs($("l-v-protected").value);
+    const scoring = { policy: "all_required" };
+    const checks = [];
+    if (preset === "script") {
+      const argv = splitArgv($("l-v-cmd").value);
+      const check = {
+        id: "01_script",
+        kind: "script.run",
+        command: argv.length ? argv : ["python", "eval/score.py"],
+      };
+      if ($("l-v-network").checked) check.allow_network = true;
+      checks.push(check);
+      const metric = $("l-v-metric").value.trim();
+      if (metric) {
+        scoring.primary_metric = metric;
+        scoring.direction = $("l-v-direction").value || "maximize";
+      }
+    } else {
+      const defaults = { json: "output/result.json", csv: "output/submission.csv", markdown: "output/report.md", file: "output/result.txt" };
+      const path = $("l-v-path").value.trim() || defaults[preset] || "output/result.json";
+      checks.push({ id: "01_exists", kind: "file.exists", path });
+      const reqItems = splitGlobs($("l-v-required").value);
+      if (preset === "json") {
+        checks.push({ id: "02_valid_json", kind: "json.valid", path });
+        reqItems.forEach((key, idx) => {
+          checks.push({ id: `03_key_${idx + 1}`, kind: "json.has_key", path, key });
+        });
+      } else if (preset === "csv") {
+        if (reqItems.length) checks.push({ id: "02_headers", kind: "csv.headers", path, required: reqItems });
+        const minRowsRaw = Number($("l-v-min-rows").value);
+        const minRows = Number.isFinite(minRowsRaw) && minRowsRaw >= 0 && $("l-v-min-rows").value.trim() !== "" ? minRowsRaw : 1;
+        checks.push({ id: "03_min_rows", kind: "csv.min_rows", path, min: minRows });
+      } else if (preset === "markdown") {
+        if (reqItems.length) checks.push({ id: "02_headings", kind: "markdown.headings", path, required: reqItems });
+      }
+    }
+    const profile = {
+      schema_version: 1,
+      id: `ui_${preset}_verifier`,
+      version: 1,
+      allowed_paths: allowed,
+      protected_paths: protectedPaths,
+      scoring,
+      limits: { max_files: 200, max_file_bytes: 2097152, timeout_seconds: timeout },
+      artifact_checks: checks,
+    };
+    const evaluator = { evaluator_id: "eval:deterministic", usage: mode, profile };
+    const checkpointTriggers = mode !== "decision_only" && $("l-v-auto").checked
+      ? { enabled: true, events: ["candidate.published", "tree.merged"], debounce_seconds: 10, skip_unchanged: true }
+      : null;
+    return { evaluator, checkpointTriggers };
   }
 
   function launchOverrides() {
@@ -1925,6 +2035,11 @@
     put("control_policy", "l-policy");
     if (bypassOverride !== null) over.bypass_permissions = bypassOverride;
     if (!bypassOverride) put("permission_profile", "l-permission");
+    const verifier = buildVerifierOverride();
+    if (verifier) {
+      over.evaluators = [verifier.evaluator];
+      if (verifier.checkpointTriggers) over.checkpoint_triggers = verifier.checkpointTriggers;
+    }
     return over;
   }
 
@@ -2048,7 +2163,8 @@
         chip("decision", cfg.decision), chip("policy", cfg.control_policy ?? "none (manual)"),
         chip("permissions", plan.permission_profile),
         chip("approval", $("l-mode").value || "supervised"),
-        list(cfg.evaluators).length ? chip("evaluators", list(cfg.evaluators).map((e) => e.evaluator_id ?? "?").join(", ")) : null),
+        list(cfg.evaluators).length ? chip("evaluators", list(cfg.evaluators).map((e) => (e.usage ? `${e.evaluator_id ?? "?"} (${e.usage})` : (e.evaluator_id ?? "?"))).join(", ")) : null,
+        dict(dict(cfg.control_policy_config).checkpoint_triggers).enabled ? chip("checkpoints", "auto") : null),
       topoSummary ? el("div", { class: "topo-summary" }, topoSummary) : null,
       table(
         showParentCol
@@ -2168,6 +2284,33 @@
     $(id).addEventListener("input", schedulePlan);
     if ($(id).tagName === "SELECT") $(id).addEventListener("change", schedulePlan);
   }
+  for (const id of ["l-verifier-mode", "l-verifier-preset"]) {
+    $(id).addEventListener("change", () => {
+      syncVerifierForm();
+      schedulePlan();
+    });
+  }
+  for (const id of ["l-v-network", "l-v-auto"]) {
+    $(id).addEventListener("change", schedulePlan);
+  }
+  $("l-v-export").addEventListener("click", () => {
+    const v = buildVerifierOverride();
+    if (!v) return;
+    let base = {};
+    const existingText = $("l-config").value.trim();
+    if (existingText) {
+      try { base = JSON.parse(existingText); } catch { base = {}; }
+    }
+    base.evaluators = [v.evaluator];
+    if (v.checkpointTriggers) {
+      base.control_policy_config = { ...dict(base.control_policy_config), checkpoint_triggers: v.checkpointTriggers };
+    }
+    $("l-config").value = JSON.stringify(base, null, 2);
+    $("l-verifier-mode").value = "";
+    syncVerifierForm();
+    schedulePlan();
+    toast("Copied verifier profile into Config file for custom editing", "ok");
+  });
   for (const id of ["l-roster-count", "l-roster-list"]) {
     $(id).addEventListener("change", () => {
       const rows = $("l-roster-list").checked;

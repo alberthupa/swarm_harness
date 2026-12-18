@@ -359,6 +359,39 @@ select {padding:7px 9px;font-size:13px}
   #viewport {aspect-ratio:.86}
 }
 
+/* Verifier tab */
+#verifier {scroll-margin-top:260px}
+#verifierActions {flex-shrink:0}
+.vStack {display:grid;gap:20px}
+.vCard {padding:21px 24px}
+.vCard>header {flex-wrap:wrap;gap:12px;margin-bottom:10px}
+.vGrid {display:grid;grid-template-columns:clamp(320px,31vw,400px) minmax(0,1fr);gap:20px;align-items:start}
+.vField {display:grid;gap:5px;margin-bottom:13px}
+.vField label,.vField .label {font-size:13px;font-weight:600}
+.vField input,.vField select {width:100%;padding:8px 10px;border:1px solid #dcddea;border-radius:8px;background:white;font-size:13.5px}
+.vRow2 {display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.vPre {max-height:360px;overflow:auto;margin:10px 0 12px;border:1px solid var(--line)}
+.vPaths {display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin-top:14px}
+.vPath {background:var(--soft);border:1px solid var(--line);border-radius:12px;padding:13px 15px}
+.vPath h3 {margin-bottom:5px;display:flex;align-items:center;gap:6px}
+.vPath p {font-size:13px;line-height:1.45}
+.vPath .copyCommand {margin-top:8px;width:100%;justify-content:space-between}
+.vTableWrap {overflow-x:auto;margin-top:12px}
+.vTable {border-collapse:collapse;width:100%;font-size:13.5px}
+.vTable th,.vTable td {text-align:left;padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:top;min-width:0;max-width:none;position:static;background:transparent}
+.vTable th {color:var(--muted);font-weight:600;font-size:12.5px}
+.vBadge {display:inline-flex;align-items:center;padding:2px 8px;border-radius:999px;font-size:12px;font-weight:600;background:var(--tint);color:var(--dark)}
+.vBadge.ok {background:#e1f8ed;color:var(--green)}
+.vBadge.warn {background:#fff5de;color:var(--amber)}
+@media(max-width:960px) {
+  .vGrid {grid-template-columns:1fr}
+  .vPaths {grid-template-columns:1fr}
+}
+@media(max-width:600px) {
+  .vCard {padding:14px}
+  .vRow2 {grid-template-columns:1fr}
+}
+
 </style>
 </head>
 <body>
@@ -375,6 +408,7 @@ select {padding:7px 9px;font-size:13px}
     <nav class="tabs" aria-label="Views">
       <button id="explore" aria-pressed="true" data-icon="network">Explorer</button>
       <button id="compare" aria-pressed="false" data-icon="grid">Compatibility matrix</button>
+      <button id="verifierTab" aria-pressed="false" data-icon="shield">Verifier</button>
       <button id="archTab" aria-pressed="false" data-icon="layers">Architecture</button>
     </nav>
     <div class="tools">
@@ -390,6 +424,10 @@ select {padding:7px 9px;font-size:13px}
     <div id="archActions" class="group" hidden>
       <button class="btn" id="jumpTests" data-icon="flask">Test setup</button>
       <button class="btn primary" id="traceRun" data-icon="play">Trace a command</button>
+    </div>
+    <div id="verifierActions" class="group" hidden>
+      <button class="btn" id="jumpChecks" data-icon="rule">Check catalog</button>
+      <button class="btn primary" id="jumpBuilder" data-icon="code">Apply config</button>
     </div>
   </div>
   <div id="explorer">
@@ -418,6 +456,7 @@ select {padding:7px 9px;font-size:13px}
     <section class="card details" id="details"></section>
   </div>
   <section id="matrix" class="card matrix" aria-label="Compatibility matrix" hidden></section>
+  <section id="verifier" class="vStack" aria-label="Deterministic verifier guide" hidden></section>
   <section id="architecture" hidden>
     <div class="archLayout">
       <section class="card archMap" aria-label="System map">
@@ -564,7 +603,7 @@ function preset(index) {
   const [,,count,topology,interaction,decision,control_policy='rule_table',evaluator=false]=examples[index];
   return {count,topology,interaction,decision,control_policy,evaluator,subgraphs:false,weights:false,script:false};
 }
-let state=preset(0), step=0, layer='messages', focusAgent=null, timer=null, comparing=false, showingArchitecture=false;
+let state=preset(0), step=0, layer='messages', focusAgent=null, timer=null, comparing=false, showingArchitecture=false, showingVerifier=false;
 const votes=['majority','weighted','unanimity'];
 const scored=['truth_wins','best_of_n','satisficing','pareto'];
 const privateWork=['independent_exploration','competition'];
@@ -977,22 +1016,30 @@ function drawNotes() {
   }
 }
 function draw() {
-  const hash=showingArchitecture?'#architecture':comparing?'#matrix':'';
+  const hash=showingArchitecture?'#architecture':showingVerifier?'#verifier':comparing?'#matrix':'';
   if(location.hash!==hash) {
     // Sandboxed previews may prohibit rewriting the URL. Navigation remains local.
     try {history.replaceState(null,'',location.href.split('#')[0]+hash)}
     catch(error) {if(error.name!=='SecurityError') throw error}
   }
   $('architecture').hidden=$('archActions').hidden=!showingArchitecture;
-  $('guideFooter').hidden=$('examples').hidden=showingArchitecture;
+  $('verifier').hidden=$('verifierActions').hidden=!showingVerifier;
+  $('guideFooter').hidden=$('examples').hidden=showingArchitecture||showingVerifier;
   $('archTab').setAttribute('aria-pressed',showingArchitecture);
-  $('explorer').hidden=comparing||showingArchitecture;
+  $('verifierTab').setAttribute('aria-pressed',showingVerifier);
+  $('explorer').hidden=comparing||showingArchitecture||showingVerifier;
   $('matrix').hidden=!comparing;
-  $('explore').setAttribute('aria-pressed',!comparing&&!showingArchitecture);
+  $('explore').setAttribute('aria-pressed',!comparing&&!showingArchitecture&&!showingVerifier);
   $('compare').setAttribute('aria-pressed',comparing);
   if(showingArchitecture) {
     $('title').textContent='System architecture';
     $('subtitle').textContent='Follow a request through Swarm Harness and explore the code and tests behind each component.';
+    return;
+  }
+  if(showingVerifier) {
+    $('title').textContent='Deterministic verifier';
+    $('subtitle').textContent='How pure, clean-room verification powers non-blocking mid-run checkpoints and strict truth-wins decision gates.';
+    drawVerifier();
     return;
   }
   $('title').textContent=comparing?'Compatibility matrix':'Swarm explorer';
@@ -1003,16 +1050,18 @@ function draw() {
 function change(patch) {
   stop();closeMenu();
   showingArchitecture=false;
+  showingVerifier=false;
   state={...state,...patch};
   step=0;focusAgent=null;
   draw();
 }
-function switchView(value,architecture=false) {
-  stop();closeMenu();comparing=value;showingArchitecture=architecture;draw();
+function switchView(value,architecture=false,verifier=false) {
+  stop();closeMenu();comparing=value;showingArchitecture=architecture;showingVerifier=verifier;draw();
 }
-$('archTab').onclick=()=>switchView(false,true);
-$('explore').onclick=()=>switchView(false);
-$('compare').onclick=()=>switchView(true);
+$('archTab').onclick=()=>switchView(false,true,false);
+$('verifierTab').onclick=()=>switchView(false,false,true);
+$('explore').onclick=()=>switchView(false,false,false);
+$('compare').onclick=()=>switchView(true,false,false);
 const menu=$('menu');
 let opener;
 function closeMenu(focus=false) {
@@ -1335,14 +1384,15 @@ const components = {
     tests:['module/test_control_policy_engine','module/test_decision_engine','module/test_lifecycle_termination']
   },
   evaluation:{
-    title:'Evaluation',caption:'Evidence · diagnostics',icon:'shield',tone:'teal',group:'Evaluation plane',
-    summary:'Independent evaluators check the work. The results become evidence for the control plane. Process diagnostics separately look for problems in how the swarm works.',
+    title:'Evaluation',caption:'Verifier · checkpoints',icon:'shield',tone:'teal',group:'Evaluation plane',
+    summary:'Independent evaluators check run health and artifacts. Deterministic verification runs out-of-band in clean rooms for non-authoritative mid-run checkpoints and strict truth-wins decision gates.',
     parts:[
-      ['Evaluation gateway','core/planes/evaluation/gateway.py','Sends requests to evaluators and returns their results through the internal evaluation.completed command.'],
-      ['Artifact checks','adapters/evaluator_document/adapter.py','The document evaluator checks submitted content against rules and reports scores and constraint results.'],
+      ['Evaluation gateway & coordinator','core/planes/evaluation/gateway.py','Pins snapshots, enforces Producer != Evaluator, dispatches async priority jobs through EvaluationCoordinator, and gates operator_only blobs.'],
+      ['Deterministic verifier adapter','adapters/evaluator_deterministic/adapter.py','Builds clean-room overlays from SnapshotReader, executes the standalone pure swarmh.verifier engine in a subprocess worker, and persists content-addressed blob cache entries.'],
+      ['Standalone pure engine','verifier/engine.py','Pure, I/O-free check registry (file, json, text, markdown, csv, run facts, script.run), scoring, and progress/delta rollup.'],
       ['Process diagnostics','core/planes/evaluation/diagnostics.py','Examines the run trace for patterns such as stagnation. Policies can opt into reactions to those signals.']
     ],
-    tests:['module/test_evaluation_gateway','contract/test_evaluator_contract','integration/test_process_diagnostics']
+    tests:['unit/verifier/test_checks_and_engine','integration/test_midrun_checkpoints','integration/test_decision_gating_verifier','integration/test_verifier_replay']
   },
   adapters:{
     title:'Adapters',caption:'Sessions · Git · I/O',icon:'plug',tone:'iris',group:'External systems',
@@ -1574,12 +1624,317 @@ function buildTests() {
       <p>A separate Python 3.12 job runs <code>task package:smoke</code> on both systems to build and install the wheel.</p>
       <p>Refresh the counts locally with <code>uv run pytest --collect-only -q</code>.</p></article>`;
 }
+// -- Deterministic verifier interactive guide ---------------------------------------------------
+const vState = {
+  flowMode: 'checkpoints_only',
+  flowStep: 0,
+  usage: 'checkpoints_only',
+  preset: 'script',
+  cmd: 'python eval/score.py',
+  metric: 'cv_score',
+  direction: 'maximize',
+  allowNetwork: false,
+  autoCheckpoints: false,
+  path: 'output/result.json',
+  required: 'answer, confidence',
+  minRows: '1',
+  allowed: 'output/**',
+  protectedPaths: 'tests/**, eval/**, benchmarks/**',
+  timeout: '30'
+};
+
+const vSteps = {
+  checkpoints_only: [
+    ['Pin & Admit','flag','Pin run facts & candidate revisions','A user, operator, policy, or swarm_agent submits evaluation.checkpoint (allowed for swarm_agent by default, bounded by per-run quota and rate limit). EvaluationGateway pins through_seq, run facts, criteria revision, profile spec_digest, and candidate commits — without touching run_state.status or phase exits.','core/planes/evaluation/gateway.py'],
+    ['Priority Queue','layers','Enqueue asynchronously without blocking','The bus commits evaluation.checkpoint.requested + PendingEffectSpec("evaluation.execute"). EvaluationCoordinator places the job in a bounded PriorityQueue (decision=0 ahead of checkpoint=1). Identical pending requests coalesce; conflicting ones return checkpoint_busy. Agents and scheduler keep running.','core/planes/evaluation/coordinator.py'],
+    ['Clean Room','shield','Materialize read-only snapshot overlay','DeterministicVerifierAdapter reads base_sha and candidate commits via SnapshotReader (never touching live agent worktrees), rejects symlinks/path escapes/size overflows, applies allowed_paths, restores protected_paths from base_sha, and records any tampering as protected_path_violations.','adapters/evaluator_deterministic/clean_room.py'],
+    ['Pure Engine','chip','Run deterministic checks in worker subprocess','SubprocessRunner invokes worker_entry.py against the clean room. The standalone pure swarmh.verifier engine evaluates run_checks (even before the first candidate exists) and artifact_checks (file, json, csv, markdown, text, or operator-pinned script.run emitting metrics).','verifier/engine.py'],
+    ['Cache & Redact','database','Persist blob cache & strip hidden checks','Cacheable reports persist across restarts in StoragePort at eval_cache/<verification_key>.json (automatically bypassed when allow_network=true). Findings marked visibility: "operator_only" are stripped from shared events and stored solely in eval_private/<eval_id>.json.','adapters/evaluator_deterministic/cache.py'],
+    ['Scoreboard','monitor','Commit non-authoritative progress & deltas','The daemon completion pump commits evaluation.checkpoint.completed serially under runtime_lock. Web Cockpit and evaluation.show render pass/fail counts, continuous primary metrics, scoped deltas, and live staleness (superseded_by_rN) — while keeping checkpoints strictly ineligible for truth_wins acceptance.','clients/web/static/app.js']
+  ],
+  both: [
+    ['Sole Gate Bind','shield','Enforce sole evaluator & immutable targets','When eval:deterministic uses usage: "both" or "decision_only", weaker fallback evaluators are rejected (ambiguous_decision_evaluator). evaluation.request pins every candidate’s current revision, immutable tree_commit, criteria revision, and spec_digest — rejecting unbound or unpinned workdirs.','core/planes/evaluation/gateway.py'],
+    ['High Priority','layers','Schedule ahead of background checkpoints','The bus transitions running -> evaluating and emits PendingEffectSpec("evaluation.execute") with purpose="decision" (priority 0). Two-layer crash recovery (outbox + RunRecovery.resume_pending) guarantees in-flight evaluations survive daemon restarts.','core/planes/evaluation/coordinator.py'],
+    ['Clean Room','shield','Verify immutable commit against base_sha','Clean-room overlays only allowed_paths from the pinned commit onto base_sha and restores protected_paths. Any protected-path modification or deletion forces verdict="fail" and constraints_satisfied=false even if tests would pass on the restored files.','adapters/evaluator_deterministic/clean_room.py'],
+    ['Pure Engine','chip','Run checks in isolated worker subprocess','SubprocessRunner enforces wall-clock timeout and stdout/stderr caps. Worker errors, timeouts, incomplete batches, or unpinned provenance never silently pass — they emit evaluation.failed and restore run_state.status to running (releasing policy wait flags).','adapters/evaluator_deterministic/runners.py'],
+    ['Double Check','ok','Re-verify applicability before committing','Before emitting evaluation.completed, EvaluationGateway re-checks candidate revisions, criteria revision, profile spec_digest, and phase. If anything changed while the worker was in flight, it emits evaluation.superseded instead of overwriting latest_eval_id.','core/planes/evaluation/gateway.py'],
+    ['Truth-Wins Gate','vote','Newest-first decision & termination eligibility','DecisionEngine, LifecycleManager, TruthWinsDecisionPlugin, and SatisficingDecisionPlugin share find_verified_independent_evaluation: it inspects the newest decision request/result first so a newer failure or pending/failed/superseded retry can never expose an older pass.','core/domain/decision.py']
+  ]
+};
+
+const vChecksRef = [
+  ['file.*','file.exists, file.glob_count, file.max_bytes','Check required outputs exist, match glob counts, and stay within byte limits.'],
+  ['json.*','json.valid, json.has_key, json.key_equals, json.number_in_range, json.schema_subset','Validate JSON syntax, required keys, exact values, numeric ranges, and lightweight schema subsets.'],
+  ['csv.*','csv.headers, csv.min_rows, csv.no_empty_cells','Verify tabular deliverables (e.g. submission CSVs) have required columns, row counts, and no missing cells.'],
+  ['markdown.*','markdown.headings','Require specific section headings in reports or design documents.'],
+  ['text.*','text.contains, text.regex_match, text.min_length','Assert required substrings, regex patterns, or minimum character counts.'],
+  ['run.*','run.min_publishers, run.min_hypotheses, run.min_candidates','Evaluate run-level health facts through through_seq — useful before the first artifact is committed.'],
+  ['script.run','command, allow_network?, timeout_seconds?, cacheable?, visibility?','Run an operator-pinned script in the clean room and parse structured JSON metrics/verdict (ideal for custom domain checks or leaderboard scoring).']
+];
+
+function vBuildConfig() {
+  const split = s => String(s||'').split(',').map(x=>x.trim()).filter(Boolean);
+  const splitArgv = s => {
+    const out=[]; const re=/"([^"]*)"|'([^']*)'|(\S+)/g; let m;
+    while((m=re.exec(String(s||'')))!==null) out.push(m[1]??m[2]??m[3]);
+    return out;
+  };
+  const timeout = Math.max(1, Number(vState.timeout) || 30);
+  const scoring = {policy:'all_required'};
+  const checks = [];
+  if (vState.preset === 'script') {
+    const argv = splitArgv(vState.cmd);
+    const chk = {id:'01_script', kind:'script.run', command: argv.length ? argv : ['python','eval/score.py']};
+    if (vState.allowNetwork) chk.allow_network = true;
+    checks.push(chk);
+    if (vState.metric.trim()) {
+      scoring.primary_metric = vState.metric.trim();
+      scoring.direction = vState.direction || 'maximize';
+    }
+  } else if (vState.preset === 'json') {
+    const p = vState.path.trim() || 'output/result.json';
+    checks.push({id:'01_exists', kind:'file.exists', path:p}, {id:'02_valid_json', kind:'json.valid', path:p});
+    split(vState.required).forEach((k,i)=>checks.push({id:`03_key_${i+1}`, kind:'json.has_key', path:p, key:k}));
+  } else if (vState.preset === 'csv') {
+    const p = vState.path.trim() || 'output/submission.csv';
+    checks.push({id:'01_exists', kind:'file.exists', path:p});
+    const cols = split(vState.required);
+    if (cols.length) checks.push({id:'02_headers', kind:'csv.headers', path:p, required:cols});
+    checks.push({id:'03_min_rows', kind:'csv.min_rows', path:p, min:Math.max(0, Number(vState.minRows)||1)});
+    checks.push({id:'04_no_empty', kind:'csv.no_empty_cells', path:p});
+  } else {
+    const p = vState.path.trim() || 'output/report.md';
+    checks.push({id:'01_exists', kind:'file.exists', path:p});
+    const hs = split(vState.required);
+    if (hs.length) checks.push({id:'02_headings', kind:'markdown.headings', path:p, required:hs});
+    checks.push({id:'03_length', kind:'text.min_length', path:p, min:100});
+  }
+  const doc = {
+    count: 3,
+    topology: 'mesh',
+    interaction: 'independent_exploration',
+    decision: vState.usage === 'checkpoints_only' ? 'majority' : 'truth_wins',
+    control_policy: 'rule_table',
+    evaluators: [{
+      evaluator_id: 'eval:deterministic',
+      usage: vState.usage,
+      profile: {
+        schema_version: 1,
+        id: `${vState.preset}_verifier`,
+        version: 1,
+        allowed_paths: split(vState.allowed),
+        protected_paths: split(vState.protectedPaths),
+        scoring,
+        limits: {max_files:200, max_file_bytes:2097152, timeout_seconds:timeout},
+        run_checks: [{id:'00_participation', kind:'run.min_publishers', min:1}],
+        artifact_checks: checks
+      }
+    }]
+  };
+  if (vState.autoCheckpoints && vState.usage !== 'decision_only') {
+    doc.control_policy_config = {
+      checkpoint_triggers: {
+        enabled: true,
+        events: ['candidate.published', 'tree.merged'],
+        debounce_seconds: 10,
+        skip_unchanged: true
+      }
+    };
+  }
+  return doc;
+}
+
+function drawVerifier() {
+  const modeSteps = vSteps[vState.flowMode];
+  const cur = modeSteps[vState.flowStep] || modeSteps[0];
+  const cfgJson = JSON.stringify(vBuildConfig(), null, 2);
+  const esc = s => String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+  const isScript = vState.preset === 'script';
+  $('verifier').innerHTML = `
+    <section class="card vCard">
+      <header class="row">
+        <div class="group"><h2>How the deterministic verifier works</h2>
+          <span class="vBadge ${vState.flowMode==='checkpoints_only'?'ok':'warn'}">${vState.flowMode==='checkpoints_only'?'Non-authoritative · non-blocking':'Authoritative · truth-gated'}</span>
+        </div>
+        <div class="seg" aria-label="Verification track">
+          <button data-vmode="checkpoints_only" aria-pressed="${vState.flowMode==='checkpoints_only'}">${icon('eye',15)}Mid-run checkpoints</button>
+          <button data-vmode="both" aria-pressed="${vState.flowMode==='both'}">${icon('shield',15)}Decision gate (truth_wins)</button>
+        </div>
+      </header>
+      <p>The verifier splits verification into a standalone pure Python engine (<code>src/swarmh/verifier/</code>) and an isolated clean-room adapter (<code>eval:deterministic</code>). Select any stage below to follow how a ${vState.flowMode==='checkpoints_only'?'mid-run checkpoint':'truth-gated decision evaluation'} runs.</p>
+      <div class="track">${modeSteps.map((s,k)=>`${k?'<span class="arrow">'+icon('arrow',18)+'</span>':''}
+        <button class="step ${k===vState.flowStep?'current':''}" data-vstep="${k}" aria-pressed="${k===vState.flowStep}">${icon(s[1],22)}${s[0]}</button>`).join('')}</div>
+      <div class="story" aria-live="polite">
+        <h3><span class="counter">Stage ${vState.flowStep+1} of ${modeSteps.length}</span>${cur[2]}</h3>
+        <p>${cur[3]}</p>
+        <p style="margin-top:8px"><code>src/swarmh/${cur[4]}</code></p>
+      </div>
+    </section>
+
+    <section class="card vCard" id="vBuilder">
+      <header class="row">
+        <div class="group"><h2>How to apply it — interactive profile builder</h2></div>
+        <button class="btn primary" id="vCopyJson">${icon('copy',15)}Copy swarm.json</button>
+      </header>
+      <p>Pick a mode and preset to build a ready-to-run configuration. In the <b>Web Cockpit</b>, the exact same fields live in the <b>Deterministic verifier (optional)</b> card on <em>+ New run</em>.</p>
+      <div class="vGrid" style="margin-top:16px">
+        <div>
+          <div class="vField">
+            <label for="vUsage">Usage mode</label>
+            <select id="vUsage">
+              <option value="checkpoints_only" ${vState.usage==='checkpoints_only'?'selected':''}>checkpoints_only — mid-run scoreboard (keeps majority default)</option>
+              <option value="both" ${vState.usage==='both'?'selected':''}>both — mid-run scoreboard + truth_wins decision gate</option>
+              <option value="decision_only" ${vState.usage==='decision_only'?'selected':''}>decision_only — authoritative decision gate only</option>
+            </select>
+          </div>
+          <div class="vField">
+            <label for="vPreset">Check preset</label>
+            <select id="vPreset">
+              <option value="script" ${vState.preset==='script'?'selected':''}>Custom script / metric (script.run — eval scripts, leaderboards)</option>
+              <option value="json" ${vState.preset==='json'?'selected':''}>JSON deliverable (valid JSON + required keys)</option>
+              <option value="csv" ${vState.preset==='csv'?'selected':''}>CSV submission (headers + min rows + no empty cells)</option>
+              <option value="markdown" ${vState.preset==='markdown'?'selected':''}>Markdown report (headings + min length)</option>
+            </select>
+          </div>
+          ${isScript ? `
+            <div class="vField"><label for="vCmd">Script command</label><input id="vCmd" value="${esc(vState.cmd)}" placeholder="python eval/score.py"></div>
+            <div class="vRow2">
+              <div class="vField"><label for="vMetric">Primary metric key</label><input id="vMetric" value="${esc(vState.metric)}" placeholder="optional, e.g. cv_score"></div>
+              <div class="vField"><label for="vDir">Direction</label>
+                <select id="vDir">
+                  <option value="maximize" ${vState.direction==='maximize'?'selected':''}>maximize</option>
+                  <option value="minimize" ${vState.direction==='minimize'?'selected':''}>minimize</option>
+                </select>
+              </div>
+            </div>
+            <div class="toggle" style="padding:10px 0">
+              <div><div class="label">Allow network in script</div><p>Enable for live leaderboard/API scripts; automatically bypasses blob cache.</p></div>
+              <button role="switch" aria-checked="${vState.allowNetwork}" id="vNetToggle" class="switch"></button>
+            </div>
+          ` : `
+            <div class="vField"><label for="vPath">Target file path</label><input id="vPath" value="${esc(vState.path)}"></div>
+            <div class="vRow2">
+              <div class="vField"><label for="vReq">${vState.preset==='csv'?'Required columns':vState.preset==='markdown'?'Required headings':'Required keys'}</label><input id="vReq" value="${esc(vState.required)}"></div>
+              ${vState.preset==='csv'?`<div class="vField"><label for="vMinRows">Min rows</label><input id="vMinRows" type="number" min="0" value="${esc(vState.minRows)}"></div>`:'<div></div>'}
+            </div>
+          `}
+          <div class="vRow2">
+            <div class="vField"><label for="vAllowed">Allowed paths</label><input id="vAllowed" value="${esc(vState.allowed)}" placeholder="output/**"></div>
+            <div class="vField"><label for="vTimeout">Timeout (s)</label><input id="vTimeout" type="number" min="1" value="${esc(vState.timeout)}"></div>
+          </div>
+          <div class="vField"><label for="vProtected">Protected paths (restored from base)</label><input id="vProtected" value="${esc(vState.protectedPaths)}"></div>
+          ${vState.usage!=='decision_only' ? `
+            <div class="toggle" style="padding:10px 0">
+              <div><div class="label">Auto-run checkpoints (opt-in)</div><p>Adds debounced rule_table triggers on candidate.published &amp; tree.merged (checkpoint events never recurse).</p></div>
+              <button role="switch" aria-checked="${vState.autoCheckpoints}" id="vAutoToggle" class="switch"></button>
+            </div>
+          ` : ''}
+        </div>
+        <div>
+          <div class="label">Generated <code>swarm.json</code></div>
+          <pre class="vPre" id="vJsonOut"></pre>
+          <div class="vPaths">
+            <article class="vPath">
+              <h3>${icon('monitor',16)}1. Web UI (no YAML needed)</h3>
+              <p><b>a)</b> Run <code>swarmh web</code> and click <b>+ New run</b>.<br>
+              <b>b)</b> In the <b>Deterministic verifier (optional)</b> card (below <em>Protocols</em>), choose <b>Verifier mode</b> (<code>checkpoints_only</code> or <code>both</code>) and <b>Check preset</b> (e.g. <em>Custom script / metric</em> for ad-hoc eval or leaderboard scripts, or <em>JSON / CSV / Markdown</em>).<br>
+              <b>c)</b> Fill in the command/metric or target file, protected paths, and optionally check <b>Auto-run checkpoints</b>. Need multiple checks? Click <b>Copy profile to Config file</b> (or paste this JSON into <em>Config file</em>).<br>
+              <b>d)</b> Verify the <code>evaluators</code> chip in <em>What will be launched</em>, click <b>Create &amp; start</b>, then use <b>Run Check</b> in the run header or <em>Results → Evaluation</em> to update the live scoreboard.</p>
+            </article>
+            <article class="vPath">
+              <h3>${icon('code',16)}2. CLI</h3>
+              <p>Launch with your saved file, trigger checkpoints on demand, or inspect full reports (including <code>operator_only</code> findings):</p>
+              <button class="copyCommand" data-copy="swarmh start --config swarm.json">swarmh start --config swarm.json ${icon('copy',14)}</button>
+              <button class="copyCommand" data-copy="swarmh evaluation.checkpoint --run <run_id>">swarmh evaluation.checkpoint ${icon('copy',14)}</button>
+              <button class="copyCommand" data-copy="swarmh evaluation.show --run <run_id> --checkpoints">swarmh evaluation.show --checkpoints ${icon('copy',14)}</button>
+            </article>
+            <article class="vPath">
+              <h3>${icon('robot',16)}3. Agents / MCP</h3>
+              <p><code>swarm_agent</code> can call <code>evaluation_checkpoint</code> by default (bounded by per-run quota &amp; rate limit). Hidden checks marked <code>operator_only</code> are redacted automatically before agents see the result.</p>
+            </article>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="card vCard" id="vChecks">
+      <header class="row"><h2>Built-in check families &amp; guarantees</h2><span class="vBadge">ADR 0023</span></header>
+      <p>Every check runs inside the pure engine (<code>src/swarmh/verifier/</code>). For ad-hoc workflows (such as ML / Kaggle leaderboard climbing), <code>script.run</code> lets you pin any verification script that prints JSON metrics (<code>{"metrics": {"cv_score": 0.874}}</code>) with zero harness core changes.</p>
+      <div class="vTableWrap">
+        <table class="vTable" aria-label="Built-in verifier checks">
+          <thead><tr><th>Family</th><th>Check kinds</th><th>What it verifies</th></tr></thead>
+          <tbody>${vChecksRef.map(([fam,kinds,desc])=>`<tr><td><code>${fam}</code></td><td><code>${kinds}</code></td><td>${desc}</td></tr>`).join('')}</tbody>
+        </table>
+      </div>
+      <div class="notes" style="margin-top:20px">
+        <article>
+          <h3>Clean room &amp; firewall</h3>
+          <p>Producer ≠ Evaluator is enforced at 4 layers (config, request/checkpoint, adapter, completion). Clean-room overlays restore <code>protected_paths</code> from <code>base_sha</code> and force a hard failure if a candidate tampered with them.</p>
+        </article>
+        <article>
+          <h3>Persistent cache &amp; redaction</h3>
+          <p>Reports cache across restarts in <code>StoragePort</code> (<code>eval_cache/&lt;key&gt;.json</code>), bypassed when <code>allow_network: true</code>. Findings with <code>visibility: "operator_only"</code> live exclusively in <code>eval_private/&lt;eval_id&gt;.json</code> for user/operator reads.</p>
+        </article>
+        <article>
+          <h3>Truth-wins &amp; zero-worker replay</h3>
+          <p>Checkpoints never authorize acceptance. Truth-based gates inspect the newest decision record first so a newer failure or retry supersedes older passes. Event replay reconstructs all projections with zero worker or subprocess calls.</p>
+        </article>
+      </div>
+    </section>
+  `;
+  $('vJsonOut').textContent = cfgJson;
+
+  $('verifier').onclick = event => {
+    const b = event.target.closest('button');
+    if (!b) return;
+    if (b.dataset.vmode) { vState.flowMode = b.dataset.vmode; vState.flowStep = 0; drawVerifier(); return; }
+    if (b.dataset.vstep !== undefined) { vState.flowStep = Number(b.dataset.vstep); drawVerifier(); return; }
+    if (b.id === 'vNetToggle') { vState.allowNetwork = !vState.allowNetwork; drawVerifier(); return; }
+    if (b.id === 'vAutoToggle') { vState.autoCheckpoints = !vState.autoCheckpoints; drawVerifier(); return; }
+    if (b.id === 'vCopyJson') {
+      b.dataset.copy = cfgJson;
+      copyTestCommand(b);
+      return;
+    }
+    if (b.dataset.copy) copyTestCommand(b);
+  };
+  const bind = (id, key, rerender=false) => {
+    const node = $(id);
+    if (!node) return;
+    node.oninput = node.onchange = () => {
+      vState[key] = node.value;
+      if (key === 'preset') {
+        const defaults = {json:['output/result.json','answer, confidence'], csv:['output/submission.csv','id, prediction'], markdown:['output/report.md','Summary, Results']};
+        if (defaults[vState.preset]) [vState.path, vState.required] = defaults[vState.preset];
+        drawVerifier();
+        return;
+      }
+      if (rerender) { drawVerifier(); return; }
+      $('vJsonOut').textContent = JSON.stringify(vBuildConfig(), null, 2);
+    };
+  };
+  bind('vUsage','usage',true);
+  bind('vPreset','preset',true);
+  bind('vCmd','cmd');
+  bind('vMetric','metric');
+  bind('vDir','direction');
+  bind('vPath','path');
+  bind('vReq','required');
+  bind('vMinRows','minRows');
+  bind('vAllowed','allowed');
+  bind('vProtected','protectedPaths');
+  bind('vTimeout','timeout');
+}
+
+$('jumpChecks').onclick = () => $('vChecks')?.scrollIntoView({block:'start'});
+$('jumpBuilder').onclick = () => $('vBuilder')?.scrollIntoView({block:'start'});
+
 buildDiagram();
 inspectPart(selectedPart);
 setZoom(100);
 buildTests();
 function openLocation() {
-  switchView(location.hash==='#matrix',location.hash==='#architecture');
+  switchView(location.hash==='#matrix',location.hash==='#architecture',location.hash==='#verifier');
 }
 window.addEventListener('hashchange',openLocation);
 openLocation();

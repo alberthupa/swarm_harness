@@ -299,5 +299,55 @@ def test_bypass_permissions_overrides_each_profile_for_a_mixed_roster() -> None:
             "full_access" if enabled else "read_only"
         ] * len(roster)
 
+
+@pytest.mark.unit
+def test_plan_start_accepts_verifier_and_checkpoint_trigger_overrides() -> None:
+    from swarmh.sdk.run_config import plan_start
+
+    profile = {
+        "schema_version": 1,
+        "id": "script_check",
+        "version": 1,
+        "artifact_checks": [
+            {"id": "score", "kind": "script.run", "command": ["python", "eval/score.py"]}
+        ],
+    }
+    cp_plan = plan_start(
+        run_id="r_cp",
+        aim="Climb leaderboard",
+        overrides={
+            "evaluators": [
+                {
+                    "evaluator_id": "eval:deterministic",
+                    "usage": "checkpoints_only",
+                    "profile": profile,
+                }
+            ],
+            "checkpoint_triggers": {"enabled": True, "debounce_seconds": 10.0},
+        },
+    )
+    cfg = cp_plan["config"]
+    assert cfg["decision"] == "majority"
+    assert cfg["evaluators"][0]["usage"] == "checkpoints_only"
+    assert cfg["control_policy_config"]["checkpoint_triggers"]["enabled"] is True
+
+    gate_plan = plan_start(
+        run_id="r_gate",
+        aim="Verified delivery",
+        overrides={
+            "decision": "truth_wins",
+            "evaluators": [
+                {
+                    "evaluator_id": "eval:deterministic",
+                    "usage": "both",
+                    "profile": profile,
+                }
+            ],
+        },
+    )
+    assert gate_plan["config"]["decision"] == "truth_wins"
+    assert gate_plan["config"]["evaluators"][0]["usage"] == "both"
+    assert gate_plan["diagnostics"] == []
+
     with pytest.raises(RunConfigError, match="must be a boolean"):
         plan_start(run_id="r", overrides={"bypass_permissions": "false"})
