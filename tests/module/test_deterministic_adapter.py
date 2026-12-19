@@ -403,3 +403,61 @@ def test_persistent_storage_blob_cache_and_operator_only_redaction(tmp_path: Pat
         assert res2.artifact["reports"]["cand-1"] == res1.artifact["reports"]["cand-1"]
     finally:
         storage.close()
+
+
+def test_script_run_env_passthrough_forwards_only_declared_vars(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    src = tmp_path / "proj"
+    (src / "eval").mkdir(parents=True)
+    (src / "eval" / "check_env.py").write_text(
+        (
+            "import json, os\n"
+            "allowed = os.environ.get('SWARMH_TEST_TOKEN', '')\n"
+            "leaked = os.environ.get('SWARMH_UNDECLARED_SECRET', '')\n"
+            "ok = (allowed == 'secret-ok') and (leaked == '')\n"
+            "print(json.dumps({'passed': ok, 'metrics': {'score': 1.0 if ok else 0.0}}))\n"
+        ),
+        encoding="utf-8",
+    )
+    (src / "out.txt").write_text("hi\n", encoding="utf-8")
+
+    monkeypatch.setenv("SWARMH_TEST_TOKEN", "secret-ok")
+    monkeypatch.setenv("SWARMH_UNDECLARED_SECRET", "must-not-leak")
+
+    ws = GitWorkspaceAdapter(tmp_path / "ws")
+    run_id = RunId("r-env-pass")
+    root = ws.init_run(run_id, source=str(src))
+    tree = ws.create(run_id, "cand-1", base_ref="base", kind=TreeKind.CANDIDATE)
+    (Path(tree.path) / "out.txt").write_text("updated\n", encoding="utf-8")
+    commit = ws.snapshot(run_id, "cand-1", "r1")
+
+    profile = {
+        "id": "env_pass",
+        "version": 1,
+        "allowed_paths": ["out.txt"],
+        "protected_paths": ["eval/**"],
+        "artifact_checks": [
+            {
+                "id": "01_env",
+                "kind": "script.run",
+                "script": "eval/check_env.py",
+                "env_passthrough": ["SWARMH_TEST_TOKEN"],
+            }
+        ],
+    }
+    adapter = DeterministicVerifierAdapter(snapshot_reader=ws, runner=SubprocessRunner())
+    res = adapter.evaluate(
+        _git_binding_request(
+            run_id=run_id,
+            eval_id="eval-env",
+            profile_dict=profile,
+            base_sha=root.base_sha,
+            candidate_id="cand-1",
+            tree_commit=commit.commit,
+        )
+    )
+    assert res.artifact["constraints_satisfied"]["cand-1"] is True
+    # The secret value must never appear in the serialized artifact or profile.
+    assert "secret-ok" not in json.dumps(res.artifact)
+    assert "must-not-leak" not in json.dumps(res.artifact)

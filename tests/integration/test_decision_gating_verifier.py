@@ -599,3 +599,194 @@ def test_inflight_supersession_worker_failure_unbound_and_sole_evaluator_rules(
     finally:
         daemon.close()
         storage.close()
+
+
+def test_truth_wins_ranks_by_configured_metric_and_view_cwd_overrides_default_workdir(
+    tmp_path: Path,
+) -> None:
+    src = tmp_path / "src"
+    (src / "eval").mkdir(parents=True)
+    (src / "eval" / "score.py").write_text(
+        (
+            "import json\n"
+            "val = float(open('score.txt', encoding='utf-8').read().strip())\n"
+            "print(json.dumps({'passed': True, 'metrics': {'lb_score': val}}))\n"
+        ),
+        encoding="utf-8",
+    )
+    (src / "score.txt").write_text("0.5\n", encoding="utf-8")
+
+    ws = FakeWorkspaceAdapter(tmp_path / "ws")
+    storage = SqliteStorageAdapter(tmp_path / "store")
+    captured_timeouts: list[float] = []
+
+    class _CapturingAdapter(DeterministicVerifierAdapter):
+        def evaluate(self, request: EvaluationRequest) -> EvaluationResult:
+            captured_timeouts.append(request.timeout_seconds)
+            return super().evaluate(request)
+
+    adapter = _CapturingAdapter(snapshot_reader=ws, storage=storage, runner=InProcessRunner())
+    daemon = SwarmDaemon(
+        storage=storage,
+        session_port=FakeSessionAdapter(),
+        drivers={"fake": FakeHarnessDriver("fake")},
+        evaluators={"eval:deterministic": adapter},
+        workspace=ws,
+        async_evaluations=False,
+    )
+    run_id = RunId("r-tw-metric")
+    profile = {
+        "id": "metric_rank",
+        "version": 1,
+        "allowed_paths": ["score.txt"],
+        "protected_paths": ["eval/**"],
+        "limits": {"timeout_seconds": 120.0},
+        "scoring": {
+            "policy": "metric_threshold",
+            "primary_metric": "lb_score",
+            "primary_metric_direction": "maximize",
+            "min_value": 0.80,
+        },
+        "artifact_checks": [
+            {
+                "id": "01_score",
+                "kind": "script.run",
+                "script": "eval/score.py",
+                "metric_key": "lb_score",
+                "min_metric": 0.80,
+            }
+        ],
+    }
+
+    try:
+        d = daemon.bus.dispatch
+        assert (
+            d(
+                _env(
+                    run_id,
+                    1,
+                    "run.create",
+                    {
+                        "aim": "Metric rank",
+                        "approval_mode": "autonomous",
+                        "working_dir": str(src),
+                    },
+                )
+            ).status
+            is CommandStatus.ACCEPTED
+        )
+        assert d(_env(run_id, 2, "workspace.init", {"source": str(src)})).status is (
+            CommandStatus.ACCEPTED
+        )
+        assert d(_env(run_id, 3, "workspace.isolate", {"agent_id": "agent-a"})).status is (
+            CommandStatus.ACCEPTED
+        )
+        assert d(_env(run_id, 4, "workspace.isolate", {"agent_id": "agent-b"})).status is (
+            CommandStatus.ACCEPTED
+        )
+        assert d(_env(run_id, 5, "objective.propose", {"statement": "Beat 0.80"})).status is (
+            CommandStatus.ACCEPTED
+        )
+        assert (
+            d(
+                _env(
+                    run_id,
+                    6,
+                    "config.propose",
+                    {
+                        "topology": "mesh",
+                        "interaction": "independent_exploration",
+                        "decision": "truth_wins",
+                        "decision_config": {"score_key": "lb_score", "direction": "maximize"},
+                        "agents": [
+                            {
+                                "agent_id": "agent-a",
+                                "harness": "fake",
+                                "model": "m1",
+                                "options": {"cwd": str(src)},
+                            },
+                            {
+                                "agent_id": "agent-b",
+                                "harness": "fake",
+                                "model": "m1",
+                                "options": {"cwd": str(src)},
+                            },
+                        ],
+                        "evaluators": [
+                            {
+                                "evaluator_id": "eval:deterministic",
+                                "usage": "both",
+                                "profile": profile,
+                            }
+                        ],
+                    },
+                )
+            ).status
+            is CommandStatus.ACCEPTED
+        )
+
+        # Pre-assigned isolated views should take precedence over the default run working_dir.
+        proj = daemon.bus.state_store.projections(run_id)
+        assert (
+            proj.roster.agents["agent-a"].options["cwd"] == proj.workspace.views["agent-a"]["path"]
+        )
+        assert (
+            proj.roster.agents["agent-b"].options["cwd"] == proj.workspace.views["agent-b"]["path"]
+        )
+
+        # Publish two passing candidates: agent-a=0.82, agent-b=0.87 -> truth_wins picks agent-b!
+        ws.write_file(run_id, "agent-agent-a", "score.txt", "0.82\n")
+        assert (
+            d(_env(run_id, 7, "tree.commit", {"tree_id": "agent-agent-a", "message": "a"})).status
+            is CommandStatus.ACCEPTED
+        )
+        assert (
+            d(
+                _env(
+                    run_id,
+                    8,
+                    "candidate.publish",
+                    {"candidate_id": "cand-a", "summary": "0.82", "tree_id": "agent-agent-a"},
+                    actor=_AGENT_A,
+                )
+            ).status
+            is CommandStatus.ACCEPTED
+        )
+
+        ws.write_file(run_id, "agent-agent-b", "score.txt", "0.87\n")
+        assert (
+            d(_env(run_id, 9, "tree.commit", {"tree_id": "agent-agent-b", "message": "b"})).status
+            is CommandStatus.ACCEPTED
+        )
+        assert (
+            d(
+                _env(
+                    run_id,
+                    10,
+                    "candidate.publish",
+                    {"candidate_id": "cand-b", "summary": "0.87", "tree_id": "agent-agent-b"},
+                    actor=Actor(kind=ActorKind.SWARM_AGENT, id="agent-b"),
+                )
+            ).status
+            is CommandStatus.ACCEPTED
+        )
+
+        ev = d(
+            _env(
+                run_id,
+                11,
+                "evaluation.request",
+                {"category": "artifact", "candidate_ids": ["cand-a", "cand-b"]},
+            )
+        )
+        assert ev.status is CommandStatus.ACCEPTED
+        assert captured_timeouts and captured_timeouts[-1] == pytest.approx(120.0)
+
+        dec = d(_env(run_id, 12, "decision.request", {"candidate_ids": ["cand-a", "cand-b"]}))
+        assert dec.status is CommandStatus.ACCEPTED
+        latest = daemon.bus.state_store.projections(run_id).control.latest_decision
+        assert latest is not None and latest.accepted is True
+        assert latest.selected_candidate_id == "cand-b"
+    finally:
+        daemon.close()
+        storage.close()

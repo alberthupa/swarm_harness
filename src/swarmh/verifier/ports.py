@@ -50,6 +50,7 @@ class CommandExecutor(Protocol):
         *,
         expected_sha256: str | None = None,
         allow_network: bool = False,
+        env_passthrough: tuple[str, ...] = (),
     ) -> CommandResult: ...
 
 

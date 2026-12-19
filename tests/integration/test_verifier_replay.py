@@ -519,10 +519,11 @@ def test_opt_in_rule_table_checkpoint_triggers_debounce_skip_and_no_recursion() 
         },
     )
 
-    # First publish triggers a checkpoint proposal.
+    # First publish triggers a checkpoint proposal with valid evaluation.checkpoint params only.
     eff1 = policy.on_event(ctx0, _ev(10, "candidate.published", {"candidate_id": "cand-a"}))
     assert len(eff1) == 1
     assert eff1[0].primitive.name == "evaluation.checkpoint"  # type: ignore[union-attr]
+    assert "reason" not in eff1[0].primitive.params  # type: ignore[union-attr]
 
     # Burst publish 2s later with new candidate is debounced!
     clock.advance(2.0)

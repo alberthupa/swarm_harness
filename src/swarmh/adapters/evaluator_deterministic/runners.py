@@ -88,6 +88,7 @@ def _sanitized_env(
     *,
     extra_env: Mapping[str, str] | None = None,
     allow_network: bool = False,
+    env_passthrough: Sequence[str] = (),
 ) -> dict[str, str]:
     env: dict[str, str] = {
         "PATH": os.environ.get("PATH", ""),
@@ -106,6 +107,9 @@ def _sanitized_env(
         for key in _NETWORK_PROXY_KEYS:
             if key in os.environ:
                 env[key] = os.environ[key]
+    for key in env_passthrough:
+        if key in os.environ:
+            env[key] = os.environ[key]
     if extra_env:
         for k, v in extra_env.items():
             env[str(k)] = str(v)
@@ -167,6 +171,7 @@ class SubprocessCommandExecutor:
         *,
         expected_sha256: str | None = None,
         allow_network: bool = False,
+        env_passthrough: tuple[str, ...] = (),
     ) -> CommandResult:
         script_file = self._resolve_script(script_path)
         if script_file is None:
@@ -201,6 +206,7 @@ class SubprocessCommandExecutor:
             self._clean_room_dir,
             extra_env=env,
             allow_network=allow_network,
+            env_passthrough=env_passthrough,
         )
         try:
             proc = subprocess.run(
@@ -386,12 +392,24 @@ class SubprocessRunner:
             ),
         }
         stdin_bytes = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
-        # Allow network env passthrough to worker ONLY if any script check explicitly opts in.
+        # Allow network env & explicit env_passthrough to worker ONLY if declared in script.run.
         any_network = any(
             c.kind == "script.run" and bool(c.params.get("allow_network", False))
             for c in profile.artifact_checks
         )
-        run_env = _sanitized_env(clean_room_dir, allow_network=any_network)
+        passthrough_vars = sorted(
+            {
+                str(var)
+                for c in profile.artifact_checks
+                if c.kind == "script.run"
+                for var in c.params.get("env_passthrough", ())
+            }
+        )
+        run_env = _sanitized_env(
+            clean_room_dir,
+            allow_network=any_network,
+            env_passthrough=passthrough_vars,
+        )
 
         try:
             proc = subprocess.run(

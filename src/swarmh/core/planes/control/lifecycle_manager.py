@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
 from datetime import UTC
 from typing import Any
 
@@ -11,7 +12,9 @@ from swarmh.core.domain import (
     TERMINAL_RUN_STATES,
     TRUTH_BASED_DECISION_PROTOCOLS,
     CommandStatus,
+    Event,
     FinalRunReport,
+    RunId,
     RunLifecycleState,
     RunProjectionSet,
     configured_deterministic_decision_binding,
@@ -24,10 +27,30 @@ from swarmh.core.kernel import (
     CommandContext,
     EmittedEvent,
     HandlerOutput,
+    KernelScheduler,
     PendingEffectSpec,
 )
 
 FINAL_REPORT_BLOB_KEY = "final_report.json"
+BUDGET_WALL_CLOCK_TIMER_KIND = "budget_wall_clock"
+_BUDGET_WALL_CLOCK_TIMER_ID = "budget_wall_clock"
+_WALL_CLOCK_ACTIVE_STATES: frozenset[RunLifecycleState] = frozenset(
+    {
+        RunLifecycleState.RUNNING,
+        RunLifecycleState.EVALUATING,
+        RunLifecycleState.DECIDING,
+    }
+)
+
+
+@dataclass
+class _WallClockTrack:
+    """In-memory wall-clock budget accumulator (pauses cleanly across run.paused/run.resumed)."""
+
+    started_at: float | None = None
+    elapsed_before_pause_s: float = 0.0
+    max_wall_seconds: int | None = None
+    fired: bool = False
 
 
 def _reject(ctx: CommandContext, *, reason: str, error_code: str) -> HandlerOutput:
@@ -63,8 +86,16 @@ class LifecycleManager:
       `report.persist` to write `final_report.json` to the artifact store.
     """
 
-    def __init__(self, bus: CommandBus) -> None:
+    def __init__(
+        self,
+        bus: CommandBus,
+        *,
+        scheduler: KernelScheduler | None = None,
+    ) -> None:
         self._bus = bus
+        self._scheduler = scheduler
+        self._wall_tracks: dict[RunId, _WallClockTrack] = {}
+        self._unsubscribe: Callable[[], None] | None = None
         self._bus.register_handler("run.pause", self._handle_pause)
         self._bus.register_handler("run.resume", self._handle_resume)
         self._bus.register_handler("run.terminate", self._handle_terminate)
@@ -74,6 +105,91 @@ class LifecycleManager:
         self._bus.register_handler("budget.set", self._handle_budget_set)
         self._bus.register_handler("budget.show", self._handle_budget_show)
         self._bus.register_handler("escalate", self._handle_escalate)
+        if self._scheduler is not None:
+            self._unsubscribe = self._scheduler.subscribe(
+                self._on_wall_clock_event,
+                event_types=(
+                    "phase.started",
+                    "config.approved",
+                    "budget.updated",
+                    "run.paused",
+                    "run.resumed",
+                    "run.terminated",
+                    "deadline.reached",
+                ),
+            )
+
+    def close(self) -> None:
+        """Detach scheduler subscription cleanly."""
+        if self._unsubscribe is not None:
+            self._unsubscribe()
+            self._unsubscribe = None
+        self._wall_tracks.clear()
+
+    def _on_wall_clock_event(self, event: Event) -> None:
+        if self._scheduler is None:
+            return
+        run_id = event.run_id
+        now = self._bus.clock.monotonic()
+        etype = event.type
+
+        if etype == "run.terminated":
+            self._wall_tracks.pop(run_id, None)
+            return
+
+        if (
+            etype == "deadline.reached"
+            and event.payload.get("kind") == BUDGET_WALL_CLOCK_TIMER_KIND
+        ):
+            track = self._wall_tracks.get(run_id)
+            if track is not None:
+                track.fired = True
+            return
+
+        proj = self._bus.state_store.projections(run_id)
+        status = parse_run_state(proj.run_state.status)
+        if status in TERMINAL_RUN_STATES:
+            self._wall_tracks.pop(run_id, None)
+            return
+
+        max_wall = proj.budget.max_wall_seconds
+        track = self._wall_tracks.setdefault(run_id, _WallClockTrack())
+
+        if status is RunLifecycleState.PAUSED:
+            if track.started_at is not None:
+                track.elapsed_before_pause_s += max(0.0, now - track.started_at)
+                track.started_at = None
+            track.max_wall_seconds = max_wall
+            self._scheduler.cancel_timer(_BUDGET_WALL_CLOCK_TIMER_ID, run_id=run_id)
+            return
+
+        if max_wall is None or max_wall <= 0:
+            track.max_wall_seconds = max_wall
+            self._scheduler.cancel_timer(_BUDGET_WALL_CLOCK_TIMER_ID, run_id=run_id)
+            return
+
+        if status not in _WALL_CLOCK_ACTIVE_STATES:
+            track.max_wall_seconds = max_wall
+            return
+
+        # Re-arm if operator raised max_wall_seconds after a previous deadline fired.
+        if track.fired and (track.max_wall_seconds is None or max_wall > track.max_wall_seconds):
+            track.fired = False
+        track.max_wall_seconds = max_wall
+
+        if track.started_at is None:
+            track.started_at = now
+        if track.fired:
+            return
+
+        elapsed = track.elapsed_before_pause_s + max(0.0, now - track.started_at)
+        remaining = max(0.0, float(max_wall) - elapsed)
+        self._scheduler.schedule_timer(
+            run_id,
+            timer_id=_BUDGET_WALL_CLOCK_TIMER_ID,
+            kind=BUDGET_WALL_CLOCK_TIMER_KIND,
+            delay_seconds=remaining,
+        )
 
     def _projections(self, ctx: CommandContext) -> RunProjectionSet:
         return (
@@ -403,4 +519,4 @@ class LifecycleManager:
         )
 
 
-__all__ = ["FINAL_REPORT_BLOB_KEY", "LifecycleManager"]
+__all__ = ["BUDGET_WALL_CLOCK_TIMER_KIND", "FINAL_REPORT_BLOB_KEY", "LifecycleManager"]

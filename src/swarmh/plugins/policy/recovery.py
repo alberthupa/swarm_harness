@@ -48,6 +48,7 @@ class _RunRecovery:
     min_agents: int
     nudge_prompt: str | None
     rung_by_agent: dict[str, int] = field(default_factory=dict)
+    last_state_by_agent: dict[str, str] = field(default_factory=dict)
     exhausted: set[str] = field(default_factory=set)
     # Agents that left (abort_if_unapproved held because they had approved everything current):
     # re-checked on every new revision, like the prototype's per-tick `approval != current`.
@@ -118,10 +119,15 @@ class RecoveryLadder:
         new_state = str(event.payload["new_state"])
         if new_state in {"healthy", "degraded"}:
             run.rung_by_agent.pop(agent_id, None)
+            run.last_state_by_agent.pop(agent_id, None)
             run.exhausted.discard(agent_id)
             run.departed.pop(agent_id, None)
             return ()
         ladder = run.ladders.get(new_state, ())
+        if run.last_state_by_agent.get(agent_id) != new_state:
+            run.last_state_by_agent[agent_id] = new_state
+            run.rung_by_agent[agent_id] = 0
+            run.exhausted.discard(agent_id)
         idx = run.rung_by_agent.get(agent_id, 0)
         while idx < len(ladder):
             rung = ladder[idx]

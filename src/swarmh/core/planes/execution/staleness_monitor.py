@@ -48,6 +48,7 @@ PROGRESS_EVENT_TYPES: frozenset[str] = frozenset(
         "hypothesis.dismissed",
         "hypothesis.reopened",
         "message.sent",
+        "tree.operation.requested",
     }
 )
 _TERMINAL_SESSION_STATES: frozenset[str] = frozenset({"exited", "lost", "failed"})
@@ -287,6 +288,13 @@ class StalenessMonitor:
         if run is None:
             return
 
+        if etype == "run.resumed":
+            run.phase_started_at = now
+            for agent_track in run.agents.values():
+                if not agent_track.gone:
+                    agent_track.liveness_at = now
+                    agent_track.progress_at = now
+            return
         if etype == "phase.exit_condition_met":
             run.phase_exit_met = True
             return
@@ -506,8 +514,16 @@ class StalenessMonitor:
 
     def _evaluate(self, run_id: RunId, run: _RunTrack, event: Event, now: float) -> None:
         proj = self._bus.state_store.projections(run_id)
+        if proj.run_state.status in {"paused", "terminated", "aborted"}:
+            return
         protocol = proj.run_state.interaction_protocol
-        th = self._thresholds.for_protocol(protocol)
+        raw_staleness = proj.control.control_policy_config.get("staleness")
+        base_th = (
+            self._thresholds.with_overrides(raw_staleness)
+            if isinstance(raw_staleness, Mapping)
+            else self._thresholds
+        )
+        th = base_th.for_protocol(protocol)
         if now - run.phase_started_at < th.phase_grace_s:
             return
         for agent_id in sorted(run.agents):

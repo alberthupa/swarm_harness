@@ -1684,12 +1684,16 @@ function vBuildConfig() {
   const checks = [];
   if (vState.preset === 'script') {
     const argv = splitArgv(vState.cmd);
-    const chk = {id:'01_script', kind:'script.run', command: argv.length ? argv : ['python','eval/score.py']};
+    const isPy = argv.length >= 2 && /^(?:python|python3|sh|bash)$/.test(argv[0]);
+    const scriptPath = isPy ? argv[1] : (argv[0] || 'eval/score.py');
+    const scriptArgs = isPy ? argv.slice(2) : argv.slice(1);
+    const chk = {id:'01_script', kind:'script.run', script: scriptPath};
+    if (scriptArgs.length) chk.args = scriptArgs;
     if (vState.allowNetwork) chk.allow_network = true;
     checks.push(chk);
     if (vState.metric.trim()) {
       scoring.primary_metric = vState.metric.trim();
-      scoring.direction = vState.direction || 'maximize';
+      scoring.primary_metric_direction = vState.direction || 'maximize';
     }
   } else if (vState.preset === 'json') {
     const p = vState.path.trim() || 'output/result.json';
@@ -1699,15 +1703,15 @@ function vBuildConfig() {
     const p = vState.path.trim() || 'output/submission.csv';
     checks.push({id:'01_exists', kind:'file.exists', path:p});
     const cols = split(vState.required);
-    if (cols.length) checks.push({id:'02_headers', kind:'csv.headers', path:p, required:cols});
-    checks.push({id:'03_min_rows', kind:'csv.min_rows', path:p, min:Math.max(0, Number(vState.minRows)||1)});
-    checks.push({id:'04_no_empty', kind:'csv.no_empty_cells', path:p});
+    if (cols.length) checks.push({id:'02_headers', kind:'csv.headers', path:p, headers:cols});
+    checks.push({id:'03_row_count', kind:'csv.row_count', path:p, min:Math.max(0, Number(vState.minRows)||1)});
+    checks.push({id:'04_no_nulls', kind:'csv.no_nulls', path:p});
   } else {
     const p = vState.path.trim() || 'output/report.md';
     checks.push({id:'01_exists', kind:'file.exists', path:p});
     const hs = split(vState.required);
-    if (hs.length) checks.push({id:'02_headings', kind:'markdown.headings', path:p, required:hs});
-    checks.push({id:'03_length', kind:'text.min_length', path:p, min:100});
+    if (hs.length) checks.push({id:'02_headings', kind:'markdown.required_headings', path:p, headings:hs});
+    checks.push({id:'03_length', kind:'text.line_count', path:p, min:5});
   }
   const doc = {
     count: 3,

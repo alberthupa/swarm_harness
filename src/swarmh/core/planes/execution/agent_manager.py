@@ -351,16 +351,19 @@ class AgentManager:
     def _with_view_cwd(
         self, run_id: RunId, agent_id: str, params: Mapping[str, Any]
     ) -> Mapping[str, Any]:
-        """Resolve an agent's cwd: explicit option -> assigned tree view -> run working_dir."""
+        """Resolve an agent's cwd: custom option -> assigned tree view -> run working_dir."""
         proj = self._bus.state_store.projections(run_id)
         view = proj.workspace.views.get(agent_id)
         raw_options = params.get("options")
         options = dict(raw_options) if isinstance(raw_options, Mapping) else {}
-        if options.get("cwd") is not None:
-            return params
-        if view is not None:
+        explicit_cwd = options.get("cwd")
+        if view is not None and (
+            explicit_cwd is None or explicit_cwd == proj.run_state.working_dir
+        ):
             options["cwd"] = str(view["path"])
             return {**params, "options": options}
+        if explicit_cwd is not None:
+            return params
         if proj.run_state.working_dir is not None:
             options["cwd"] = proj.run_state.working_dir
             return {**params, "options": options}

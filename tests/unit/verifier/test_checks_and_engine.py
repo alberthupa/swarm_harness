@@ -37,8 +37,9 @@ class _FakeScriptExecutor:
         *,
         expected_sha256: str | None = None,
         allow_network: bool = False,
+        env_passthrough: tuple[str, ...] = (),
     ) -> CommandResult:
-        del env, timeout_seconds, expected_sha256
+        del env, timeout_seconds, expected_sha256, env_passthrough
         self.calls.append((script_path, args, allow_network))
         return self._result
 

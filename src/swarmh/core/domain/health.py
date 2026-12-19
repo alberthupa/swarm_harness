@@ -170,32 +170,46 @@ class StalenessThresholds:
         default_factory=lambda: MappingProxyType({})
     )
 
-    def for_protocol(self, protocol: str | None) -> StalenessThresholds:
-        override = self.by_protocol.get(protocol or "", {})
-        if not override:
+    def with_overrides(self, overrides: Mapping[str, Any] | None) -> StalenessThresholds:
+        """Return thresholds with validated scalar field overrides applied (pure)."""
+        if not overrides:
             return self
-        allowed = {
+        float_fields = {
             "watch_interval_s",
             "idle_no_progress_s",
             "working_no_progress_s",
             "no_liveness_s",
-            "token_burn_without_progress",
-            "repeated_output_count",
             "phase_grace_s",
         }
-        values = {k: v for k, v in override.items() if k in allowed}
+        int_fields = {"token_burn_without_progress", "repeated_output_count"}
+        values: dict[str, Any] = {}
+        for key, raw in overrides.items():
+            if raw is None or isinstance(raw, bool):
+                continue
+            if key in float_fields and isinstance(raw, (int, float)) and float(raw) > 0:
+                values[key] = float(raw)
+            elif key in int_fields and isinstance(raw, int) and raw > 0:
+                values[key] = int(raw)
+        if not values:
+            return self
         return StalenessThresholds(
-            **{
-                "watch_interval_s": self.watch_interval_s,
-                "idle_no_progress_s": self.idle_no_progress_s,
-                "working_no_progress_s": self.working_no_progress_s,
-                "no_liveness_s": self.no_liveness_s,
-                "token_burn_without_progress": self.token_burn_without_progress,
-                "repeated_output_count": self.repeated_output_count,
-                "phase_grace_s": self.phase_grace_s,
-                **values,  # type: ignore[arg-type]
-            }
+            watch_interval_s=values.get("watch_interval_s", self.watch_interval_s),
+            idle_no_progress_s=values.get("idle_no_progress_s", self.idle_no_progress_s),
+            working_no_progress_s=values.get("working_no_progress_s", self.working_no_progress_s),
+            no_liveness_s=values.get("no_liveness_s", self.no_liveness_s),
+            token_burn_without_progress=values.get(
+                "token_burn_without_progress", self.token_burn_without_progress
+            ),
+            repeated_output_count=values.get("repeated_output_count", self.repeated_output_count),
+            phase_grace_s=values.get("phase_grace_s", self.phase_grace_s),
+            by_protocol=self.by_protocol,
         )
+
+    def for_protocol(self, protocol: str | None) -> StalenessThresholds:
+        override = self.by_protocol.get(protocol or "", {})
+        if not override:
+            return self
+        return self.with_overrides(override)
 
 
 def pairing_key(harness: str, model: str, working_dir: str | None) -> str:

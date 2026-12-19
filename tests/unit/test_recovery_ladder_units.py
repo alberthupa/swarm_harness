@@ -147,3 +147,17 @@ def test_thresholds_protocol_override() -> None:
     assert th.for_protocol("x").idle_no_progress_s == 5.0
     assert th.for_protocol("y") is th
     assert th.for_protocol(None) is th
+    over = th.with_overrides({"no_liveness_s": 1800, "idle_no_progress_s": 900})
+    assert over.no_liveness_s == 1800.0
+    assert over.idle_no_progress_s == 900.0
+
+
+@pytest.mark.unit
+def test_state_transition_from_stalled_to_unresponsive_starts_at_rung_zero() -> None:
+    ladder = RecoveryLadder()
+    ladder.activate(RUN, {"recovery": {"min_agents": 1}})
+    ctx = _ctx()
+    # First stalled alert advances stalled ladder to rung 1 (nudge).
+    assert _names(ladder.on_event(ctx, _health("a", "stalled"))) == ["agent.nudge"]
+    # Escalating to unresponsive must start at unresponsive[0] (restart), NOT skip to reduce!
+    assert _names(ladder.on_event(ctx, _health("a", "unresponsive"))) == ["agent.restart"]

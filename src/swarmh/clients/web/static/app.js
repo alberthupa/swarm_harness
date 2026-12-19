@@ -2001,17 +2001,21 @@
     const checks = [];
     if (preset === "script") {
       const argv = splitArgv($("l-v-cmd").value);
+      const isPy = argv.length >= 2 && /^(?:python|python3|sh|bash)$/.test(argv[0]);
+      const scriptPath = isPy ? argv[1] : (argv[0] || "eval/score.py");
+      const scriptArgs = isPy ? argv.slice(2) : argv.slice(1);
       const check = {
         id: "01_script",
         kind: "script.run",
-        command: argv.length ? argv : ["python", "eval/score.py"],
+        script: scriptPath,
       };
+      if (scriptArgs.length) check.args = scriptArgs;
       if ($("l-v-network").checked) check.allow_network = true;
       checks.push(check);
       const metric = $("l-v-metric").value.trim();
       if (metric) {
         scoring.primary_metric = metric;
-        scoring.direction = $("l-v-direction").value || "maximize";
+        scoring.primary_metric_direction = $("l-v-direction").value || "maximize";
       }
     } else {
       const defaults = { json: "output/result.json", csv: "output/submission.csv", markdown: "output/report.md", file: "output/result.txt" };
@@ -2024,12 +2028,12 @@
           checks.push({ id: `03_key_${idx + 1}`, kind: "json.has_key", path, key });
         });
       } else if (preset === "csv") {
-        if (reqItems.length) checks.push({ id: "02_headers", kind: "csv.headers", path, required: reqItems });
+        if (reqItems.length) checks.push({ id: "02_headers", kind: "csv.headers", path, headers: reqItems });
         const minRowsRaw = Number($("l-v-min-rows").value);
         const minRows = Number.isFinite(minRowsRaw) && minRowsRaw >= 0 && $("l-v-min-rows").value.trim() !== "" ? minRowsRaw : 1;
-        checks.push({ id: "03_min_rows", kind: "csv.min_rows", path, min: minRows });
+        checks.push({ id: "03_row_count", kind: "csv.row_count", path, min: minRows });
       } else if (preset === "markdown") {
-        if (reqItems.length) checks.push({ id: "02_headings", kind: "markdown.headings", path, required: reqItems });
+        if (reqItems.length) checks.push({ id: "02_headings", kind: "markdown.required_headings", path, headings: reqItems });
       }
     }
     const profile = {

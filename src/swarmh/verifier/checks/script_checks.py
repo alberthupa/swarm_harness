@@ -25,6 +25,7 @@ from swarmh.verifier.model import CheckScope, CheckSpec, Finding
 from swarmh.verifier.ports import Subject
 
 _HEX_SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
+_ENV_VAR_NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 _VALID_DIRECTIONS = frozenset({"maximize", "minimize"})
 
 
@@ -140,6 +141,18 @@ class ScriptRunCheck:
                 msg = "script.run parameter 'env' must be a string-to-string mapping"
                 raise ValueError(msg)
             out["env"] = {str(k): str(v) for k, v in sorted(raw_env.items())}
+
+        raw_passthrough = params.get("env_passthrough")
+        if raw_passthrough is not None:
+            if not isinstance(raw_passthrough, (list, tuple)) or not all(
+                isinstance(k, str) and _ENV_VAR_NAME_RE.match(k) for k in raw_passthrough
+            ):
+                msg = (
+                    "script.run parameter 'env_passthrough' must be a list of valid "
+                    "environment variable names"
+                )
+                raise ValueError(msg)
+            out["env_passthrough"] = sorted({str(k) for k in raw_passthrough})
         return out
 
     def evaluate(self, subject: Subject, spec: CheckSpec) -> Finding:
@@ -167,15 +180,15 @@ class ScriptRunCheck:
             str(spec.params["expected_sha256"]) if "expected_sha256" in spec.params else None
         )
         allow_network = bool(spec.params.get("allow_network", False))
+        env_passthrough = tuple(str(k) for k in spec.params.get("env_passthrough", ()))
 
-        res = executor.execute(
-            script,
-            args,
-            env,
-            timeout_s,
-            expected_sha256=expected_sha,
-            allow_network=allow_network,
-        )
+        exec_kwargs: dict[str, Any] = {
+            "expected_sha256": expected_sha,
+            "allow_network": allow_network,
+        }
+        if env_passthrough:
+            exec_kwargs["env_passthrough"] = env_passthrough
+        res = executor.execute(script, args, env, timeout_s, **exec_kwargs)
 
         if res.timed_out:
             return Finding(

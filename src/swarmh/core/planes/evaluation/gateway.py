@@ -273,6 +273,19 @@ def _compute_checkpoint_delta(
     }
 
 
+def _effective_timeout_seconds(
+    clean_ctx: CleanRoomContext | None,
+    profile_dict: Mapping[str, Any] | None,
+) -> float:
+    if clean_ctx is not None:
+        return clean_ctx.timeout_seconds
+    if isinstance(profile_dict, Mapping):
+        limits = profile_dict.get("limits")
+        if isinstance(limits, Mapping) and limits.get("timeout_seconds") is not None:
+            return float(limits["timeout_seconds"])
+    return 30.0
+
+
 @dataclass(frozen=True, slots=True)
 class CleanRoomContext:
     """Clean-room filesystem paths registered for a run's independent artifact evaluation."""
@@ -931,7 +944,7 @@ class EvaluationGateway:
             "protected_paths": list(
                 clean_ctx.protected_paths if clean_ctx is not None else DEFAULT_PROTECTED_PATHS
             ),
-            "timeout_seconds": clean_ctx.timeout_seconds if clean_ctx is not None else 30.0,
+            "timeout_seconds": _effective_timeout_seconds(clean_ctx, profile_dict),
             "at_seq": proj.at_seq + 1,
             "binding_digest": binding_digest,
             "metadata": {"deterministic_binding": binding},
@@ -1203,7 +1216,7 @@ class EvaluationGateway:
                 "protected_paths": list(
                     clean_ctx.protected_paths if clean_ctx is not None else DEFAULT_PROTECTED_PATHS
                 ),
-                "timeout_seconds": clean_ctx.timeout_seconds if clean_ctx is not None else 30.0,
+                "timeout_seconds": _effective_timeout_seconds(clean_ctx, profile_dict),
                 "at_seq": proj.at_seq + 1,
                 "binding_digest": binding_digest,
                 "metadata": {"deterministic_binding": binding},
@@ -1835,7 +1848,10 @@ class EvaluationGateway:
                 "protected_paths": list(
                     clean_ctx.protected_paths if clean_ctx is not None else DEFAULT_PROTECTED_PATHS
                 ),
-                "timeout_seconds": clean_ctx.timeout_seconds if clean_ctx is not None else 30.0,
+                "timeout_seconds": _effective_timeout_seconds(
+                    clean_ctx,
+                    binding.get("profile") if isinstance(binding.get("profile"), Mapping) else None,
+                ),
                 "at_seq": int(pending.get("requested_at_seq", 0)),
                 "binding_digest": str(pending.get("binding_digest", "")),
                 "metadata": {"deterministic_binding": copy.deepcopy(dict(binding))},
@@ -1864,7 +1880,10 @@ class EvaluationGateway:
                 "protected_paths": list(
                     clean_ctx.protected_paths if clean_ctx is not None else DEFAULT_PROTECTED_PATHS
                 ),
-                "timeout_seconds": clean_ctx.timeout_seconds if clean_ctx is not None else 30.0,
+                "timeout_seconds": _effective_timeout_seconds(
+                    clean_ctx,
+                    binding.get("profile") if isinstance(binding.get("profile"), Mapping) else None,
+                ),
                 "at_seq": int(req.get("requested_at_seq", 0)),
                 "binding_digest": str(req.get("binding_digest", "")),
                 "metadata": {"deterministic_binding": copy.deepcopy(dict(binding))},
@@ -1996,7 +2015,10 @@ class EvaluationGateway:
             protected_paths=(
                 clean_ctx.protected_paths if clean_ctx is not None else DEFAULT_PROTECTED_PATHS
             ),
-            timeout_seconds=clean_ctx.timeout_seconds if clean_ctx is not None else 30.0,
+            timeout_seconds=_effective_timeout_seconds(
+                clean_ctx,
+                binding.get("profile") if isinstance(binding.get("profile"), Mapping) else None,
+            ),
             at_seq=event.seq,
         )
         try:
@@ -2059,7 +2081,10 @@ class EvaluationGateway:
             protected_paths=(
                 clean_ctx.protected_paths if clean_ctx is not None else DEFAULT_PROTECTED_PATHS
             ),
-            timeout_seconds=clean_ctx.timeout_seconds if clean_ctx is not None else 30.0,
+            timeout_seconds=_effective_timeout_seconds(
+                clean_ctx,
+                binding.get("profile") if isinstance(binding.get("profile"), Mapping) else None,
+            ),
             at_seq=event.seq,
         )
         try:

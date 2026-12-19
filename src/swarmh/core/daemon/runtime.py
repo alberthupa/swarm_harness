@@ -382,7 +382,7 @@ class SwarmDaemon:
             self._plugin_registry,
             scheduler=self._scheduler,
         )
-        self._lifecycle_manager = LifecycleManager(self._bus)
+        self._lifecycle_manager = LifecycleManager(self._bus, scheduler=self._scheduler)
         self._policy_engine = ControlPolicyEngine(
             self._bus,
             self._plugin_registry,
@@ -631,6 +631,7 @@ class SwarmDaemon:
         self._diagnostics.close()
         self._fork_service.close()
         self._policy_engine.close()
+        self._lifecycle_manager.close()
         self._decision_engine.close()
         self._objective_manager.close()
         self._interaction_engine.close()

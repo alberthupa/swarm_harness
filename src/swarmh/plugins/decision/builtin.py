@@ -446,6 +446,8 @@ class TruthWinsDecisionPlugin(_BaseDecisionPlugin):
         return {
             "type": "object",
             "properties": {
+                "score_key": {"type": "string"},
+                "direction": {"type": "string", "enum": ["maximize", "minimize"]},
                 "min_composite_score": {"type": "number"},
                 "preserve_top_k": {"type": "integer", "minimum": 0},
             },
@@ -465,6 +467,10 @@ class TruthWinsDecisionPlugin(_BaseDecisionPlugin):
         raw_evals = ctx.state.get("evaluators")
         eval_list = list(raw_evals) if isinstance(raw_evals, (list, tuple)) else []
         req_eval_id, req_spec_digest = configured_deterministic_decision_binding(eval_list)
+        score_key = str(config.get("score_key") or "composite").strip() or "composite"
+        direction = (
+            "minimize" if str(config.get("direction", "maximize")) == "minimize" else "maximize"
+        )
         min_score_raw = config.get("min_composite_score")
         min_score = float(min_score_raw) if min_score_raw is not None else None
         preserve_top_k = int(config.get("preserve_top_k", 2))
@@ -500,8 +506,18 @@ class TruthWinsDecisionPlugin(_BaseDecisionPlugin):
             eval_id, composite = found
             if min_score is not None and composite < min_score:
                 continue
-            scores[cid] = composite
-            verified.append((composite, cid, eval_id))
+            rank_val = composite
+            if score_key != "composite":
+                eval_rec = eval_map.get(eval_id)
+                art = eval_rec.get("artifact") if isinstance(eval_rec, Mapping) else None
+                sc_map = art.get("scores") if isinstance(art, Mapping) else None
+                cand_sc = sc_map.get(cid) if isinstance(sc_map, Mapping) else None
+                if isinstance(cand_sc, Mapping):
+                    raw_metric = cand_sc.get(score_key)
+                    if isinstance(raw_metric, (int, float)) and not isinstance(raw_metric, bool):
+                        rank_val = float(raw_metric)
+            scores[cid] = rank_val
+            verified.append((rank_val, cid, eval_id))
 
         if not verified:
             return DecisionResult(
@@ -517,7 +533,8 @@ class TruthWinsDecisionPlugin(_BaseDecisionPlugin):
                 scores=scores,
             )
 
-        verified.sort(key=lambda item: (-item[0], item[1]))
+        sign = 1.0 if direction == "minimize" else -1.0
+        verified.sort(key=lambda item: (sign * item[0], item[1]))
         winner_score, winner_id, winner_eval_id = verified[0]
         runners_up = tuple(cid for _, cid, _ in verified[1 : 1 + preserve_top_k])
         return DecisionResult(
@@ -527,7 +544,7 @@ class TruthWinsDecisionPlugin(_BaseDecisionPlugin):
             preserved_candidate_ids=runners_up,
             rationale=(
                 f"Candidate '{winner_id}' verified by independent evaluation "
-                f"'{winner_eval_id}' (constraints_satisfied=true, composite={winner_score:.4f})"
+                f"'{winner_eval_id}' (constraints_satisfied=true, {score_key}={winner_score:.4f})"
             ),
             verified_by_eval_id=winner_eval_id,
             requires_independent_eval=True,

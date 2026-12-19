@@ -237,7 +237,16 @@ def test_blocked_escalates_immediately_and_recovers_on_unblock(run: _Run) -> Non
     (esc,) = run.events("run.escalated")
     assert "bo" in esc.payload["reason"]
     assert esc.payload["severity"] == "critical"
-    # Blocked is never nudged or re-alerted, however long it lasts.
+    assert run.proj().run_state.status == "paused"
+    # Critical escalation pauses the run; while paused, staleness monitoring does not nudge peers.
+    run.advance(300.0)
+    assert run.health("bo") == [("blocked", "blocked")]
+    assert run.nudges("bo") == []
+    assert run.nudges("ada") == []
+    # Once resumed while bo is still blocked, blocked is never nudged or re-alerted,
+    # whereas the non-blocked idle peer is treated as stalled.
+    reply = run.send("albert", "run.resume", {"reason": "continue"}, kind=ActorKind.USER)
+    assert reply.status is CommandStatus.ACCEPTED, reply.reason
     run.advance(300.0)
     assert run.health("bo") == [("blocked", "blocked")]
     assert run.nudges("bo") == []
