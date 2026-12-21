@@ -50,7 +50,7 @@ jobs:
 
       - name: Upload JUnit test reports
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: test-results-${{ matrix.os }}-py-${{ matrix.python-version }}
           path: test-results/${{ matrix.os }}-py-${{ matrix.python-version }}
@@ -82,7 +82,7 @@ jobs:
         run: uv run task package:smoke
 
       - name: Upload distributions
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: dist-${{ matrix.os }}
           path: dist/
