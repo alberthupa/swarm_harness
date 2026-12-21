@@ -45,7 +45,7 @@ swarmh-mcp = "swarmh.clients.agent_tool:main"
 
 [project.optional-dependencies]
 analytics = [
-    "pyarrow==22.0.0",
+    "pyarrow==26.0.1",
 ]
 
 [dependency-groups]
@@ -54,7 +54,7 @@ dev = [
   "import-linter==2.17",
   "mypy==2.4.1",
   "pre-commit==4.7.0",
-  "pyarrow==22.0.0",
+  "pyarrow==26.0.1",
   "pytest==9.2.0",
   "ruff==0.17.6",
 ]
