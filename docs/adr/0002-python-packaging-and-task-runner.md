@@ -6,7 +6,7 @@
 ## Context
 
 Milestone M0 establishes the repository layout and the single `task check`
-quality gate required by [project.md](../../project.md) §0 and §3. We need
+quality gate required for the repository. We need
 reproducible Python 3.11+ packaging, cross-platform task execution (Linux,
 macOS, Windows), strict static analysis, and zero-dependency domain types.
 
@@ -15,7 +15,7 @@ macOS, Windows), strict static analysis, and zero-dependency domain types.
 1. **`src/` layout:** Place the installable Python package at
    `src/swarm_harness/` with `hatchling` (pinned) as the build backend, while
    preserving the exact subpackage hierarchy from
-   [arch_summary.md](../../arch_summary.md) §15.1 (`core/`, `plugins/`,
+   [architecture overview](../architecture/overview.md) §15.1 (`core/`, `plugins/`,
    `adapters/`, `clients/`).
 2. **Dependency & version pinning:** Use `uv` with exact `==` version pins in
    `pyproject.toml` and a committed `uv.lock`. Keep `core/domain` strictly on

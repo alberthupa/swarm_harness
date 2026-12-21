@@ -251,7 +251,7 @@ can issue one `process` call for run facts and one `artifact` call for all
 bound candidates, skipping empty scopes and combining the replies under
 one checkpoint ID. No worker reads live projections or holds bus credentials.
 
-For each artifact, follow [the clean-room rules in §12](../../arch_summary.md#12-evaluation-plane).
+For each artifact, follow [the clean-room rules in §12](overview.md#12-evaluation-plane).
 Start from the pinned base, apply allowed changes including deletions,
 record edits to protected paths and restore those paths from the base.
 Any protected edit vetoes a pass. Reject traversal, symlinks and unsupported

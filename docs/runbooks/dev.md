@@ -1,8 +1,8 @@
 # Developer Runbook
 
-This runbook covers local setup, running the quality gate, managing progress
-logs, and following the milestone git workflow defined in
-[project.md](../../project.md).
+This runbook covers local setup, running the quality gate, and invoking
+`swarmhd` and its clients from source. For contribution guidelines and PR
+expectations, see [CONTRIBUTING.md](../../CONTRIBUTING.md).
 
 ## Prerequisites
 
@@ -118,25 +118,11 @@ pins which gateway methods and primitive names `app.js` may use, and the page's 
 script, style and handlers. A new read-only gateway method for a client goes in
 `core/daemon/serve.py` as an `ExtensionMethod` plus a `SwarmClient` method.
 
-## Progress logging
+## Git & PR workflow
 
-Create a new milestone log file from [progress/TEMPLATE.md](../../progress/TEMPLATE.md):
-
-```bash
-task progress:new -- M1
-```
-
-Progress files are **append-only**; `task progress:new` refuses to overwrite an
-existing file. Append entries as you complete tasks.
-
-## Git & milestone workflow
-
-1. Create a milestone branch from a green `main`: `git checkout -b m<NN>-<slug>`.
-2. Make small [Conventional Commits](https://www.conventionalcommits.org/)
-   referencing the task ID (e.g. `(M1-T2)`). The pre-commit hook runs
-   `task check:fast` automatically.
-3. Before closing a milestone, verify `task check` is green, update
-   `progress/M<NN>.md` and `project.md` (§2 & §6), commit
-   `docs(progress): close M<NN>`, tag `m<NN>-done` (annotated), merge into `main`
-   with `--no-ff`, and push `main --tags`.
-4. Stop for the independent checker review (`project.md` §7).
+1. Create a feature or fix branch from a green `main`: `git checkout -b feat/<slug>`.
+2. Make small [Conventional Commits](https://www.conventionalcommits.org/). The
+   pre-commit hook runs `task check:fast` automatically.
+3. Verify `task check` is green before opening a pull request. See
+   [CONTRIBUTING.md](../../CONTRIBUTING.md) for architecture boundaries and
+   primitive regeneration steps.

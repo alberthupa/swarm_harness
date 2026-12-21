@@ -7,7 +7,7 @@
 
 Swarm Harness is built iteratively across milestones (M0–M11) by independent
 contributors and agents. Non-trivial choices — selecting libraries, narrowing
-open questions from [arch_summary.md](../../arch_summary.md) §20, or adjusting
+open questions from [architecture overview](../architecture/overview.md) §20, or adjusting
 architectural guards — need durable written rationale so future contributors do
 not relitigate settled decisions or accidentally drift from invariants.
 
@@ -22,8 +22,7 @@ the lightweight Nygard format:
 - **Decision**
 - **Consequences**
 
-Every ADR is linked from the milestone progress log (`progress/M<NN>.md`) in
-which it was made, per [project.md](../../project.md) §5.
+Every ADR is numbered sequentially and stored in `docs/adr/`.
 
 ## Consequences
 

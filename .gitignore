@@ -17,6 +17,7 @@ venv/
 .pytest_cache/
 .mypy_cache/
 .ruff_cache/
+.import_linter_cache/
 .coverage
 htmlcov/
 coverage.xml
@@ -24,6 +25,7 @@ junit.xml
 test-results/
 
 # Local runtime state / databases
+.swarmh/
 *.db
 *.db-journal
 *.db-wal
@@ -32,6 +34,7 @@ test-results/
 # Editor / OS
 .DS_Store
 Thumbs.db
+*:Zone.Identifier
 .vscode/
 .idea/
 *.swp

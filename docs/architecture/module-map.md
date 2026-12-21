@@ -1,7 +1,7 @@
 # Module Map
 
 This document explains how the codebase realizes the hexagonal, event-sourced
-architecture defined in [arch_summary.md](../../arch_summary.md) (§5 and §15).
+architecture defined in [architecture overview](overview.md) (§5 and §15).
 
 ## Package layout (`src/swarm_harness/`)
 

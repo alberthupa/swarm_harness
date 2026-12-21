@@ -3,7 +3,7 @@
 This document describes how `swarm_harness.core.domain` and
 `swarm_harness.core.kernel` realize the primitive contract, authority model,
 command pipeline, and append-only event log from
-[arch_summary.md](../../arch_summary.md) (§3.2, §8, §13.1, §16.2).
+[architecture overview](overview.md) (§3.2, §8, §13.1, §16.2).
 
 ## Pipeline (`core/kernel/bus.py`)
 

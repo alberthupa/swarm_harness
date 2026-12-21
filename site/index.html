@@ -21,9 +21,9 @@
     <section>
       <h2>Install</h2>
       <pre><code>uv tool install "git+https://github.com/alberthupa/swarm_harness@v0.1.0"
-swarm --session fake daemon start --web-port 0
-swarm new "try swarm harness"
-swarm web</code></pre>
+swarmh --session fake daemon start --web-port 0
+swarmh new "try swarm harness"
+swarmh web</code></pre>
       <p>Real runs need <code>hc</code> and the agent harness CLIs you want in the swarm, each
         logged in the usual way. Full steps:
         <a href="https://github.com/alberthupa/swarm_harness/blob/main/docs/runbooks/install.md">install guide</a> ·
@@ -35,7 +35,7 @@ swarm web</code></pre>
     <section>
       <h2>Documentation</h2>
       <ul>
-        <li><a href="https://github.com/alberthupa/swarm_harness/blob/main/arch_summary.md">Architecture</a> — hexagonal, event-sourced core; one command bus; every action is a primitive.</li>
+        <li><a href="https://github.com/alberthupa/swarm_harness/blob/main/docs/architecture/overview.md">Architecture</a> — hexagonal, event-sourced core; one command bus; every action is a primitive.</li>
         <li><a href="https://github.com/alberthupa/swarm_harness/blob/main/docs/reference/primitives.md">Primitive reference</a> — generated from the registry.</li>
         <li><a href="https://github.com/alberthupa/swarm_harness/blob/main/docs/architecture/control-api.md">Control API</a> — JSON-RPC over a local socket or loopback WebSocket; CLI, TUI, web cockpit, operator agent.</li>
         <li><a href="https://github.com/alberthupa/swarm_harness/tree/main/docs/adr">Decision records</a></li>
@@ -45,8 +45,8 @@ swarm web</code></pre>
     <section>
       <h2>Research leaderboard <span class="soon">coming</span></h2>
       <p>A public trajectory explorer fed by run bundles that users choose to export
-        (<code>swarm ledger export</code>) and submit. Comparisons will use
-        <code>swarm bench</code> records: fixed seeds, fixed base commits, independent
+        (<code>swarmh ledger export</code>) and submit. Comparisons will use
+        <code>swarmh bench</code> records: fixed seeds, fixed base commits, independent
         evaluation.</p>
     </section>
 
@@ -54,7 +54,7 @@ swarm web</code></pre>
       <h2>What this site is not</h2>
       <p>This is a static hub. It hosts no user code, runs nothing, and never sees credentials.
         Your swarm runs on your machine; the cockpit is served by your own
-        <code>swarmd</code> on <code>127.0.0.1</code>.</p>
+        <code>swarmhd</code> on <code>127.0.0.1</code>.</p>
     </section>
   </main>
 

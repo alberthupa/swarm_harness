@@ -1,6 +1,6 @@
 # Sessions, `hc` Adapter, Fake Harness, and Harness Drivers
 
-This document describes how Swarm Harness realizes the session substrate and harness driver boundaries defined in [arch_summary.md](../../arch_summary.md) (§5.1, §10.6–§10.8) and [ADR 0005](../adr/0005-session-port-hc-framing-and-codex-driver.md).
+This document describes how Swarm Harness realizes the session substrate and harness driver boundaries defined in [architecture overview](overview.md) (§5.1, §10.6–§10.8) and [ADR 0005](../adr/0005-session-port-hc-framing-and-codex-driver.md).
 
 ## Overview
 

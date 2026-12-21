@@ -7,7 +7,7 @@
 
 Milestone M2 implements durable persistence, five rebuildable projections,
 deterministic replay, and startup crash reconciliation
-([arch_summary.md](../../arch_summary.md) §3.2 rule 6, §8.5, §13.1–§13.4):
+([architecture overview](../architecture/overview.md) §3.2 rule 6, §8.5, §13.1–§13.4):
 
 1. Every accepted change, its events, updated projections, durable idempotency
    record, and pending external effects must commit atomically in **one

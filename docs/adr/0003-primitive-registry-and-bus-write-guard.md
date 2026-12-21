@@ -6,7 +6,7 @@
 ## Context
 
 Milestone M1 establishes the runtime spine required by
-[arch_summary.md](../../arch_summary.md) §8, §13.1, §15, and §16.2:
+[architecture overview](../architecture/overview.md) §8, §13.1, §15, and §16.2:
 
 1. `primitives.yaml` must be the single source of truth for all swarm primitives,
    driving schema validation, typed Python definitions, and future CLI/MCP/TUI

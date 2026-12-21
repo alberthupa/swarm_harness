@@ -105,11 +105,6 @@ tasks:
     cmds:
       - uv run --no-sync python scripts/smoke_install.py dist
 
-  progress:new:
-    desc: "Create a new milestone progress file from template (usage: task progress:new -- M0)"
-    cmds:
-      - uv run --no-sync python scripts/new_progress.py {{.CLI_ARGS}}
-
   primitives:gen:
     desc: Regenerate typed primitive definitions and every client surface from primitives.yaml
     cmds:

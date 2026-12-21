@@ -1,7 +1,7 @@
 # Agent Surface & MCP Architecture
 
 This document describes the architecture of the `swarmh` agent surface implemented from
-[BACKLOG-1-design-minimax-v2.md](../plans/BACKLOG-1-design-minimax-v2.md): authority-projected
+the unified agent surface design: authority-projected
 MCP menus, the `swarmh-mcp` stdio bridge, data-driven tool packs, the 3-slot `SurfaceProfile` +
 shared `SurfaceRenderer`, and the pulled `agent.brief` phase contract.
 

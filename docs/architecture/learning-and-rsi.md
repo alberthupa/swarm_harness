@@ -1,6 +1,6 @@
 # Learning, run history and RSI (M10)
 
-How the code realizes [arch_summary.md](../../arch_summary.md) §13.3 (analytical schema) and
+How the code realizes [architecture overview](overview.md) §13.3 (analytical schema) and
 §13.5 (RSI). The design decisions are in [ADR 0020](../adr/0020-run-ledger-evidence-gated-rsi-and-bench.md).
 
 ## Data flow

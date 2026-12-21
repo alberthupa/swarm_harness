@@ -1,6 +1,6 @@
 # Persistence, Projections, Replay, and Reconciliation
 
-This document explains how M2 realizes [arch_summary.md](../../arch_summary.md)
+This document explains how M2 realizes [architecture overview](overview.md)
 §3.2 rule 6, §8.5, and §13.1–§13.4.
 
 ## Storage port and adapters
