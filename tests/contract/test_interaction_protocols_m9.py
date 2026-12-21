@@ -274,6 +274,50 @@ def test_blackboard_collaboration_requests_smoke_then_exits_only_after_it_passes
     assert _exits(plugin.on_event(ctx, passed)) == []  # exactly once
 
 
+@pytest.mark.contract
+def test_blackboard_collaboration_without_workspace_uses_candidates_and_avoids_tree_tools() -> None:
+    from swarmh.core.domain import AgentDirective
+
+    plugin = BlackboardCollaborationPlugin()
+    st = _state(claims=CLAIMS)
+    ctx = make_plugin_context(st)
+    act_effects = validate_plugin_effects(plugin.on_activate(ctx, {}))
+    directives = [e for e in act_effects if isinstance(e, AgentDirective)]
+    assert directives
+    for d in directives:
+        assert "tree.merge" not in d.text
+        assert "candidate_publish" in d.text
+
+    brief = plugin.brief_for(ctx, "ada", {})
+    assert "tree_merge" not in brief["required_outputs"]
+    assert "candidate_publish" in brief["required_outputs"]
+    assert "tree_merge" not in brief["text"]
+
+    # Partial approval (only bo approved; lead hasn't) does not exit yet.
+    cand_partial = {
+        **_cand("cand-1", "ada"),
+        "current_revision": 1,
+        "approvals": {"bo": {"actor_kind": "swarm_agent", "revision": 1}},
+        "objections": [],
+    }
+    ctx_partial = make_plugin_context(_state(claims=CLAIMS, candidates={"cand-1": cand_partial}))
+    assert _exits(plugin.on_event(ctx_partial, _ev("candidate.approved", {}, actor="bo"))) == []
+
+    # Once all active peers approve with zero objections, phase exit triggers cleanly.
+    cand_approved = {
+        **cand_partial,
+        "approvals": {
+            "bo": {"actor_kind": "swarm_agent", "revision": 1},
+            "lead": {"actor_kind": "swarm_agent", "revision": 1},
+        },
+    }
+    ctx_done = make_plugin_context(_state(claims=CLAIMS, candidates={"cand-1": cand_approved}))
+    exits = _exits(plugin.on_event(ctx_done, _ev("candidate.approved", {}, actor="lead")))
+    assert len(exits) == 1
+    assert exits[0].payload["reason"] == "blackboard_candidates_approved"
+    assert exits[0].payload["candidate_id"] == "cand-1"
+
+
 # --------------------------------------------------------------------------- negotiation
 @pytest.mark.contract
 def test_negotiation_reaches_compromise_on_latest_accept_stances() -> None:

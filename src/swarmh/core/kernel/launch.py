@@ -387,14 +387,15 @@ class SessionSpawnEffectDispatcher:
         if session_id is None:
             return
         text = str(effect.payload["text"])
-        wait_until_idle = bool(effect.payload.get("wait_until_idle", True))
+        wait_until_idle = bool(effect.payload.get("wait_until_idle", False))
         force = bool(effect.payload.get("force", False))
-        self._session_port.send(
-            session_id,
-            text,
-            wait_until_idle=wait_until_idle,
-            force=force,
-        )
+        with contextlib.suppress(SessionNotFoundError):
+            self._session_port.send(
+                session_id,
+                text,
+                wait_until_idle=wait_until_idle,
+                force=force,
+            )
 
     def _dispatch_interrupt(self, effect: PendingEffect) -> None:
         agent_id = str(effect.payload.get("agent_id", effect.target_id))
@@ -405,7 +406,8 @@ class SessionSpawnEffectDispatcher:
         )
         if session_id is None:
             return
-        self._session_port.interrupt(session_id)
+        with contextlib.suppress(SessionNotFoundError):
+            self._session_port.interrupt(session_id)
 
 
 class ReportPersistEffectDispatcher:

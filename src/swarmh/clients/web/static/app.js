@@ -20,6 +20,7 @@
   const EVENT_RENDER = 300; // rows drawn at once in the events view
   const SNAPSHOT_MIN_MS = 250; // coalesce: at most one snapshot per frame window
   const RUNS_POLL_MS = 10000;
+  const RPC_TIMEOUT_MS = 30000;
   const TOAST_MS = 7000;
   const TOKEN_KEY = "swarm.token";
   const OPEN_KEY = "swarm.openRuns";
@@ -75,7 +76,10 @@
         ws.onopen = () => { this.onState("open"); resolve(); };
         ws.onerror = () => reject(new Error("WebSocket error"));
         ws.onclose = () => {
-          for (const { reject: fail } of this.pending.values()) fail(new Error("connection closed"));
+          for (const { reject: fail, timer } of this.pending.values()) {
+            clearTimeout(timer);
+            fail(new Error("connection closed"));
+          }
           this.pending.clear();
           this.onState("closed");
         };
@@ -92,6 +96,7 @@
         const waiter = this.pending.get(message.id);
         if (!waiter) return;
         this.pending.delete(message.id);
+        clearTimeout(waiter.timer);
         if (message.error) waiter.reject(Object.assign(new Error(message.error.message), message.error));
         else waiter.resolve(message.result);
         return;
@@ -99,14 +104,18 @@
       if (message.method === "events.event") this.onEvent(message.params);
     }
 
-    call(method, params = {}) {
+    call(method, params = {}, timeoutMs = RPC_TIMEOUT_MS) {
       return new Promise((resolve, reject) => {
         if (!this.ready) {
           reject(new Error("not connected"));
           return;
         }
         const id = this.nextId++;
-        this.pending.set(id, { resolve, reject });
+        const timer = setTimeout(() => {
+          if (!this.pending.delete(id)) return;
+          reject(new Error(`timeout waiting for '${method}'`));
+        }, timeoutMs);
+        this.pending.set(id, { resolve, reject, timer });
         this.ws.send(JSON.stringify({ jsonrpc: "2.0", id, method, params }));
       });
     }
@@ -148,6 +157,26 @@
     pill.className = `pill pill-${kind}`;
   }
 
+  let reconnectTimer = null;
+  function scheduleReconnect() {
+    if (!view.token || reconnectTimer !== null) return;
+    setConn("reconnecting…", "wait");
+    const delay = view.backoff;
+    view.backoff = Math.min(view.backoff * 2, 8000);
+    reconnectTimer = setTimeout(() => {
+      reconnectTimer = null;
+      connect();
+    }, delay);
+  }
+
+  function showConnecting(title, detail) {
+    if (!$("app").hidden) return;
+    $("login").hidden = true;
+    $("connecting-title").textContent = title;
+    $("connecting-detail").textContent = detail;
+    $("connecting").hidden = false;
+  }
+
   function onConnState(state) {
     if (state === "open") {
       setConn("connected", "on");
@@ -159,9 +188,8 @@
       setConn("disconnected", "off");
       return;
     }
-    setConn("reconnecting…", "wait");
-    setTimeout(connect, view.backoff);
-    view.backoff = Math.min(view.backoff * 2, 8000);
+    showConnecting("Reconnecting to swarmhd…", "Waiting for the local daemon to come back online.");
+    scheduleReconnect();
   }
 
   let toastTimer = null;
@@ -199,12 +227,19 @@
   }
 
   async function connect() {
+    if (reconnectTimer !== null) {
+      clearTimeout(reconnectTimer);
+      reconnectTimer = null;
+    }
+    showConnecting("Connecting to swarmhd…", "Opening WebSocket connection…");
     try {
       await rpc.open();
+      showConnecting("Connecting to swarmhd…", "Authenticating and loading run state…");
       const hello = await rpc.call("session.hello", { token: view.token });
       $("actor").textContent = `${hello.actor.kind}:${hello.actor.id} · protocol v${hello.protocol_version}`;
       sessionStorage.setItem(TOKEN_KEY, view.token);
       $("login").hidden = true;
+      $("connecting").hidden = true;
       $("app").hidden = false;
       await loadRegistry();
       await refreshRuns();
@@ -217,13 +252,21 @@
         sessionStorage.removeItem(TOKEN_KEY);
         showLogin(err.message);
         if (rpc.ws) rpc.ws.close();
+        return;
       }
-      // otherwise onclose schedules the reconnect
+      const msg = (err && err.message) || String(err || "connection failed");
+      showConnecting("Reconnecting to swarmhd…", `${msg}. Retrying automatically…`);
+      if (rpc.ws && (rpc.ws.readyState === WebSocket.OPEN || rpc.ws.readyState === WebSocket.CONNECTING)) {
+        rpc.ws.close();
+      } else {
+        scheduleReconnect();
+      }
     }
   }
 
   function showLogin(error = "") {
     $("app").hidden = true;
+    $("connecting").hidden = true;
     $("login").hidden = false;
     $("login-error").textContent = error;
   }

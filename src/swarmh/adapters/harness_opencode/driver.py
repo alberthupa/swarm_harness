@@ -47,12 +47,13 @@ def detect_opencode_version(opencode_binary: str = "opencode") -> str:
     try:
         proc = subprocess.run(
             [opencode_binary, "--version"],
+            stdin=subprocess.DEVNULL,
             capture_output=True,
             text=True,
-            timeout=5.0,
+            timeout=3.0,
             check=False,
         )
-    except OSError:
+    except (OSError, subprocess.TimeoutExpired):
         return "unknown"
     if proc.returncode != 0:
         return "unknown"

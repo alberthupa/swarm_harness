@@ -170,3 +170,49 @@ def test_real_hc_subscribe_ordered_and_scoped_by_run(
 @pytest.mark.e2e
 def test_real_hc_capability_descriptor_populated(real_hc_ctx: SessionConformanceContext) -> None:
     assert_capability_descriptor_populated(real_hc_ctx)
+
+
+@pytest.mark.e2e
+def test_real_hc_subscribe_delivers_working_and_idle_status_events(
+    real_hc_ctx: SessionConformanceContext,
+) -> None:
+    import threading
+
+    from swarmh.core.domain import SessionEventKind, SessionState
+
+    run_id = RunId("run_real_hc_status_stream")
+    sub = real_hc_ctx.port.subscribe(run_id)
+    seen_states: list[SessionState] = []
+    done = threading.Event()
+
+    def _consume() -> None:
+        try:
+            for ev in sub:
+                if ev.kind is SessionEventKind.STATUS and ev.state is not None:
+                    seen_states.append(ev.state)
+                    if SessionState.WORKING in seen_states and SessionState.IDLE in seen_states:
+                        done.set()
+                        break
+        except Exception:
+            done.set()
+
+    consumer = threading.Thread(target=_consume, daemon=True)
+    consumer.start()
+    sid = real_hc_ctx.port.spawn(real_hc_ctx.make_working_spec(run_id, "status_agent"))
+    try:
+        from tests.contract.session_conformance import wait_until
+
+        assert wait_until(
+            lambda: SessionState.WORKING in seen_states,
+            timeout_s=real_hc_ctx.wait_for_state_timeout_s,
+        ), f"Expected WORKING status event from hc subscribe, saw {seen_states}"
+        real_hc_ctx.release_working_session(sid)
+        assert done.wait(timeout=real_hc_ctx.wait_for_state_timeout_s), (
+            f"Expected IDLE status event after release, saw {seen_states}"
+        )
+        assert SessionState.WORKING in seen_states
+        assert SessionState.IDLE in seen_states
+    finally:
+        sub.close()
+        consumer.join(timeout=2.0)
+        real_hc_ctx.port.stop(sid, remove=True)

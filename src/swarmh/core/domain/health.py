@@ -162,7 +162,7 @@ class StalenessThresholds:
     watch_interval_s: float = 30.0
     idle_no_progress_s: float = 300.0
     working_no_progress_s: float = 900.0
-    no_liveness_s: float = 600.0
+    no_liveness_s: float = 1200.0
     token_burn_without_progress: int = 200_000
     repeated_output_count: int = 3
     phase_grace_s: float = 60.0

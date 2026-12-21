@@ -51,12 +51,13 @@ def detect_claude_version(claude_binary: str = "claude") -> str:
     try:
         proc = subprocess.run(
             [claude_binary, "--version"],
+            stdin=subprocess.DEVNULL,
             capture_output=True,
             text=True,
-            timeout=5.0,
+            timeout=3.0,
             check=False,
         )
-    except OSError:
+    except (OSError, subprocess.TimeoutExpired):
         return "unknown"
     if proc.returncode != 0:
         return "unknown"

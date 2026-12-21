@@ -236,3 +236,27 @@ def test_hc_unavailable_translates_to_not_ready_and_health_watch_is_not_phase_ti
     )
     assert _is_deadline_event(health_tick) is False
     assert _is_deadline_event(phase_timeout) is True
+
+
+@pytest.mark.unit
+def test_harness_version_detectors_return_unknown_on_timeout(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import subprocess
+
+    from swarmh.adapters.harness_agy.driver import detect_agy_version
+    from swarmh.adapters.harness_claude.driver import detect_claude_version
+    from swarmh.adapters.harness_codex.driver import detect_codex_version
+    from swarmh.adapters.harness_opencode.driver import detect_opencode_version
+    from swarmh.adapters.harness_pi.driver import detect_pi_version
+
+    def _timeout(*args: object, **kwargs: object) -> object:
+        del args, kwargs
+        raise subprocess.TimeoutExpired(cmd=["bin", "--version"], timeout=3.0)
+
+    monkeypatch.setattr(subprocess, "run", _timeout)
+    assert detect_codex_version("codex") == "unknown"
+    assert detect_claude_version("claude") == "unknown"
+    assert detect_agy_version("agy") == "unknown"
+    assert detect_opencode_version("opencode") == "unknown"
+    assert detect_pi_version("pi") == "unknown"

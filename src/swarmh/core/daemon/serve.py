@@ -11,6 +11,7 @@ from a client-supplied field).
 from __future__ import annotations
 
 import argparse
+import concurrent.futures
 import contextlib
 import os
 import re
@@ -137,13 +138,19 @@ def _build_drivers(session: str) -> dict[str, HarnessDriverPort]:
             **{name: FakeHarnessDriver(name) for name in _KNOWN_HARNESSES},
             "fake": FakeHarnessDriver("fake"),
         }
-    return {
-        "codex": CodexHarnessDriver(),
-        "claude": ClaudeHarnessDriver(),
-        "agy": AgyHarnessDriver(),
-        "opencode": OpenCodeHarnessDriver(),
-        "pi": PiHarnessDriver(),
+    factories: dict[str, Any] = {
+        "codex": CodexHarnessDriver,
+        "claude": ClaudeHarnessDriver,
+        "agy": AgyHarnessDriver,
+        "opencode": OpenCodeHarnessDriver,
+        "pi": PiHarnessDriver,
     }
+    # Probe all harness binaries concurrently so slow `--version` calls never stack serially.
+    with concurrent.futures.ThreadPoolExecutor(
+        max_workers=len(factories), thread_name_prefix="swarmhd-driver"
+    ) as pool:
+        futures = {name: pool.submit(factory) for name, factory in factories.items()}
+        return {name: fut.result() for name, fut in futures.items()}
 
 
 def _build_evaluators(
@@ -607,7 +614,14 @@ class LocalSwarmd:
             wait = scheduler.seconds_until_next_timer()
             self._stop.wait(_TICK_SECONDS if wait is None else min(wait, _TICK_SECONDS))
             with self.gateway.runtime_lock:
-                scheduler.tick()
+                try:
+                    scheduler.tick()
+                except Exception as exc:
+                    print(
+                        f"swarmhd: scheduler tick error (continuing): {type(exc).__name__}: {exc}",
+                        file=sys.stderr,
+                        flush=True,
+                    )
 
     def stop(self) -> None:
         self._stop.set()

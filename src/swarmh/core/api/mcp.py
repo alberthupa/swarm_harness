@@ -170,9 +170,24 @@ class McpMapping:
         """Authority-projected tool menu for `actor` (BACKLOG-1 §0, §G.1).
 
         Delegates strictly to `CommandBus.authorize_spec` -> `AuthorityGuard.authorize`.
+        When scoped to a specific run with no initialized git-forest workspace, `tree.*` and
+        workspace-mutating `workspace.*` tools are omitted for swarm agents so they don't hit
+        `workspace_not_initialized` rejections.
         """
+        hide_workspace_tools = False
+        if run_id is not None and actor.kind is ActorKind.SWARM_AGENT:
+            gateway.bus.ensure_hydrated(run_id)
+            ws = gateway.bus.state_store.projections(run_id).workspace
+            hide_workspace_tools = ws.base_sha is None and not ws.trees
+
         out: list[dict[str, Any]] = []
         for prim_name in sorted(self._by_tool.values()):
+            if (
+                hide_workspace_tools
+                and prim_name.startswith(("tree.", "workspace."))
+                and prim_name != "workspace.init"
+            ):
+                continue
             spec = self._registry.require(prim_name)
             decision = gateway.bus.authorize_spec(run_id, actor, spec)
             if decision.outcome is AuthOutcome.ALLOW:
@@ -252,6 +267,11 @@ class McpMapping:
         for key in ("justification", "expected_revision"):
             if arguments.get(key) is not None:
                 envelope[key] = arguments[key]
+        raw_idem = params.get("idempotency_key")
+        if raw_idem is None:
+            raw_idem = arguments.get("idempotency_key")
+        if raw_idem is not None and str(raw_idem).strip():
+            envelope["idempotency_key"] = str(raw_idem).strip()
         try:
             reply = gateway.submit(conn, envelope)
         except MethodError as exc:

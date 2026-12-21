@@ -16,6 +16,7 @@ from swarmh.core.domain import (
     PluginContext,
     RunId,
     TreeKind,
+    resolve_revision_stances,
 )
 from swarmh.plugins.interaction._base import (
     InteractionProtocolBase,
@@ -376,7 +377,15 @@ class BlackboardCollaborationPlugin(InteractionProtocolBase):
         "integration_tree": {"type": "string"},
         "min_claims": {"type": "integer", "minimum": 1},
     }
-    trigger_events = frozenset({"blackboard.claimed", "tree.merged", "evaluation.completed"})
+    trigger_events = frozenset(
+        {
+            "blackboard.claimed",
+            "tree.merged",
+            "evaluation.completed",
+            "candidate.published",
+            "candidate.approved",
+        }
+    )
 
     def __init__(self) -> None:
         super().__init__()
@@ -385,7 +394,12 @@ class BlackboardCollaborationPlugin(InteractionProtocolBase):
         self._smoke_passed_seq: dict[RunId, int] = {}
         self._smoke_requested_for: dict[RunId, int] = {}
 
+    @staticmethod
+    def _has_workspace(state: Mapping[str, Any]) -> bool:
+        return bool(state.get("workspace_initialized")) or bool(mapping(state, "trees"))
+
     def resolve_config(self, state: Mapping[str, Any], config: Mapping[str, Any]) -> dict[str, Any]:
+        has_workspace = self._has_workspace(state)
         integration = config.get("integration_tree")
         if integration is None:
             ints = sorted(
@@ -397,10 +411,19 @@ class BlackboardCollaborationPlugin(InteractionProtocolBase):
         return {
             "integration_tree": str(integration),
             "min_claims": int(config.get("min_claims", 1)),
+            "has_workspace": has_workspace,
         }
 
     def directive(self, agent_id: str, aim: str, cfg: Mapping[str, Any]) -> str:
         _ = agent_id
+        if not cfg.get("has_workspace", True):
+            return (
+                f"Collaborate on '{aim}' through the blackboard: claim a work item with "
+                "`blackboard_claim`, coordinate via `blackboard_post`, and publish or revise "
+                "your deliverable with `candidate_publish` (no git-forest workspace is "
+                "initialized for this run; work in the shared directory and review peers via "
+                "`candidate_approve` / `candidate_object`)."
+            )
         return (
             f"Collaborate on '{aim}' through the blackboard: claim a work item with "
             "`blackboard.claim`, commit it in your tree, and merge it into the integration tree "
@@ -412,12 +435,27 @@ class BlackboardCollaborationPlugin(InteractionProtocolBase):
         self, ctx: PluginContext, agent_id: str, config: Mapping[str, Any]
     ) -> dict[str, Any]:
         cfg = self._configs.get(ctx.run_id) or self.resolve_config(ctx.state, config)
+        has_workspace = self._has_workspace(ctx.state)
         claims = mapping(ctx.state, "claims")
         my_claims = sorted(
             str(k)
             for k, v in claims.items()
             if isinstance(v, Mapping) and str(v.get("claimer_id")) == agent_id
         )
+        if not has_workspace:
+            lines = [
+                "Phase: blackboard_collaboration "
+                "(shared working directory; no git-forest workspace).",
+                f"Your claims: {', '.join(my_claims) or '(none)'}.",
+                "Claim a work item with `blackboard_claim`, coordinate via `blackboard_post`, "
+                "and publish or revise your deliverable via `candidate_publish` (review peers "
+                "with `candidate_approve` / `candidate_object`), then end your turn.",
+            ]
+            return {
+                "protocol": self.id,
+                "required_outputs": ["blackboard_claim", "candidate_publish"],
+                "text": "\n".join(lines),
+            }
         lines = [
             f"Phase: blackboard_collaboration (integration tree: '{cfg['integration_tree']}').",
             f"Your claims: {', '.join(my_claims) or '(none)'}.",
@@ -449,6 +487,32 @@ class BlackboardCollaborationPlugin(InteractionProtocolBase):
 
     def evaluate(self, ctx: PluginContext, event: Event, cfg: Mapping[str, Any]) -> Outcome | None:
         rid = ctx.run_id
+        claims = mapping(ctx.state, "claims")
+        if not self._has_workspace(ctx.state):
+            if len(claims) < int(cfg["min_claims"]):
+                return None
+            agents = active_agents(ctx.state)
+            candidates = mapping(ctx.state, "candidates")
+            for cid, raw_cand in sorted(candidates.items()):
+                if not isinstance(raw_cand, Mapping):
+                    continue
+                author = str(raw_cand.get("author_id", ""))
+                stances = resolve_revision_stances(raw_cand)
+                if stances.objectors:
+                    continue
+                peers = [a for a in agents if a != author]
+                if not peers or all(p in stances.approvers for p in peers):
+                    return (
+                        "blackboard_candidates_approved",
+                        {
+                            "candidate_id": str(cid),
+                            "claims": sorted(str(k) for k in claims),
+                            "approvers": sorted(stances.approvers),
+                        },
+                        (),
+                    )
+            return None
+
         if (
             event.type == "tree.merged"
             and str(event.payload.get("tree_id")) == cfg["integration_tree"]
@@ -461,7 +525,6 @@ class BlackboardCollaborationPlugin(InteractionProtocolBase):
         elif event.type == "evaluation.completed" and _smoke_passed(event.payload):
             self._smoke_passed_seq[rid] = event.seq
 
-        claims = mapping(ctx.state, "claims")
         claimers = sorted(
             {str(c.get("claimer_id")) for c in claims.values() if isinstance(c, Mapping)}
         )

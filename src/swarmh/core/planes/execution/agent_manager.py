@@ -867,7 +867,9 @@ class AgentManager:
                 payload={
                     **base,
                     "text": prompt,
-                    "wait_until_idle": not interrupt,
+                    # Never block the daemon's runtime_lock waiting for an active turn to finish;
+                    # the session adapter queues turn-gated delivery asynchronously when working.
+                    "wait_until_idle": False,
                     "force": interrupt,
                 },
                 supports_dedup=False,

@@ -69,12 +69,13 @@ def detect_codex_version(codex_binary: str = "codex") -> str:
     try:
         proc = subprocess.run(
             [codex_binary, "--version"],
+            stdin=subprocess.DEVNULL,
             capture_output=True,
             text=True,
-            timeout=5.0,
+            timeout=3.0,
             check=False,
         )
-    except OSError:
+    except (OSError, subprocess.TimeoutExpired):
         return "unknown"
     text = (proc.stdout or proc.stderr or "").strip()
     if not text:

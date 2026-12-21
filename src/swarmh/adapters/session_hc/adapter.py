@@ -187,11 +187,15 @@ def _translate_hc_notification(run_id: RunId, raw: Mapping[str, Any]) -> Session
         state = st.state if st is not None else SessionState.STARTING
         turn = st.turn if st is not None else 0
     elif kind is SessionEventKind.STATUS:
-        raw_state = data_map.get("state")
+        raw_status = data_map.get("status")
+        status_obj = raw_status if isinstance(raw_status, Mapping) else data_map
+        raw_state = status_obj.get("state")
         if raw_state is not None:
             state = _HC_STATUS_TO_STATE.get(str(raw_state).lower(), SessionState.IDLE)
-        if data_map.get("kind") is not None:
-            blocked_kind = str(data_map["kind"])
+        if status_obj.get("kind") is not None:
+            blocked_kind = str(status_obj["kind"])
+        if status_obj.get("msg") is not None and "message" not in data_map:
+            data_map["message"] = str(status_obj["msg"])
     elif kind is SessionEventKind.TURN:
         if data_map.get("turn") is not None:
             turn = int(data_map["turn"])

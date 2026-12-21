@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 
 from swarmh.core.api import ControlGateway, McpMapping, tool_name
@@ -86,3 +88,56 @@ def test_tools_for_respects_run_locks_and_permission_overrides() -> None:
     )
     after_lock = {t["name"] for t in mcp.tools_for(gw, agent, run_id=run_id)}
     assert "topology_reconfigure" not in after_lock
+
+
+@pytest.mark.unit
+def test_tools_for_hides_workspace_and_tree_tools_until_workspace_initialized(
+    tmp_path: Path,
+) -> None:
+    from swarmh.adapters.workspace_fake import FakeWorkspaceAdapter
+    from swarmh.core.planes.execution import WorkspaceManager
+
+    bus, gw = _make_gateway()
+    ws_adapter = FakeWorkspaceAdapter(tmp_path / "ws")
+    ws_mgr = WorkspaceManager(bus, ws_adapter)
+    bus.set_effect_dispatcher(ws_mgr.effect_dispatcher)
+
+    run_id = RunId("run_ws_menu")
+    user = Actor(kind=ActorKind.USER, id="user")
+    agent = Actor(kind=ActorKind.SWARM_AGENT, id="ada")
+    bus.dispatch(
+        {
+            "envelope_id": "env_ws_1",
+            "command_id": "cmd_ws_1",
+            "run_id": str(run_id),
+            "actor": user.to_dict(),
+            "mode": "command",
+            "primitive": "run.create",
+            "params": {"aim": "doc run without workspace", "approval_mode": "autonomous"},
+        }
+    )
+
+    mcp = McpMapping(bus.registry)
+    no_ws_tools = {t["name"] for t in mcp.tools_for(gw, agent, run_id=run_id)}
+    assert not any(name.startswith(("tree_", "workspace_")) for name in no_ws_tools)
+    assert {"candidate_publish", "blackboard_post", "blackboard_claim"} <= no_ws_tools
+
+    # Initializing a git-forest workspace makes tree_* / workspace_* tools available to agents.
+    src_dir = tmp_path / "src_repo"
+    src_dir.mkdir(parents=True, exist_ok=True)
+    (src_dir / "README.md").write_text("hello\n", encoding="utf-8")
+    reply = bus.dispatch(
+        {
+            "envelope_id": "env_ws_2",
+            "command_id": "cmd_ws_2",
+            "run_id": str(run_id),
+            "actor": user.to_dict(),
+            "mode": "command",
+            "primitive": "workspace.init",
+            "params": {"source": str(src_dir)},
+        }
+    )
+    assert reply.status.value == "accepted"
+
+    with_ws_tools = {t["name"] for t in mcp.tools_for(gw, agent, run_id=run_id)}
+    assert {"workspace_isolate", "tree_commit", "tree_merge", "tree_diff"} <= with_ws_tools

@@ -48,12 +48,13 @@ def detect_pi_version(pi_binary: str = "pi") -> str:
     try:
         proc = subprocess.run(
             [pi_binary, "--version"],
+            stdin=subprocess.DEVNULL,
             capture_output=True,
             text=True,
-            timeout=5.0,
+            timeout=3.0,
             check=False,
         )
-    except OSError:
+    except (OSError, subprocess.TimeoutExpired):
         return "unknown"
     if proc.returncode != 0:
         return "unknown"

@@ -123,6 +123,7 @@ def _build_plugin_state_view(proj: RunProjectionSet) -> dict[str, Any]:
         # Read-only workspace + evaluation views for protocols whose completion depends on
         # integration commits or smoke checks (blackboard collaboration, M9-T2).
         "trees": {tid: dict(t) for tid, t in proj.workspace.trees.items()},
+        "workspace_initialized": proj.workspace.base_sha is not None or bool(proj.workspace.trees),
         "evaluations": {eid: dict(rec) for eid, rec in proj.evaluation.results.items()},
     }
 
