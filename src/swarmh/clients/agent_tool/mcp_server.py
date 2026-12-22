@@ -133,6 +133,7 @@ class AgentMcpServer:
         self._reconnect = reconnect
         self._max_attempts = max(1, int(max_attempts))
         self._retry_backoff_s = max(0.0, float(retry_backoff_s))
+        self.tool_calls = 0
 
     def _replace_client(self) -> None:
         if self._reconnect is None:
@@ -178,12 +179,14 @@ class AgentMcpServer:
         assert last_error is not None
         raise last_error
 
-    def _fetch_brief(self, *, suppress_errors: bool = True) -> dict[str, Any] | None:
+    def _fetch_brief(
+        self, *, suppress_errors: bool = True, metered: bool = False
+    ) -> dict[str, Any] | None:
         try:
-            res = self._call_daemon(
-                "agent.brief",
-                {"run_id": self.run_id, "agent_id": self.agent_id},
-            )
+            params: dict[str, Any] = {"run_id": self.run_id, "agent_id": self.agent_id}
+            if metered:
+                params["metered"] = True
+            res = self._call_daemon("agent.brief", params)
             return dict(res) if isinstance(res, Mapping) else None
         except RpcError as exc:
             if suppress_errors or exc.code == METHOD_NOT_FOUND:
@@ -278,8 +281,9 @@ class AgentMcpServer:
         return None
 
     def _call_tool(self, name: str, arguments: dict[str, Any]) -> dict[str, Any]:
+        self.tool_calls += 1
         if name == BRIEF_TOOL_NAME:
-            brief = self._fetch_brief(suppress_errors=False)
+            brief = self._fetch_brief(suppress_errors=False, metered=True)
             if brief is None:
                 return _text_result(
                     {"error": "agent.brief is not available on this daemon"},

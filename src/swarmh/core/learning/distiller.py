@@ -237,7 +237,7 @@ def _priors(
 
 
 def _competence(category: str, entries: Sequence[RunLedgerEntry]) -> tuple[CompetenceRow, ...]:
-    acc: dict[tuple[str, str], dict[str, float]] = defaultdict(
+    acc: dict[tuple[str, str, str], dict[str, float]] = defaultdict(
         lambda: {
             "runs": 0,
             "candidates": 0,
@@ -249,14 +249,15 @@ def _competence(category: str, entries: Sequence[RunLedgerEntry]) -> tuple[Compe
         }
     )
     for entry in entries:
-        seen: set[tuple[str, str]] = set()
+        seen: set[tuple[str, str, str]] = set()
         for pr in entry.pairings:
-            key = (pr.harness_id, pr.model_id)
+            effort = pr.effort_tier if pr.effort_tier not in (None, "") else "default"
+            key = (pr.harness_id, pr.model_id, effort)
             a = acc[key]
             a["candidates"] += pr.candidates_submitted
             a["tokens"] += pr.tokens_used
             a["cost"] = _r(a["cost"] + pr.cost_usd)
-            if key in seen:  # runs/score count once per run per (harness, model)
+            if key in seen:  # runs/score count once per run per (harness, model, effort)
                 continue
             seen.add(key)
             a["runs"] += 1
@@ -265,13 +266,15 @@ def _competence(category: str, entries: Sequence[RunLedgerEntry]) -> tuple[Compe
                 a["verified_runs"] += 1
                 a["score_sum"] += float(entry.run.final_best_score or 0.0)
         winners = {
-            (pr.harness_id, pr.model_id) for pr in entry.pairings if pr.contributed_to_winner
+            (pr.harness_id, pr.model_id, pr.effort_tier or "default")
+            for pr in entry.pairings
+            if pr.contributed_to_winner
         }
         if entry.run.passed:
             for key in winners:
                 acc[key]["wins"] += 1
     rows: list[CompetenceRow] = []
-    for (harness, model), a in sorted(acc.items()):
+    for (harness, model, effort), a in sorted(acc.items()):
         runs = int(a["runs"])
         vruns = int(a["verified_runs"])
         rows.append(
@@ -279,6 +282,7 @@ def _competence(category: str, entries: Sequence[RunLedgerEntry]) -> tuple[Compe
                 task_category=category,
                 harness_id=harness,
                 model_id=model,
+                effort_tier=effort,
                 runs=runs,
                 candidates=int(a["candidates"]),
                 verified_runs=vruns,

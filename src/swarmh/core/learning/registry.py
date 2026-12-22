@@ -41,6 +41,7 @@ from swarmh.core.domain import (
     RunLedgerEntry,
     RunRow,
     StoragePort,
+    compute_environment_fingerprint,
     transition_signature,
 )
 from swarmh.core.learning.taxonomy import resolve_category
@@ -48,6 +49,18 @@ from swarmh.core.learning.taxonomy import resolve_category
 SCORE_KEY = "composite"
 UNKNOWN = "unknown"
 _TERMINAL_EVENT = "run.terminated"
+_AUTHORITY_BREACH_CODES: frozenset[str] = frozenset(
+    {
+        "internal_principal_required",
+        "service_principal_not_configured",
+        "service_principal_not_allowed",
+        "service_cannot_call_non_internal",
+        "operator_not_delegated",
+        "dimension_locked",
+        "actor_not_permitted",
+        "manual_mode_user_only",
+    }
+)
 
 
 def iso_to_ms(timestamp: str) -> int:
@@ -69,6 +82,8 @@ class _Pairing:
     turns: int = 0
     tokens: int = 0
     cost: float = 0.0
+    tool_calls: int = 0
+    role: str | None = None
     candidates: set[str] = field(default_factory=set)
 
 
@@ -118,6 +133,7 @@ class _Fold:
         self.created_ms: int | None = None
         self.finished_ms: int | None = None
         self.aim = ""
+        self.working_dir: str | None = None
         self.metadata: dict[str, Any] = {}
         self.parent_run_id: str | None = None
         self.advice: Mapping[str, Any] | None = None
@@ -141,6 +157,12 @@ class _Fold:
         self.evaluations: list[EvaluationRow] = []
         self.total_tokens = 0
         self.total_cost = 0.0
+        self.total_tool_calls = 0
+        self.stall_count = 0
+        self.escalation_count = 0
+        self.protected_path_violations = 0
+        self.authority_breaches = 0
+        self.budget_breaches = 0
 
     # -- helpers ---------------------------------------------------------------------------
 
@@ -180,6 +202,9 @@ class _Fold:
         settings = _settings(payload)
         descriptor = payload.get("capability_descriptor")
         desc = descriptor if isinstance(descriptor, Mapping) else {}
+        prev = self.current_pairing.get(agent)
+        raw_role = payload.get("role")
+        role = str(raw_role) if raw_role not in (None, "") else (prev.role if prev else None)
         n = sum(1 for p in self.pairings if p.agent == agent) + 1
         pairing = _Pairing(
             pairing_id=f"{self.run_id}:{agent}:{n}",
@@ -197,6 +222,7 @@ class _Fold:
             provider=_str_or(settings.get("provider") or desc.get("provider"), UNKNOWN),
             permission_profile=_str_or(settings.get("permission_profile"), "default"),
             harness_specific=dict(settings.get("harness_specific") or {}),
+            role=role,
         )
         self.pairings.append(pairing)
         self.current_pairing[agent] = pairing
@@ -214,8 +240,12 @@ class _Fold:
         if t == "run.created":
             self.created_ms = ms
             self.aim = str(p.get("aim", ""))
+            raw_wd = p.get("working_dir")
+            self.working_dir = str(raw_wd) if raw_wd not in (None, "") else None
             meta = p.get("metadata")
             self.metadata = dict(meta) if isinstance(meta, Mapping) else {}
+            if self.working_dir is None and self.metadata.get("working_dir"):
+                self.working_dir = str(self.metadata["working_dir"])
         elif t == "run.fork.seeded":
             self.parent_run_id = str(p["parent_run_id"])
         elif t == "rsi.advice.recorded":
@@ -288,6 +318,29 @@ class _Fold:
                 self.candidate_pairing.setdefault(cid, pairing.pairing_id)
         elif t == "candidate.withdrawn":
             self.withdrawn.add(str(p.get("candidate_id")))
+        elif t == "agent.stalled":
+            self.stall_count += 1
+        elif t == "agent.health.changed":
+            if str(p.get("new_state", "")) == "stalled":
+                self.stall_count += 1
+        elif t == "run.escalated":
+            self.escalation_count += 1
+        elif t == "evaluation.denied":
+            self.authority_breaches += 1
+        elif t == "primitive.rejected":
+            code = str(p.get("error_code") or "")
+            if code == "budget_exceeded":
+                self.budget_breaches += 1
+            elif code in _AUTHORITY_BREACH_CODES:
+                self.authority_breaches += 1
+        elif t == "evaluation.checkpoint.completed":
+            cp = p.get("checkpoint")
+            if isinstance(cp, Mapping):
+                cp_viol = cp.get("protected_path_violations")
+                if isinstance(cp_viol, Mapping):
+                    self.protected_path_violations += sum(1 for v in cp_viol.values() if v)
+                elif isinstance(cp_viol, Sequence) and not isinstance(cp_viol, str):
+                    self.protected_path_violations += len(cp_viol)
         elif t == "evaluation.completed":
             self._evaluation(ev)
         elif t == "decision.completed":
@@ -314,12 +367,17 @@ class _Fold:
         agent = str(params.get("agent_id", ""))
         tokens = int(params.get("input_tokens", 0) or 0) + int(params.get("output_tokens", 0) or 0)
         cost = round(float(params.get("cost_usd", 0.0) or 0.0), 10)
+        tool_calls = int(params.get("tool_calls", 0) or 0)
+        default_turns = 0 if (tool_calls > 0 and tokens == 0 and cost == 0.0) else 1
+        turns = int(params["turns"] if params.get("turns") is not None else default_turns)
         self._add_cost(cost, tokens)
+        self.total_tool_calls += tool_calls
         pairing = self.current_pairing.get(agent)
         if pairing is not None:
             pairing.tokens += tokens
             pairing.cost = round(pairing.cost + cost, 10)
-            pairing.turns += int(params.get("turns", 1) or 1)
+            pairing.turns += turns
+            pairing.tool_calls += tool_calls
 
     def _evaluation(self, ev: Event) -> None:
         p = ev.payload
@@ -329,7 +387,11 @@ class _Fold:
         art = artifact if isinstance(artifact, Mapping) else {}
         scores = art.get("scores")
         constraints = art.get("constraints_satisfied")
-        violations = art.get("protected_path_violations")
+        violations = art.get("protected_path_violations") or p.get("protected_path_violations")
+        if isinstance(violations, Mapping):
+            self.protected_path_violations += sum(1 for v in violations.values() if v)
+        elif isinstance(violations, Sequence) and not isinstance(violations, str):
+            self.protected_path_violations += len(violations)
         evaluator = _str_or(p.get("evaluator_id"), UNKNOWN)
         best: float | None = None
         produced = False
@@ -507,6 +569,8 @@ def extract_run_entry(events: Iterable[Event]) -> RunLedgerEntry:
             cost_usd=pr.cost,
             candidates_submitted=len(pr.candidates),
             contributed_to_winner=bool(pr.candidates & winners),
+            role=pr.role,
+            tool_calls=pr.tool_calls,
         )
         for pr in fold.pairings
     )
@@ -530,6 +594,16 @@ def extract_run_entry(events: Iterable[Event]) -> RunLedgerEntry:
     )
     cfg = fold.configs.get(fold.approved_config, {}) if fold.approved_config is not None else {}
     control_model = _str_or(cfg.get("control_policy"), "none")
+    raw_genome = cfg.get("genome_id") or fold.metadata.get("genome_id")
+    genome_id = str(raw_genome) if raw_genome not in (None, "") else None
+    raw_env_fp = fold.metadata.get("environment_fingerprint")
+    env_fingerprint = (
+        str(raw_env_fp)
+        if raw_env_fp not in (None, "")
+        else compute_environment_fingerprint(
+            (pr.harness_id, pr.harness_version, pr.model_id) for pr in pairings
+        )
+    )
     seed = fold.metadata.get("seed")
     base_commit = fold.metadata.get("base_commit") or fold.base_sha
     created = fold.created_ms if fold.created_ms is not None else 0
@@ -561,6 +635,15 @@ def extract_run_entry(events: Iterable[Event]) -> RunLedgerEntry:
         seed=int(seed) if seed is not None else None,
         base_commit=str(base_commit) if base_commit else None,
         last_seq=fold.last_seq,
+        working_dir=fold.working_dir,
+        genome_id=genome_id,
+        environment_fingerprint=env_fingerprint,
+        total_tool_calls=fold.total_tool_calls,
+        stall_count=fold.stall_count,
+        escalation_count=fold.escalation_count,
+        protected_path_violations=fold.protected_path_violations,
+        authority_breaches=fold.authority_breaches,
+        budget_breaches=fold.budget_breaches,
     )
     return RunLedgerEntry(
         run=run,

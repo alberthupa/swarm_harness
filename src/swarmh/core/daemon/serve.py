@@ -18,7 +18,7 @@ import re
 import signal
 import sys
 import threading
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from importlib import resources
 from pathlib import Path
@@ -45,10 +45,12 @@ from swarmh.adapters.session_fake import FakeSessionAdapter
 from swarmh.adapters.session_hc import HcSessionAdapter
 from swarmh.adapters.storage_sqlite import SqliteLedgerAdapter, SqliteStorageAdapter
 from swarmh.adapters.surface import PackError, PackStore, diagnose_surface
+from swarmh.adapters.user_config import JsonUserConfigAdapter
 from swarmh.adapters.workspace_fake import FakeWorkspaceAdapter
 from swarmh.adapters.workspace_git import GitWorkspaceAdapter
 from swarmh.core.api import ControlGateway, ExtensionMethod, default_principals
 from swarmh.core.daemon.runtime import SwarmDaemon
+from swarmh.core.daemon.telemetry import TelemetrySyncService, parse_neon_sync_flag
 from swarmh.core.domain import (
     Actor,
     ActorKind,
@@ -57,6 +59,7 @@ from swarmh.core.domain import (
     Event,
     HarnessDriverPort,
     HealthCheckerPort,
+    NeonConfig,
     PluginKind,
     RunId,
     SessionEvent,
@@ -65,14 +68,23 @@ from swarmh.core.domain import (
     SessionStatus,
     SnapshotReader,
     StoragePort,
+    TraceSinkPort,
+    UserConfigPort,
     WorkspacePort,
+)
+from swarmh.sdk.paths import (
+    LEDGER_FILENAME,
+    SOCKET_FILENAME,
+    WEB_INFO_FILENAME,
+    resolve_learning_home,
+    resolve_user_config_path,
 )
 from swarmh.sdk.run_config import VALID_PERMISSION_PROFILES, plan_start
 
-SOCKET_NAME = "swarmhd.sock"
+SOCKET_NAME = SOCKET_FILENAME
 #: Written while the loopback web endpoint is up (M11-T1): `{url, ws_url, port, pid}`.
-WEB_INFO_NAME = "web.json"
-LEDGER_NAME = "ledger.db"
+WEB_INFO_NAME = WEB_INFO_FILENAME
+LEDGER_NAME = LEDGER_FILENAME
 #: Ledger methods that write files or rewrite derived tables are user-only.
 _USER_ONLY_LEDGER_METHODS = frozenset({"ledger.export", "ledger.rebuild", "ledger.distill"})
 USER_TOKEN = "user.token"
@@ -85,6 +97,24 @@ _SAFE_TOKEN_RE = re.compile(r"[^A-Za-z0-9._-]+")
 @dataclass(frozen=True, slots=True)
 class DaemonPaths:
     state_dir: Path
+    learning_home: Path | None = None
+    config_path: Path | None = None
+
+    def __post_init__(self) -> None:
+        if self.learning_home is None:
+            object.__setattr__(self, "learning_home", resolve_learning_home())
+        if self.config_path is None:
+            object.__setattr__(self, "config_path", resolve_user_config_path())
+
+    @property
+    def resolved_learning_home(self) -> Path:
+        assert self.learning_home is not None
+        return self.learning_home
+
+    @property
+    def resolved_config_path(self) -> Path:
+        assert self.config_path is not None
+        return self.config_path
 
     @property
     def socket(self) -> Path:
@@ -104,7 +134,19 @@ class DaemonPaths:
 
     @property
     def ledger(self) -> Path:
-        return self.state_dir / LEDGER_NAME
+        return self.resolved_learning_home / LEDGER_NAME
+
+    @property
+    def genomes(self) -> Path:
+        return self.resolved_learning_home / "genomes"
+
+    @property
+    def bundles(self) -> Path:
+        return self.resolved_learning_home / "bundles"
+
+    @property
+    def suites(self) -> Path:
+        return self.resolved_learning_home / "suites"
 
     @property
     def web_info(self) -> Path:
@@ -339,6 +381,8 @@ class LocalSwarmd:
         self,
         state_dir: Path | str,
         *,
+        learning_home: Path | str | None = None,
+        config_path: Path | str | None = None,
         session: str = "fake",
         hc_binary: str = "hc",
         session_port: SessionPort | None = None,
@@ -349,13 +393,26 @@ class LocalSwarmd:
         require_preflight: bool = False,
         extra_principals: Mapping[str, Actor] | None = None,
         web_port: int | None = None,
+        neon_sync: bool | None = None,
+        user_config: UserConfigPort | None = None,
+        trace_sink_factory: Callable[[str, NeonConfig], TraceSinkPort] | None = None,
+        neon_database_url: str | None = None,
     ) -> None:
-        self.paths = DaemonPaths(Path(state_dir).resolve())
+        self.paths = DaemonPaths(
+            Path(state_dir).resolve(),
+            learning_home=resolve_learning_home(learning_home),
+            config_path=resolve_user_config_path(config_path),
+        )
         self._session_mode = session
         self.pack_store = PackStore(self.paths.state_dir)
         user_token, operator_token = ensure_tokens(self.paths)
         self.storage = SqliteStorageAdapter(self.paths.store)
         self.ledger = SqliteLedgerAdapter(self.paths.ledger)
+        self.user_config: UserConfigPort = (
+            user_config
+            if user_config is not None
+            else JsonUserConfigAdapter(self.paths.resolved_config_path)
+        )
 
         effective_drivers = dict(drivers) if drivers is not None else _build_drivers(session)
         effective_session = (
@@ -407,6 +464,22 @@ class LocalSwarmd:
             on_session_spawned=self._on_session_spawned,
             surface_provider=self._build_agent_surface,
         )
+        env_neon_sync = (
+            neon_sync
+            if neon_sync is not None
+            else parse_neon_sync_flag(os.environ.get("SWARMH_NEON_SYNC"))
+        )
+        url_provider = (lambda: neon_database_url) if neon_database_url is not None else None
+        self.telemetry = TelemetrySyncService(
+            bus=self.daemon.bus,
+            ledger=self.ledger,
+            user_config=self.user_config,
+            state_dir=str(self.paths.state_dir),
+            storage=self.storage,
+            env_sync_override=env_neon_sync,
+            database_url_provider=url_provider,
+            sink_factory=trace_sink_factory,
+        )
         learning = self.daemon.learning
         extensions = (
             {
@@ -425,6 +498,9 @@ class LocalSwarmd:
             "pack.list": ExtensionMethod(self._pack_list),
             "pack.add": ExtensionMethod(self._pack_add, user_only=True),
             "surface.doctor": ExtensionMethod(self._surface_doctor, user_only=True),
+            "telemetry.status": ExtensionMethod(self._telemetry_status),
+            "telemetry.configure": ExtensionMethod(self._telemetry_configure, user_only=True),
+            "telemetry.flush": ExtensionMethod(self._telemetry_flush, user_only=True),
         }
         self.gateway = ControlGateway(
             self.daemon.bus,
@@ -517,6 +593,20 @@ class LocalSwarmd:
         return diagnose_surface(
             harness, state_dir=self.paths.state_dir, live=live, timeout_s=timeout_s
         )
+
+    def _telemetry_status(self, params: Mapping[str, Any]) -> dict[str, Any]:
+        """Read-only Neon telemetry sync status (`telemetry.status`, M12, ADR 0024)."""
+        del params
+        return self.telemetry.status()
+
+    def _telemetry_configure(self, params: Mapping[str, Any]) -> dict[str, Any]:
+        """User-only Neon telemetry sync toggle/settings (`telemetry.configure`, M12)."""
+        return self.telemetry.configure(params)
+
+    def _telemetry_flush(self, params: Mapping[str, Any]) -> dict[str, Any]:
+        """User-only synchronous telemetry flush (`telemetry.flush`, M12)."""
+        del params
+        return self.telemetry.flush()
 
     def _build_agent_surface(
         self,
@@ -635,6 +725,7 @@ class LocalSwarmd:
             self.web.close()
         self.server.close()
         self.gateway.close()
+        self.telemetry.close()
         self.daemon.close()
         if self._owns_session_port:
             close_fn = getattr(self._session_port, "close", None)
@@ -648,6 +739,17 @@ class LocalSwarmd:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="swarmhd", description="Swarm Harness daemon")
     parser.add_argument("--state-dir", default=os.environ.get("SWARMH_STATE_DIR", ".swarmh"))
+    parser.add_argument(
+        "--learning-home",
+        default=None,
+        help="global learning home directory (default: $SWARMH_LEARNING_HOME / XDG data dir)",
+    )
+    parser.add_argument(
+        "--neon-sync",
+        choices=("on", "off"),
+        default=None,
+        help="override cloud Neon telemetry sync ('on' or 'off')",
+    )
     parser.add_argument("--session", choices=("hc", "fake"), default="hc")
     parser.add_argument("--hc-binary", default="hc")
     parser.add_argument(
@@ -665,10 +767,12 @@ def main(argv: list[str] | None = None) -> int:
 
     swarmhd = LocalSwarmd(
         args.state_dir,
+        learning_home=args.learning_home,
         session=args.session,
         hc_binary=args.hc_binary,
         require_preflight=args.require_preflight,
         web_port=args.web_port,
+        neon_sync=parse_neon_sync_flag(args.neon_sync),
     )
 
     def _graceful(_sig: int, _frame: FrameType | None) -> None:

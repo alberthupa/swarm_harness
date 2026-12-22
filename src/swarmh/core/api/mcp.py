@@ -245,7 +245,10 @@ class McpMapping:
                     "content": [{"type": "text", "text": "invalid call: missing 'run_id'"}],
                     "isError": True,
                 }
-            snap = gateway._snapshot(RunId(str(raw_run)))
+            run_id = RunId(str(raw_run))
+            snap = gateway._snapshot(run_id)
+            if conn.actor is not None and conn.actor.kind is ActorKind.SWARM_AGENT:
+                gateway.record_agent_tool_call(run_id, conn.actor.id)
             return {
                 "content": [{"type": "text", "text": json.dumps(snap, sort_keys=True)}],
                 "structuredContent": snap,
@@ -279,6 +282,13 @@ class McpMapping:
                 "content": [{"type": "text", "text": f"invalid call: {exc.message}"}],
                 "isError": True,
             }
+        if (
+            conn.actor is not None
+            and conn.actor.kind is ActorKind.SWARM_AGENT
+            and not reply.get("replayed", False)
+            and arguments.get("run_id")
+        ):
+            gateway.record_agent_tool_call(RunId(str(arguments["run_id"])), conn.actor.id)
         return {
             "content": [{"type": "text", "text": json.dumps(reply, sort_keys=True)}],
             "structuredContent": reply,

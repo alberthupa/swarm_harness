@@ -4,11 +4,26 @@ from __future__ import annotations
 
 import sqlite3
 from collections.abc import Iterator
+from pathlib import Path
 from typing import Any
 
 import pytest
 
 from swarmh.adapters.storage_sqlite import SqliteStorageAdapter
+
+
+@pytest.fixture(autouse=True)
+def _isolate_xdg_learning_and_config(
+    tmp_path_factory: pytest.TempPathFactory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Keep tests isolated from the host user's `~/.local/share/swarmh` and `~/.config/swarmh`."""
+    base: Path = tmp_path_factory.mktemp("swarmh-xdg")
+    monkeypatch.setenv("SWARMH_LEARNING_HOME", str(base / "learning"))
+    monkeypatch.setenv("SWARMH_CONFIG_HOME", str(base / "config"))
+    monkeypatch.delenv("SWARMH_CONFIG_PATH", raising=False)
+    monkeypatch.delenv("SWARMH_NEON_SYNC", raising=False)
+
 
 _created: list[SqliteStorageAdapter] = []
 _original_init = SqliteStorageAdapter.__init__

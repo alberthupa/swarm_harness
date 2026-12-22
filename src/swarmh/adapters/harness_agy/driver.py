@@ -26,6 +26,7 @@ from swarmh.core.domain import (
     SessionSpawnSpec,
     TrustLease,
     TrustReconciliationReport,
+    parse_version_output,
 )
 
 AGY_DEFAULT_MODEL = "gemini-4-neon-high"
@@ -61,10 +62,7 @@ def detect_agy_version(agy_binary: str = "agy") -> str:
         return "unknown"
     if proc.returncode != 0:
         return "unknown"
-    text = (proc.stdout or proc.stderr or "").strip()
-    if not text:
-        return "unknown"
-    return text.splitlines()[-1].strip().split()[-1]
+    return parse_version_output(proc.stdout or proc.stderr or "")
 
 
 def build_agy_capability_descriptor(

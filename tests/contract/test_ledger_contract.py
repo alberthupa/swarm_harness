@@ -31,19 +31,24 @@ from swarmh.core.domain import (
     CompetenceRow,
     Distillation,
     EvaluationRow,
+    GenomeRow,
     LedgerPort,
     LessonRow,
+    MetaVerdictRow,
     PairingRow,
     PhaseRow,
     PriorRow,
     PromotionRow,
+    ProposalRow,
     RunLedgerEntry,
     RunRow,
+    StageTransitionRow,
     StorageError,
+    TelemetrySyncCursorRow,
 )
 from swarmh.core.learning import export_ledger
 
-GOLDEN = Path(__file__).resolve().parent / "golden" / "ledger_schema_v1.json"
+GOLDEN = Path(__file__).resolve().parent / "golden" / "ledger_schema_v2.json"
 
 
 def _run(run_id: str, *, category: str = "bugfix", t: int = 0) -> RunLedgerEntry:
@@ -70,6 +75,15 @@ def _run(run_id: str, *, category: str = "bugfix", t: int = 0) -> RunLedgerEntry
         seed=3,
         base_commit=None,
         last_seq=12,
+        working_dir="/tmp/repo",
+        genome_id="genome:builtin_default_v1",
+        environment_fingerprint="env:0123456789abcdef",
+        total_tool_calls=5,
+        stall_count=0,
+        escalation_count=0,
+        protected_path_violations=0,
+        authority_breaches=0,
+        budget_breaches=0,
     )
     return RunLedgerEntry(
         run=run,
@@ -82,7 +96,7 @@ def _run(run_id: str, *, category: str = "bugfix", t: int = 0) -> RunLedgerEntry
                 "1",
                 "p",
                 "m",
-                None,
+                "high",
                 "default",
                 "{}",
                 2,
@@ -90,6 +104,8 @@ def _run(run_id: str, *, category: str = "bugfix", t: int = 0) -> RunLedgerEntry
                 0.125,
                 1,
                 True,
+                "explorer",
+                5,
             ),
         ),
         phases=(
@@ -129,7 +145,68 @@ def _distillation(category: str = "bugfix") -> Distillation:
                 "l1", "r1", category, f"{category}:start->a/b/c", "text", "{}", 0, 0.0, False
             ),
         ),
-        competence=(CompetenceRow(category, "codex", "m", 2, 2, 2, 1, 0.7, 84, 0.25, 0.5),),
+        competence=(CompetenceRow(category, "codex", "m", "high", 2, 2, 2, 1, 0.7, 84, 0.25, 0.5),),
+    )
+
+
+def _populate_v2_tables(ledger: LedgerPort) -> None:
+    ledger.upsert_genome(
+        GenomeRow(
+            genome_id="genome:1111222233334444",
+            parent_genome_id="genome:builtin_default_v1",
+            stage="hypothesis",
+            task_category="bugfix",
+            environment_fingerprint="env:0123456789abcdef",
+            spec_json='{"schema_version":1}',
+            created_at_ms=1000,
+            updated_at_ms=2000,
+        )
+    )
+    ledger.record_proposal(
+        ProposalRow(
+            proposal_id="prop:1",
+            proposer_run_id="r1",
+            genome_id="genome:1111222233334444",
+            parent_genome_id="genome:builtin_default_v1",
+            task_category="bugfix",
+            rationale="reduce tool churn",
+            status="registered",
+            created_at_ms=1500,
+        )
+    )
+    ledger.record_meta_verdict(
+        MetaVerdictRow(
+            verdict_id="verdict:1",
+            genome_id="genome:1111222233334444",
+            incumbent_genome_id="genome:builtin_default_v1",
+            tier="anchors",
+            accepted=True,
+            rejection_reason=None,
+            failing_dimension=None,
+            pareto_json='{"delta_pass_rate":0.1}',
+            created_at_ms=2500,
+        )
+    )
+    ledger.record_stage_transition(
+        StageTransitionRow(
+            transition_id="tr:1",
+            genome_id="genome:1111222233334444",
+            from_stage="hypothesis",
+            to_stage="fork_anchor_verified",
+            reason="passed tier 1+2",
+            verdict_id="verdict:1",
+            environment_fingerprint="env:0123456789abcdef",
+            created_at_ms=2600,
+        )
+    )
+    ledger.upsert_sync_cursor(
+        TelemetrySyncCursorRow(
+            sink_id="neon",
+            stream_kind="run_events",
+            stream_key="r1",
+            last_seq=12,
+            updated_at_ms=3000,
+        )
     )
 
 
@@ -207,6 +284,7 @@ def test_table_rows_cover_every_table_in_key_order(make_ledger: Callable[[], Led
     ledger.upsert_run(_run("r1"))
     ledger.replace_distillation(_distillation())
     ledger.record_promotion(PromotionRow("b:prior:p1", "b", "prior", "p1", "pass_rate", 0, 1, 1))
+    _populate_v2_tables(ledger)
     for table, columns in LEDGER_TABLES.items():
         rows = list(ledger.table_rows(table))
         assert rows, table
@@ -225,6 +303,7 @@ def test_memory_and_sqlite_agree_row_for_row(tmp_path: Path) -> None:
             ledger.upsert_run(_run("r1"))
             ledger.upsert_run(_run("r2", category="docs"))
             ledger.replace_distillation(_distillation())
+            _populate_v2_tables(ledger)
         for table in LEDGER_TABLES:
             assert [dict(r) for r in mem.table_rows(table)] == [
                 dict(r) for r in sql.table_rows(table)

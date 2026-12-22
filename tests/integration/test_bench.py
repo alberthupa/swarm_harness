@@ -155,10 +155,13 @@ def test_bench_output_directory_must_be_empty(tmp_path: Path) -> None:
 
 @pytest.mark.integration
 def test_swarm_bench_runs_as_its_own_process(tmp_path: Path) -> None:
+    learning_home = tmp_path / "learning"
     args = build_parser().parse_args(
         [
             "--state-dir",
             str(tmp_path / "state"),
+            "--learning-home",
+            str(learning_home),
             "bench",
             "bench_policy_ab",
             "--seeds",
@@ -169,7 +172,7 @@ def test_swarm_bench_runs_as_its_own_process(tmp_path: Path) -> None:
         ]
     )
     argv = bench_argv(args)
-    assert argv[-2:] == ["--promote-into", str((tmp_path / "state" / "ledger.db").resolve())]
+    assert argv[-2:] == ["--promote-into", str((learning_home / "ledger.db").resolve())]
     cmd = bench_command(argv)
     assert cmd[:3] == [sys.executable, "-m", "swarmh.core.daemon.bench"]
     done = subprocess.run(cmd, capture_output=True, text=True, check=False, timeout=120)

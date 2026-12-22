@@ -24,6 +24,7 @@ from swarmh.core.domain import (
     SessionSpawnSpec,
     TrustLease,
     TrustReconciliationReport,
+    parse_version_output,
 )
 
 OPENCODE_DEFAULT_MODEL = "openrouter/~deepseek/deepseek-flash-latest"
@@ -57,10 +58,7 @@ def detect_opencode_version(opencode_binary: str = "opencode") -> str:
         return "unknown"
     if proc.returncode != 0:
         return "unknown"
-    text = (proc.stdout or proc.stderr or "").strip()
-    if not text:
-        return "unknown"
-    return text.splitlines()[-1].strip().split()[-1]
+    return parse_version_output(proc.stdout or proc.stderr or "")
 
 
 def build_opencode_capability_descriptor(

@@ -711,6 +711,7 @@ def _fold_budget(budget: BudgetProjection, event: Event) -> BudgetProjection:
     used_total = budget.used_total_tokens
     used_cost = budget.used_cost_usd
     used_turns = budget.used_turns
+    used_tool_calls = budget.used_tool_calls
     health_probes = budget.health_probes
     by_agent = dict(budget.by_agent)
 
@@ -759,14 +760,19 @@ def _fold_budget(budget: BudgetProjection, event: Event) -> BudgetProjection:
             in_tok = int(usage_params.get("input_tokens", 0))
             out_tok = int(usage_params.get("output_tokens", 0))
             cost = round(float(usage_params.get("cost_usd", 0.0)), 10)
-            turns = int(usage_params.get("turns", 1))
+            tool_calls = int(usage_params.get("tool_calls", 0) or 0)
             tot_tok = in_tok + out_tok
+            default_turns = 0 if (tool_calls > 0 and tot_tok == 0 and cost == 0.0) else 1
+            turns = int(
+                usage_params["turns"] if usage_params.get("turns") is not None else default_turns
+            )
 
             used_input += in_tok
             used_output += out_tok
             used_total += tot_tok
             used_cost = round(used_cost + cost, 10)
             used_turns += turns
+            used_tool_calls += tool_calls
 
             prev = by_agent.get(aid, AgentUsageRecord(agent_id=aid))
             by_agent[aid] = AgentUsageRecord(
@@ -776,6 +782,7 @@ def _fold_budget(budget: BudgetProjection, event: Event) -> BudgetProjection:
                 total_tokens=prev.total_tokens + tot_tok,
                 cost_usd=round(prev.cost_usd + cost, 10),
                 turns=prev.turns + turns,
+                tool_calls=prev.tool_calls + tool_calls,
             )
 
     return BudgetProjection(
@@ -791,6 +798,7 @@ def _fold_budget(budget: BudgetProjection, event: Event) -> BudgetProjection:
         used_total_tokens=used_total,
         used_cost_usd=used_cost,
         used_turns=used_turns,
+        used_tool_calls=used_tool_calls,
         health_probes=health_probes,
         by_agent=by_agent,
     )

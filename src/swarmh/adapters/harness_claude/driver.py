@@ -24,6 +24,7 @@ from swarmh.core.domain import (
     SessionSpawnSpec,
     TrustLease,
     TrustReconciliationReport,
+    parse_version_output,
 )
 
 CLAUDE_DEFAULT_MODEL = "claude-opus-5-5"
@@ -61,11 +62,7 @@ def detect_claude_version(claude_binary: str = "claude") -> str:
         return "unknown"
     if proc.returncode != 0:
         return "unknown"
-    text = (proc.stdout or proc.stderr or "").strip()
-    if not text:
-        return "unknown"
-    first = text.splitlines()[0].strip().split()
-    return first[0] if first else "unknown"
+    return parse_version_output(proc.stdout or proc.stderr or "")
 
 
 def build_claude_capability_descriptor(

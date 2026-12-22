@@ -608,7 +608,7 @@ swarmh agent.heartbeat --run RUN_ID --agent-id STRING --session-id STRING --stat
 Record token and cost usage reported by a session or harness adapter.
 
 ```text
-swarmh agent.usage --run RUN_ID --agent-id STRING --input-tokens INTEGER --output-tokens INTEGER [--cost-usd NUMBER]
+swarmh agent.usage --run RUN_ID --agent-id STRING --input-tokens INTEGER --output-tokens INTEGER [--cost-usd NUMBER] [--tool-calls INTEGER] [--turns INTEGER]
 ```
 
 | Param | Type | Required | Notes |
@@ -617,6 +617,8 @@ swarmh agent.usage --run RUN_ID --agent-id STRING --input-tokens INTEGER --outpu
 | `input_tokens` | integer | yes |  |
 | `output_tokens` | integer | yes |  |
 | `cost_usd` | number | no |  |
+| `tool_calls` | integer | no |  |
+| `turns` | integer | no |  |
 
 ### `approval.expire` (internal)
 

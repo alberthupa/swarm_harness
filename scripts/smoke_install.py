@@ -89,6 +89,8 @@ def smoke(wheel: Path, work: Path) -> None:
 
     base = [swarmh, "--state-dir", str(state), "--session", "fake"]
     env = {k: v for k, v in os.environ.items() if not k.startswith("SWARMH_")}
+    env["XDG_DATA_HOME"] = str(work / "xdg_data")
+    env["XDG_CONFIG_HOME"] = str(work / "xdg_config")
     _step("swarmh daemon start --web-port 0")
     _run([*base, "daemon", "start", "--web-port", "0"], env=env)
     try:

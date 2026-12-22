@@ -194,6 +194,16 @@ def test_ast_guard_catches_forbidden_domain_imports(tmp_path: Path) -> None:
             "Concrete adapters are independent leaves",
         ),
         (
+            "adapters/telemetry_neon/_bad_sqlite_import.py",
+            "import swarmh.adapters.storage_sqlite\n",
+            "Concrete adapters are independent leaves",
+        ),
+        (
+            "adapters/user_config/_bad_neon_import.py",
+            "import swarmh.adapters.telemetry_neon\n",
+            "Concrete adapters are independent leaves",
+        ),
+        (
             "verifier/_bad_core_import.py",
             "import swarmh.core.domain\n",
             "Verifier engine is standalone, pure, and I/O-free",
@@ -709,3 +719,13 @@ def test_verifier_purity_guard_catches_violations(tmp_path: Path) -> None:
     assert "Path" in joined
     assert "swarmh.core.domain" in joined
     assert "open()" in joined
+
+
+@pytest.mark.arch
+def test_runtime_dependencies_have_zero_third_party_bloat() -> None:
+    """M12 guardrail: runtime dependencies stay strictly pyyaml-only (stdlib Neon HTTPS)."""
+    import tomllib
+
+    pyproject = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    deps = pyproject["project"]["dependencies"]
+    assert deps == ["pyyaml==6.0.4"], f"Unexpected runtime dependencies: {deps}"

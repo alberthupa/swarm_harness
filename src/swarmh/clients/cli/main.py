@@ -41,7 +41,7 @@ from swarmh.clients.launcher import (
     run_swarmd_foreground,
     spawn_swarmd,
 )
-from swarmh.sdk import RpcError, SwarmClient
+from swarmh.sdk import RpcError, SwarmClient, resolve_learning_home
 from swarmh.sdk.client import ConnectionClosedError
 from swarmh.sdk.surface import (
     ParamSurface,
@@ -79,6 +79,7 @@ CONVENIENCE_COMMANDS = (
     "pack",
     "replay",
     "fork",
+    "telemetry",
 )
 
 
@@ -152,6 +153,7 @@ LEDGER_TABLE_ACTIONS: dict[str, tuple[str, tuple[str, ...]]] = {
             "task_category",
             "harness_id",
             "model_id",
+            "effort_tier",
             "runs",
             "wins",
             "win_rate",
@@ -303,6 +305,11 @@ def build_parser(surface: RegistrySurface | None = None) -> argparse.ArgumentPar
         help="swarmhd state directory (socket + tokens); env SWARMH_STATE_DIR",
     )
     parser.add_argument(
+        "--learning-home",
+        default=None,
+        help="global learning home directory (ledger, genomes, bundles); env SWARMH_LEARNING_HOME",
+    )
+    parser.add_argument(
         "--token",
         default=(
             os.environ.get("SWARMH_TOKEN") or os.environ.get("SWARMH_AUTH_FILE") or "user.token"
@@ -394,7 +401,7 @@ def build_parser(surface: RegistrySurface | None = None) -> argparse.ArgumentPar
     bench.add_argument(
         "--promote",
         action="store_true",
-        help="also record promotions into swarmhd's ledger (<state-dir>/ledger.db)",
+        help="also record promotions into the global learning ledger (<learning-home>/ledger.db)",
     )
     web = sub.add_parser(
         "web",
@@ -412,6 +419,26 @@ def build_parser(surface: RegistrySurface | None = None) -> argparse.ArgumentPar
         "--web-port",
         type=int,
         help="also serve the web cockpit on 127.0.0.1:PORT (0 = any free port)",
+    )
+    daemon.add_argument(
+        "--neon-sync",
+        choices=("on", "off"),
+        default=None,
+        help="override cloud Neon telemetry sync ('on' or 'off')",
+    )
+    telemetry = sub.add_parser(
+        "telemetry",
+        help="inspect or toggle switchable cloud Neon trace/ledger sync",
+    )
+    telemetry.add_argument("action", choices=("status", "enable", "disable", "flush"))
+    telemetry.add_argument("--batch-size", type=int, help="events per Neon /sql batch (1..1000)")
+    telemetry.add_argument(
+        "--flush-interval",
+        type=float,
+        help="background flush interval in seconds (> 0)",
+    )
+    telemetry.add_argument(
+        "--instance-label", help="optional host label stored in swarmh_instances"
     )
     pack = sub.add_parser("pack", help="list or install data-driven agent tool packs")
     pack_sub = pack.add_subparsers(dest="pack_action", required=True)
@@ -489,13 +516,31 @@ def _socket_alive(path: Path) -> bool:
 
 
 def start_daemon(
-    state_dir: str, session: str, *, foreground: bool = False, web_port: int | None = None
+    state_dir: str,
+    session: str,
+    *,
+    foreground: bool = False,
+    web_port: int | None = None,
+    learning_home: str | None = None,
+    neon_sync: str | None = None,
 ) -> int:
     """Start swarmhd as its own process (the CLI never embeds the core: arch §15)."""
     if foreground:
-        return run_swarmd_foreground(state_dir, session, web_port=web_port)
+        return run_swarmd_foreground(
+            state_dir,
+            session,
+            web_port=web_port,
+            learning_home=learning_home,
+            neon_sync=neon_sync,
+        )
     sock, _ = _paths(state_dir)
-    spawn_swarmd(state_dir, session, web_port=web_port)
+    spawn_swarmd(
+        state_dir,
+        session,
+        web_port=web_port,
+        learning_home=learning_home,
+        neon_sync=neon_sync,
+    )
     deadline = time.monotonic() + 15
     while time.monotonic() < deadline:
         if _socket_alive(sock):
@@ -509,7 +554,11 @@ def connect(args: argparse.Namespace) -> SwarmClient:
     if not _socket_alive(sock):
         if args.no_autostart:
             raise CliError(f"swarmhd is not running on {sock} (try `swarmh daemon start`)")
-        start_daemon(args.state_dir, args.session)
+        start_daemon(
+            args.state_dir,
+            args.session,
+            learning_home=getattr(args, "learning_home", None),
+        )
     token_path = tokens / args.token
     try:
         token = token_path.read_text(encoding="utf-8").strip()
@@ -659,6 +708,8 @@ def run_command(args: argparse.Namespace, out: TextIO, surface: RegistrySurface)
             return _replay(client, args, out)
         if cmd == "ledger":
             return _ledger(client, args, out)
+        if cmd == "telemetry":
+            return _telemetry(client, args, out)
         if cmd == "pack":
             return _pack(client, args, out)
         if cmd == "doctor":
@@ -687,7 +738,8 @@ def bench_argv(args: argparse.Namespace) -> list[str]:
     if args.seeds:
         argv += ["--seeds", str(args.seeds)]
     if args.promote:
-        argv += ["--promote-into", str(Path(args.state_dir).resolve() / "ledger.db")]
+        ledger_path = resolve_learning_home(getattr(args, "learning_home", None)) / "ledger.db"
+        argv += ["--promote-into", str(ledger_path)]
     if args.json:
         argv.append("--json")
     return argv
@@ -751,6 +803,45 @@ def _pack(client: SwarmClient, args: argparse.Namespace, out: TextIO) -> int:
     res = client.call("pack.add", params)
     _emit(out, args, res, f"installed pack '{res['id']}' (v{res['version']}) -> {res['path']}")
     return EXIT_OK
+
+
+def _telemetry(client: SwarmClient, args: argparse.Namespace, out: TextIO) -> int:
+    action = args.action
+    if action == "status":
+        res = client.telemetry_status()
+        lines = [
+            f"telemetry sync: {'enabled' if res.get('enabled') else 'disabled'} "
+            f"(sink={res.get('sink_kind')}, configured={res.get('configured')})",
+            f"  instance={res.get('instance_id')} host={res.get('host_label')}",
+            f"  synced: events={res.get('synced_events')} runs={res.get('synced_runs')} "
+            f"genomes={res.get('synced_genomes')} verdicts={res.get('synced_verdicts')} "
+            f"pending_runs={res.get('pending_runs')}",
+        ]
+        if res.get("last_error"):
+            lines.append(f"  last_error: {res['last_error']}")
+        _emit(out, args, res, "\n".join(lines))
+        return EXIT_OK
+    if action in {"enable", "disable"}:
+        params: dict[str, Any] = {"enabled": action == "enable"}
+        if args.batch_size is not None:
+            params["batch_size"] = args.batch_size
+        if args.flush_interval is not None:
+            params["flush_interval_seconds"] = args.flush_interval
+        if args.instance_label is not None:
+            params["instance_label"] = args.instance_label
+        res = client.telemetry_configure(**params)
+        state = "enabled" if res.get("enabled") else "disabled"
+        _emit(out, args, res, f"telemetry sync {state} (configured={res.get('configured')})")
+        return EXIT_OK
+    res = client.telemetry_flush()
+    summary = (
+        f"flushed: events={res.get('events_pushed', 0)} runs={res.get('runs_pushed', 0)} "
+        f"genomes={res.get('genomes_pushed', 0)} verdicts={res.get('verdicts_pushed', 0)}"
+    )
+    if res.get("error"):
+        summary += f"  error={res['error']}"
+    _emit(out, args, res, summary)
+    return EXIT_REJECTED if res.get("error") else EXIT_OK
 
 
 def _ledger(client: SwarmClient, args: argparse.Namespace, out: TextIO) -> int:
@@ -955,7 +1046,12 @@ def _daemon(args: argparse.Namespace, out: TextIO) -> int:
         out.write(f"swarmhd already running ({sock})\n")
         return EXIT_OK
     code = start_daemon(
-        args.state_dir, args.session, foreground=args.foreground, web_port=args.web_port
+        args.state_dir,
+        args.session,
+        foreground=args.foreground,
+        web_port=args.web_port,
+        learning_home=getattr(args, "learning_home", None),
+        neon_sync=getattr(args, "neon_sync", None),
     )
     if not args.foreground:
         out.write(f"swarmhd started ({sock})\n")
@@ -993,7 +1089,12 @@ def _web(args: argparse.Namespace, out: TextIO) -> int:
     if not _socket_alive(sock):
         if args.no_autostart:
             raise CliError(f"swarmhd is not running on {sock} (try `swarmh web` without flags)")
-        start_daemon(args.state_dir, args.session, web_port=args.port)
+        start_daemon(
+            args.state_dir,
+            args.session,
+            web_port=args.port,
+            learning_home=getattr(args, "learning_home", None),
+        )
         started = True
     info = web_endpoint(args.state_dir, wait=10.0 if started else 0.0)
     if info is None:

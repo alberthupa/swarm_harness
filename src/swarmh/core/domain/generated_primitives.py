@@ -525,6 +525,8 @@ class AgentUsageParams(TypedDict, total=False):
     input_tokens: Required[int]
     output_tokens: Required[int]
     cost_usd: NotRequired[int | float]
+    tool_calls: NotRequired[int]
+    turns: NotRequired[int]
 
 
 class HealthCheckedParams(TypedDict, total=False):

@@ -31,6 +31,7 @@ validation, authority, and the event log live.
 
 from __future__ import annotations
 
+import contextlib
 import enum
 import itertools
 import threading
@@ -42,12 +43,19 @@ from swarmh.core.domain import (
     Actor,
     ActorKind,
     CommandReply,
+    Envelope,
     EnvelopeValidationError,
     Event,
+    PrimitiveMode,
     RunId,
     SwarmDomainError,
 )
-from swarmh.core.kernel import CommandBus, ReplayScrubber, parse_and_validate_envelope
+from swarmh.core.kernel import (
+    CommandBus,
+    ReplayScrubber,
+    internal_command_ids,
+    parse_and_validate_envelope,
+)
 from swarmh.sdk.wire import (
     EVENT_NOTIFICATION,
     INTERNAL_ERROR,
@@ -221,6 +229,7 @@ class ControlGateway:
         self._on_shutdown = on_shutdown
         self._lock = threading.Lock()
         self._sub_ids = itertools.count(1)
+        self._tool_meter_seq = itertools.count(1)
         self._subs_by_run: dict[RunId, dict[str, _Subscription]] = {}
         self._connections: set[GatewayConnection] = set()
         self._unsubscribe_bus = bus.subscribe(self._on_event)
@@ -308,6 +317,41 @@ class ControlGateway:
             return self._extension(conn, method, ext, params), None
         raise _MethodError(METHOD_NOT_FOUND, f"unknown method '{method}'")
 
+    def record_agent_tool_call(self, run_id: RunId, agent_id: str) -> None:
+        """Record one MCP tool call for a swarm agent via the internal `agent.usage` signal.
+
+        Best-effort: metering never fails or blocks the underlying tool call.
+        """
+        if not agent_id:
+            return
+        with contextlib.suppress(Exception):
+            self._bus.ensure_hydrated(run_id)
+            if self._bus.event_log.last_seq(run_id) == 0:
+                return
+            status = self._bus.state_store.projections(run_id).run_state.status
+            if status in {"terminated", "completed"}:
+                return
+            seq = next(self._tool_meter_seq)
+            env_id, cmd_id = internal_command_ids(self._bus, run_id, "mcp_tool", seq)
+            self._bus.dispatch(
+                Envelope(
+                    envelope_id=env_id,
+                    command_id=cmd_id,
+                    run_id=run_id,
+                    actor=Actor(kind=ActorKind.SERVICE, id="usage_meter"),
+                    mode=PrimitiveMode.COMMAND,
+                    primitive="agent.usage",
+                    params={
+                        "agent_id": agent_id,
+                        "input_tokens": 0,
+                        "output_tokens": 0,
+                        "cost_usd": 0.0,
+                        "tool_calls": 1,
+                        "turns": 0,
+                    },
+                )
+            )
+
     def _extension(
         self,
         conn: GatewayConnection,
@@ -318,9 +362,18 @@ class ControlGateway:
         if ext.user_only and (conn.actor is None or conn.actor.kind is not ActorKind.USER):
             raise _MethodError(UNAUTHENTICATED, f"only the user may call '{method}'")
         try:
-            return to_jsonable(ext.handler(params))
+            result = to_jsonable(ext.handler(params))
         except (ValueError, KeyError, TypeError) as exc:
             raise _MethodError(INVALID_PARAMS, str(exc), {"error": type(exc).__name__}) from exc
+        if (
+            method == "agent.brief"
+            and bool(params.get("metered", False))
+            and conn.actor is not None
+            and conn.actor.kind is ActorKind.SWARM_AGENT
+            and params.get("run_id")
+        ):
+            self.record_agent_tool_call(RunId(str(params["run_id"])), conn.actor.id)
+        return result
 
     def _hello(self, conn: GatewayConnection, params: Mapping[str, Any]) -> dict[str, Any]:
         with self._lock:

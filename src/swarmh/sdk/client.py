@@ -270,6 +270,18 @@ class SwarmClient:
         """The launch `swarmh start` would submit for these settings (resolved by swarmhd)."""
         return dict(self.call("run.plan", params))
 
+    def telemetry_status(self) -> dict[str, Any]:
+        """Current Neon telemetry sync status (read-only, secrets never returned)."""
+        return dict(self.call("telemetry.status"))
+
+    def telemetry_configure(self, **params: Any) -> dict[str, Any]:
+        """Update Neon telemetry sync settings (user-only)."""
+        return dict(self.call("telemetry.configure", params))
+
+    def telemetry_flush(self) -> dict[str, Any]:
+        """Synchronously flush pending traces and ledger summaries to Neon (user-only)."""
+        return dict(self.call("telemetry.flush"))
+
     def snapshot(self, run_id: str) -> dict[str, Any]:
         return dict(self.call("run.snapshot", {"run_id": run_id}))
 

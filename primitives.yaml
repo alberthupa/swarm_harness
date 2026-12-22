@@ -1614,6 +1614,12 @@ primitives:
       - name: cost_usd
         type: number
         required: false
+      - name: tool_calls
+        type: integer
+        required: false
+      - name: turns
+        type: integer
+        required: false
 
   - name: health.checked
     category: internal

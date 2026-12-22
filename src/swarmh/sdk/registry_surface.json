@@ -2474,6 +2474,16 @@
           "name": "cost_usd",
           "required": false,
           "type": "number"
+        },
+        {
+          "name": "tool_calls",
+          "required": false,
+          "type": "integer"
+        },
+        {
+          "name": "turns",
+          "required": false,
+          "type": "integer"
         }
       ],
       "read_only": false,

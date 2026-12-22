@@ -20,7 +20,12 @@ from pathlib import Path
 
 
 def swarmd_command(
-    state_dir: str | Path, session: str, *, web_port: int | None = None
+    state_dir: str | Path,
+    session: str,
+    *,
+    web_port: int | None = None,
+    learning_home: str | Path | None = None,
+    neon_sync: str | None = None,
 ) -> list[str]:
     argv = [
         sys.executable,
@@ -31,21 +36,51 @@ def swarmd_command(
         "--session",
         session,
     ]
+    if learning_home is not None and str(learning_home).strip():
+        argv += ["--learning-home", str(Path(learning_home).expanduser().resolve())]
+    if neon_sync is not None and neon_sync.strip():
+        argv += ["--neon-sync", neon_sync.strip()]
     if web_port is not None:
         argv += ["--web-port", str(web_port)]
     return argv
 
 
 def run_swarmd_foreground(
-    state_dir: str | Path, session: str, *, web_port: int | None = None
+    state_dir: str | Path,
+    session: str,
+    *,
+    web_port: int | None = None,
+    learning_home: str | Path | None = None,
+    neon_sync: str | None = None,
 ) -> int:
-    return subprocess.call(swarmd_command(state_dir, session, web_port=web_port))
+    return subprocess.call(
+        swarmd_command(
+            state_dir,
+            session,
+            web_port=web_port,
+            learning_home=learning_home,
+            neon_sync=neon_sync,
+        )
+    )
 
 
-def spawn_swarmd(state_dir: str | Path, session: str, *, web_port: int | None = None) -> None:
+def spawn_swarmd(
+    state_dir: str | Path,
+    session: str,
+    *,
+    web_port: int | None = None,
+    learning_home: str | Path | None = None,
+    neon_sync: str | None = None,
+) -> None:
     """Start swarmhd detached (own session, no inherited stdio)."""
     subprocess.Popen(
-        swarmd_command(state_dir, session, web_port=web_port),
+        swarmd_command(
+            state_dir,
+            session,
+            web_port=web_port,
+            learning_home=learning_home,
+            neon_sync=neon_sync,
+        ),
         stdin=subprocess.DEVNULL,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,

@@ -48,6 +48,9 @@ def gateway_methods() -> frozenset[str]:
         "pack.list",
         "pack.add",
         "surface.doctor",
+        "telemetry.status",
+        "telemetry.configure",
+        "telemetry.flush",
     ], extensions
     return frozenset(re.findall(r'"([A-Za-z_./]+)"', body)) | frozenset(extensions)
 

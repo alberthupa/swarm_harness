@@ -453,6 +453,7 @@ class AgentUsageRecord:
     total_tokens: int = 0
     cost_usd: float = 0.0
     turns: int = 0
+    tool_calls: int = 0
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -462,6 +463,7 @@ class AgentUsageRecord:
             "total_tokens": self.total_tokens,
             "cost_usd": round(self.cost_usd, 10),
             "turns": self.turns,
+            "tool_calls": self.tool_calls,
         }
 
     @classmethod
@@ -473,6 +475,7 @@ class AgentUsageRecord:
             total_tokens=int(data.get("total_tokens", 0)),
             cost_usd=round(float(data.get("cost_usd", 0.0)), 10),
             turns=int(data.get("turns", 0)),
+            tool_calls=int(data.get("tool_calls", 0)),
         )
 
 
@@ -492,6 +495,7 @@ class BudgetProjection:
     used_total_tokens: int = 0
     used_cost_usd: float = 0.0
     used_turns: int = 0
+    used_tool_calls: int = 0
     health_probes: int = 0
     by_agent: Mapping[str, AgentUsageRecord] = field(default_factory=lambda: MappingProxyType({}))
 
@@ -520,6 +524,7 @@ class BudgetProjection:
             "used_total_tokens": self.used_total_tokens,
             "used_cost_usd": round(self.used_cost_usd, 10),
             "used_turns": self.used_turns,
+            "used_tool_calls": self.used_tool_calls,
             "health_probes": self.health_probes,
             "by_agent": {aid: rec.to_dict() for aid, rec in sorted(self.by_agent.items())},
         }
@@ -544,6 +549,7 @@ class BudgetProjection:
             used_total_tokens=int(data.get("used_total_tokens", 0)),
             used_cost_usd=float(data.get("used_cost_usd", 0.0)),
             used_turns=int(data.get("used_turns", 0)),
+            used_tool_calls=int(data.get("used_tool_calls", 0)),
             health_probes=int(data.get("health_probes", 0)),
             by_agent={aid: AgentUsageRecord.from_dict(rec) for aid, rec in raw_agents.items()},
         )

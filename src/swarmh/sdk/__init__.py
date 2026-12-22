@@ -6,6 +6,24 @@ surface only.
 """
 
 from swarmh.sdk.client import Subscription, SwarmClient, new_command_ids
+from swarmh.sdk.paths import (
+    SwarmPaths,
+    resolve_config_home,
+    resolve_learning_home,
+    resolve_state_dir,
+    resolve_user_config_path,
+)
 from swarmh.sdk.wire import PROTOCOL_VERSION, RpcError
 
-__all__ = ["PROTOCOL_VERSION", "RpcError", "Subscription", "SwarmClient", "new_command_ids"]
+__all__ = [
+    "PROTOCOL_VERSION",
+    "RpcError",
+    "Subscription",
+    "SwarmClient",
+    "SwarmPaths",
+    "new_command_ids",
+    "resolve_config_home",
+    "resolve_learning_home",
+    "resolve_state_dir",
+    "resolve_user_config_path",
+]

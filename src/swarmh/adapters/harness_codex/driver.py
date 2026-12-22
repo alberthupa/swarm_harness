@@ -29,6 +29,7 @@ from swarmh.core.domain import (
     SessionSpawnSpec,
     TrustLease,
     TrustReconciliationReport,
+    parse_version_output,
 )
 
 CODEX_DEFAULT_MODEL = "gpt-6.2-sol"
@@ -78,14 +79,9 @@ def detect_codex_version(codex_binary: str = "codex") -> str:
     except (OSError, subprocess.TimeoutExpired):
         return "unknown"
     text = (proc.stdout or proc.stderr or "").strip()
-    if not text:
+    if proc.returncode != 0 and not text:
         return "unknown"
-    # e.g. "codex-cli 0.174.0" -> "0.174.0"
-    for line in text.splitlines():
-        parts = line.strip().split()
-        if len(parts) >= 2 and parts[0].lower().startswith("codex"):
-            return parts[1]
-    return text.splitlines()[-1].strip()
+    return parse_version_output(text)
 
 
 def build_codex_capability_descriptor(

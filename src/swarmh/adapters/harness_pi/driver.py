@@ -24,6 +24,7 @@ from swarmh.core.domain import (
     SessionSpawnSpec,
     TrustLease,
     TrustReconciliationReport,
+    parse_version_output,
 )
 
 PI_DEFAULT_MODEL = "default"
@@ -58,10 +59,7 @@ def detect_pi_version(pi_binary: str = "pi") -> str:
         return "unknown"
     if proc.returncode != 0:
         return "unknown"
-    text = (proc.stdout or proc.stderr or "").strip()
-    if not text:
-        return "unknown"
-    return text.splitlines()[-1].strip().split()[-1]
+    return parse_version_output(proc.stdout or proc.stderr or "")
 
 
 def build_pi_capability_descriptor(

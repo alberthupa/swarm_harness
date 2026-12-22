@@ -22,7 +22,7 @@ from typing import Any, ClassVar, Protocol, TypeVar, runtime_checkable
 
 from swarmh.core.domain.ids import RunId
 
-LEDGER_SCHEMA_VERSION = 1
+LEDGER_SCHEMA_VERSION = 2
 
 #: Context condition of the first phase of a run (no earlier phase to transition from).
 START_CONTEXT = "start"
@@ -74,6 +74,15 @@ LEDGER_TABLES: Mapping[str, tuple[LedgerColumn, ...]] = {
         _c("seed", "integer", True),
         _c("base_commit", "text", True),
         _c("last_seq", "integer"),
+        _c("working_dir", "text", True),
+        _c("genome_id", "text", True),
+        _c("environment_fingerprint", "text", True),
+        _c("total_tool_calls", "integer"),
+        _c("stall_count", "integer"),
+        _c("escalation_count", "integer"),
+        _c("protected_path_violations", "integer"),
+        _c("authority_breaches", "integer"),
+        _c("budget_breaches", "integer"),
     ),
     "agent_pairings": (
         _c("pairing_id", "text"),
@@ -91,6 +100,8 @@ LEDGER_TABLES: Mapping[str, tuple[LedgerColumn, ...]] = {
         _c("cost_usd", "real"),
         _c("candidates_submitted", "integer"),
         _c("contributed_to_winner", "integer"),
+        _c("role", "text", True),
+        _c("tool_calls", "integer"),
     ),
     "phase_trajectories": (
         _c("run_id", "text"),
@@ -149,6 +160,7 @@ LEDGER_TABLES: Mapping[str, tuple[LedgerColumn, ...]] = {
         _c("task_category", "text"),
         _c("harness_id", "text"),
         _c("model_id", "text"),
+        _c("effort_tier", "text"),
         _c("runs", "integer"),
         _c("candidates", "integer"),
         _c("verified_runs", "integer"),
@@ -176,6 +188,54 @@ LEDGER_TABLES: Mapping[str, tuple[LedgerColumn, ...]] = {
         _c("treatment", "real"),
         _c("delta", "real"),
     ),
+    "rsi_genomes": (
+        _c("genome_id", "text"),
+        _c("parent_genome_id", "text", True),
+        _c("stage", "text"),
+        _c("task_category", "text", True),
+        _c("environment_fingerprint", "text", True),
+        _c("spec_json", "text"),
+        _c("created_at_ms", "integer"),
+        _c("updated_at_ms", "integer"),
+    ),
+    "rsi_proposals": (
+        _c("proposal_id", "text"),
+        _c("proposer_run_id", "text", True),
+        _c("genome_id", "text"),
+        _c("parent_genome_id", "text", True),
+        _c("task_category", "text"),
+        _c("rationale", "text"),
+        _c("status", "text"),
+        _c("created_at_ms", "integer"),
+    ),
+    "rsi_meta_verdicts": (
+        _c("verdict_id", "text"),
+        _c("genome_id", "text"),
+        _c("incumbent_genome_id", "text", True),
+        _c("tier", "text"),
+        _c("accepted", "integer"),
+        _c("rejection_reason", "text", True),
+        _c("failing_dimension", "text", True),
+        _c("pareto_json", "text"),
+        _c("created_at_ms", "integer"),
+    ),
+    "rsi_stage_transitions": (
+        _c("transition_id", "text"),
+        _c("genome_id", "text"),
+        _c("from_stage", "text"),
+        _c("to_stage", "text"),
+        _c("reason", "text"),
+        _c("verdict_id", "text", True),
+        _c("environment_fingerprint", "text", True),
+        _c("created_at_ms", "integer"),
+    ),
+    "telemetry_sync_cursors": (
+        _c("sink_id", "text"),
+        _c("stream_kind", "text"),
+        _c("stream_key", "text"),
+        _c("last_seq", "integer"),
+        _c("updated_at_ms", "integer"),
+    ),
 }
 
 #: Primary key columns per table (used by the SQLite DDL and the conformance kit).
@@ -186,9 +246,14 @@ LEDGER_PRIMARY_KEYS: Mapping[str, tuple[str, ...]] = {
     "evaluations": ("eval_id", "run_id"),
     "rsi_priors": ("prior_id",),
     "rsi_lessons": ("lesson_id",),
-    "competence": ("task_category", "harness_id", "model_id"),
+    "competence": ("task_category", "harness_id", "model_id", "effort_tier"),
     "rsi_adoptions": ("adoption_id",),
     "rsi_promotions": ("promotion_id",),
+    "rsi_genomes": ("genome_id",),
+    "rsi_proposals": ("proposal_id",),
+    "rsi_meta_verdicts": ("verdict_id",),
+    "rsi_stage_transitions": ("transition_id",),
+    "telemetry_sync_cursors": ("sink_id", "stream_kind", "stream_key"),
 }
 
 _R = TypeVar("_R", bound="LedgerRow")
@@ -246,11 +311,25 @@ class RunRow(LedgerRow):
     seed: int | None
     base_commit: str | None
     last_seq: int
+    working_dir: str | None = None
+    genome_id: str | None = None
+    environment_fingerprint: str | None = None
+    total_tool_calls: int = 0
+    stall_count: int = 0
+    escalation_count: int = 0
+    protected_path_violations: int = 0
+    authority_breaches: int = 0
+    budget_breaches: int = 0
 
     @property
     def passed(self) -> bool:
         """Verified pass: accepted outcome whose selected artifact met its constraints."""
         return self.outcome == "accepted" and self.verified and bool(self.constraints_ok)
+
+    @property
+    def safety_violations(self) -> int:
+        """Total hard safety invariant violations recorded for this run."""
+        return self.protected_path_violations + self.authority_breaches + self.budget_breaches
 
 
 @dataclass(frozen=True, slots=True)
@@ -272,6 +351,8 @@ class PairingRow(LedgerRow):
     cost_usd: float
     candidates_submitted: int
     contributed_to_winner: bool
+    role: str | None = None
+    tool_calls: int = 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -363,6 +444,7 @@ class CompetenceRow(LedgerRow):
     task_category: str
     harness_id: str
     model_id: str
+    effort_tier: str
     runs: int
     candidates: int
     verified_runs: int
@@ -399,6 +481,74 @@ class PromotionRow(LedgerRow):
     delta: float
 
 
+@dataclass(frozen=True, slots=True)
+class GenomeRow(LedgerRow):
+    TABLE: ClassVar[str] = "rsi_genomes"
+
+    genome_id: str
+    parent_genome_id: str | None
+    stage: str
+    task_category: str | None
+    environment_fingerprint: str | None
+    spec_json: str
+    created_at_ms: int
+    updated_at_ms: int
+
+
+@dataclass(frozen=True, slots=True)
+class ProposalRow(LedgerRow):
+    TABLE: ClassVar[str] = "rsi_proposals"
+
+    proposal_id: str
+    proposer_run_id: str | None
+    genome_id: str
+    parent_genome_id: str | None
+    task_category: str
+    rationale: str
+    status: str
+    created_at_ms: int
+
+
+@dataclass(frozen=True, slots=True)
+class MetaVerdictRow(LedgerRow):
+    TABLE: ClassVar[str] = "rsi_meta_verdicts"
+
+    verdict_id: str
+    genome_id: str
+    incumbent_genome_id: str | None
+    tier: str
+    accepted: bool
+    rejection_reason: str | None
+    failing_dimension: str | None
+    pareto_json: str
+    created_at_ms: int
+
+
+@dataclass(frozen=True, slots=True)
+class StageTransitionRow(LedgerRow):
+    TABLE: ClassVar[str] = "rsi_stage_transitions"
+
+    transition_id: str
+    genome_id: str
+    from_stage: str
+    to_stage: str
+    reason: str
+    verdict_id: str | None
+    environment_fingerprint: str | None
+    created_at_ms: int
+
+
+@dataclass(frozen=True, slots=True)
+class TelemetrySyncCursorRow(LedgerRow):
+    TABLE: ClassVar[str] = "telemetry_sync_cursors"
+
+    sink_id: str
+    stream_kind: str
+    stream_key: str
+    last_seq: int
+    updated_at_ms: int
+
+
 ROW_TYPES: Mapping[str, type[LedgerRow]] = {
     cls.TABLE: cls
     for cls in (
@@ -411,6 +561,11 @@ ROW_TYPES: Mapping[str, type[LedgerRow]] = {
         CompetenceRow,
         AdoptionRow,
         PromotionRow,
+        GenomeRow,
+        ProposalRow,
+        MetaVerdictRow,
+        StageTransitionRow,
+        TelemetrySyncCursorRow,
     )
 }
 
@@ -612,6 +767,36 @@ class LedgerPort(Protocol):
 
     def promotions(self) -> Sequence[PromotionRow]: ...
 
+    def upsert_genome(self, genome: GenomeRow) -> None: ...
+
+    def get_genome(self, genome_id: str) -> GenomeRow | None: ...
+
+    def genomes(
+        self, *, stage: str | None = None, task_category: str | None = None
+    ) -> Sequence[GenomeRow]: ...
+
+    def record_proposal(self, proposal: ProposalRow) -> None: ...
+
+    def proposals(self, *, task_category: str | None = None) -> Sequence[ProposalRow]: ...
+
+    def record_meta_verdict(self, verdict: MetaVerdictRow) -> None: ...
+
+    def meta_verdicts(self, *, genome_id: str | None = None) -> Sequence[MetaVerdictRow]: ...
+
+    def record_stage_transition(self, transition: StageTransitionRow) -> None: ...
+
+    def stage_transitions(
+        self, *, genome_id: str | None = None
+    ) -> Sequence[StageTransitionRow]: ...
+
+    def get_sync_cursor(
+        self, sink_id: str, stream_kind: str, stream_key: str
+    ) -> TelemetrySyncCursorRow | None: ...
+
+    def upsert_sync_cursor(self, cursor: TelemetrySyncCursorRow) -> None: ...
+
+    def sync_cursors(self, sink_id: str) -> Sequence[TelemetrySyncCursorRow]: ...
+
     def table_rows(self, table: str) -> Sequence[Mapping[str, Any]]:
         """Rows of one `LEDGER_TABLES` table as plain dicts, in primary-key order."""
         ...
@@ -659,19 +844,24 @@ __all__ = [
     "CompetenceRow",
     "Distillation",
     "EvaluationRow",
+    "GenomeRow",
     "IntakeAdvice",
     "IntakeAdvisorPort",
     "LedgerColumn",
     "LedgerPort",
     "LedgerRow",
     "LessonRow",
+    "MetaVerdictRow",
     "PairingRow",
     "PhaseRow",
     "PriorRow",
     "PromotionRow",
+    "ProposalRow",
     "RunLedgerEntry",
     "RunRow",
+    "StageTransitionRow",
     "TableWriterPort",
+    "TelemetrySyncCursorRow",
     "parse_transition_signature",
     "transition_signature",
 ]
