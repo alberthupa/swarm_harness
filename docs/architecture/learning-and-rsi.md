@@ -1,16 +1,31 @@
-# Learning, run history and RSI (M10)
+# Learning, run history and RSI (M10, M12)
 
 How the code realizes [architecture overview](overview.md) §13.3 (analytical schema) and
-§13.5 (RSI). The design decisions are in [ADR 0020](../adr/0020-run-ledger-evidence-gated-rsi-and-bench.md).
+§13.5 (RSI). The design decisions are in
+[ADR 0020](../adr/0020-run-ledger-evidence-gated-rsi-and-bench.md) and
+[ADR 0024](../adr/0024-global-xdg-learning-home-and-neon-telemetry.md).
+
+## Storage Layout (Local Project State vs. Global XDG Learning Home)
+
+- **Project-local (`--state-dir` → `$SWARMH_STATE_DIR` → `./.swarmh`):** `swarmhd.sock`,
+  `web.json`, `tokens/`, `store/` (`events.jsonl` + SQLite), `workspaces/`, and agent surfaces.
+- **Global learning home (`--learning-home` → `$SWARMH_LEARNING_HOME` → `$XDG_DATA_HOME/swarmh`
+  → `~/.local/share/swarmh`):** cross-repo `ledger.db` (schema v2), `genomes/`, `bundles/`, and
+  `suites/{anchors,holdouts}/`.
+- **User config (`$XDG_CONFIG_HOME/swarmh/config.json` → `~/.config/swarmh/config.json`):**
+  non-secret preferences such as `neon.enabled` (default `false`).
 
 ## Data flow
 
 ```text
 run.terminated (committed) ──► LearningService (core/daemon/learning.py)
-                                 │ RunRegistry.ingest: events.jsonl ─► RunLedgerEntry
+                                 │ RunRegistry.ingest: events.jsonl ─► RunLedgerEntry (5D)
                                  │ TrajectoryDistiller.distill(category)
                                  ▼
-                              ledger.db  (LedgerPort: SqliteLedgerAdapter)
+                              ~/.local/share/swarmh/ledger.db (LedgerPort v2)
+                                 │
+                                 ├─► TelemetrySyncService (optional, if neon.enabled)
+                                 │     └─► NeonTraceSinkAdapter (stdlib HTTPS /sql)
                                  │
 run.create ─► start_intake ─► PriorRetriever.advise ─► rsi.advice.recorded (event)
                                                         └─► ControlProjection.rsi_advice
@@ -21,16 +36,21 @@ intake agent ─► config.propose(rsi_adoptions=[...]) ─► config.proposed �
 
 | Module | Role |
 | --- | --- |
-| `core/domain/ledger.py` | Row types; `LEDGER_TABLES` / `LEDGER_PRIMARY_KEYS` / `LEDGER_SCHEMA_VERSION`; `LedgerPort`, `IntakeAdvisorPort`, `TableWriterPort`; `IntakeAdvice`. |
+| `core/domain/ledger.py` | Row types (v2); `LEDGER_TABLES` / `LEDGER_PRIMARY_KEYS` / `LEDGER_SCHEMA_VERSION = 2`; `LedgerPort`, `IntakeAdvisorPort`, `TableWriterPort`; `IntakeAdvice`. |
+| `core/domain/environment.py` | Pure `parse_version_output`, `major_minor_version`, `EnvironmentFingerprint`, and `compute_environment_fingerprint`. |
+| `core/domain/telemetry.py`, `user_config.py` | `TraceSinkPort`, `RunTelemetrySummary`, `TelemetryStatus`, secret redaction, and `UserConfigPort`. |
+| `sdk/paths.py` | Pure stdlib resolver for local `.swarmh`, global XDG learning home, and XDG user config path. |
 | `core/learning/taxonomy.py` | Task category: an explicit `metadata.task_category` wins, otherwise a keyword table over the aim. |
-| `core/learning/registry.py` | `extract_run_entry(events)`: a pure fold to `runs` / `agent_pairings` / `phase_trajectories` / `evaluations` / `rsi_adoptions`. `RunRegistry` ingests from any event source. |
-| `core/learning/distiller.py` | `distill_entries`, a pure function: priors, lessons, competence and per-phase marginals. `TrajectoryDistiller` writes them to the ledger. |
+| `core/learning/registry.py` | `extract_run_entry(events)`: a pure 5D fold to `runs` (including tool calls, stalls, escalations, safety violations, environment fingerprint) / `agent_pairings` (including `role`, `tool_calls`) / `phase_trajectories` / `evaluations` / `rsi_adoptions`. |
+| `core/learning/distiller.py` | `distill_entries`, a pure function: priors, lessons, `(category, harness, model, effort_tier)` competence and per-phase marginals. `TrajectoryDistiller` writes them to the ledger. |
 | `core/learning/retrieval.py` | `PriorRetriever` (the `IntakeAdvisorPort`): ranking, default/proposal mode, the seeded exploration floor. |
 | `core/learning/export.py` | `export_ledger(ledger, writer, out_dir)`. |
 | `core/learning/bench.py` | The pure bench model: suite, plan, simulation, records, comparison, promotion. |
 | `core/daemon/learning.py` | `LearningService`: post-commit ingest and distill, `ledger.*` wire methods. |
-| `core/daemon/bench.py` | `BenchRunner`: drives trials through the bus. It is also the `swarm bench` entry point. |
-| `adapters/storage_sqlite/ledger.py`, `adapters/storage_memory/ledger.py` | `LedgerPort` adapters, sharing one conformance kit. |
+| `core/daemon/telemetry.py` | `TelemetrySyncService`: switchable post-commit Neon outbox using `telemetry_sync_cursors`, `telemetry.*` wire methods. |
+| `core/daemon/bench.py` | `BenchRunner`: drives trials through the bus. It is also the `swarmh bench` entry point. |
+| `adapters/storage_sqlite/ledger.py`, `adapters/storage_memory/ledger.py` | `LedgerPort` v2 adapters with lossless `v1 -> v2` migration, sharing one conformance kit. |
+| `adapters/telemetry_neon`, `adapters/user_config` | Independent leaf adapters: stdlib HTTPS Neon `/sql` sink (`Fake`/`Noop`/`Neon`) and atomic `0600` XDG `config.json` store. |
 | `adapters/export_tabular` | CSV and Parquet writers; the bench's output-directory and JSON helpers. |
 
 ## Evidence rules (what the distiller may learn from)
@@ -50,37 +70,48 @@ intake agent ─► config.propose(rsi_adoptions=[...]) ─► config.proposed �
   and ids only.
 - **Competence wins** count only verified passes.
 
-## Tables
+## Tables (Schema v2)
 
-The schema is `LEDGER_TABLES`, pinned by `tests/contract/golden/ledger_schema_v1.json`.
+The schema is `LEDGER_TABLES`, pinned by `tests/contract/golden/ledger_schema_v2.json`
+(with automatic lossless `v1 -> v2` migration tested against `ledger_schema_v1.json`).
 `phase_trajectories` ordered by `phase_index`, together with `entry_trigger`, gives the
-behaviour sequence. `agent_pairings` joined with `runs.task_category` gives model × harness by
-task. `runs.trajectory_signature` grouped gives sequence optimization (arch §13.3).
+behaviour sequence. `agent_pairings` joined with `runs.task_category` gives model × harness ×
+effort by task. `runs.trajectory_signature` grouped gives sequence optimization (arch §13.3).
 
 | Table | Key | Notes |
 | --- | --- | --- |
-| `runs` | `run_id` | Outcome, the verified deliverable score, `verified`, `constraints_ok`, totals, `trajectory_signature` (`topo/inter/dec>…`), seed, base commit. |
-| `agent_pairings` | `pairing_id` (`run:agent:n`) | A new row per `pairing.replaced`. Holds usage, candidates submitted and `contributed_to_winner` (synthesis lineage included). |
+| `runs` | `run_id` | Outcome, verified deliverable score, `verified`, `constraints_ok`, totals (`tokens`, `cost`, `wall_ms`, `total_tool_calls`), `working_dir`, `genome_id`, `environment_fingerprint`, stability (`stall_count`, `escalation_count`), safety (`protected_path_violations`, `authority_breaches`, `budget_breaches`), `trajectory_signature`, seed, base commit. |
+| `agent_pairings` | `pairing_id` (`run:agent:n`) | A new row per `pairing.replaced`. Holds `role`, `effort_tier`, usage (`turns`, `tokens`, `cost`, `tool_calls`), candidates submitted and `contributed_to_winner` (synthesis lineage included). |
 | `phase_trajectories` | `(run_id, phase_index)` | Context (the previous phase signature, or `start`), the transition, score before/after/delta, `verified_eval_ids`, cost, wall time and diversity (distinct candidate authors ÷ agents). |
 | `evaluations` | `(eval_id, run_id)` | The best verified score and the full result JSON. |
 | `rsi_priors` | content-addressed `prior_id` | `supporting_runs ≥ min_support`, mean delta, CI, score per dollar, `promoted`. |
 | `rsi_lessons` | content-addressed `lesson_id` | `verification_basis` (run, phase, eval ids, scores), `times_retrieved`, `empirical_lift`, `promoted`. |
-| `competence` | `(category, harness, model)` | Runs, verified runs, wins, win rate, mean score, tokens and cost. |
+| `competence` | `(category, harness, model, effort_tier)` | Runs, verified runs, wins, win rate, mean score, tokens and cost stratified by effort tier. |
 | `rsi_adoptions` | `run:kind:ref` | What a run adopted from its advice, and whether its intake explored. |
 | `rsi_promotions` | `bench:kind:ref` | The bench that promoted an item, the metric, baseline and treatment. |
+| `rsi_genomes` | `genome_id` | Content-addressed SwarmGenome snapshots, stage, category, environment fingerprint, spec JSON. |
+| `rsi_proposals` | `proposal_id` | Meta-swarm proposer submissions and validation status. |
+| `rsi_meta_verdicts` | `verdict_id` | 5D Pareto evaluation outcomes (including negative memory for rejected genomes). |
+| `rsi_stage_transitions` | `transition_id` | Auditable promotion, rollback, and drift-expiration transitions. |
+| `telemetry_sync_cursors` | `(sink_id, stream_kind, stream_key)` | Durable post-commit cursors for switchable Neon cloud sync replay. |
 
 ## Using it
 
 ```bash
-swarm ledger status                     # counts, categories, last ingest error
-swarm ledger runs --category bugfix     # also: pairings phases evaluations priors lessons
-                                        #       competence adoptions promotions
-swarm ledger advise --aim "Fix the parser crash"   # preview intake advice (read-only)
-swarm ledger export --out ./export --format parquet [--tables runs,rsi_priors]
-swarm ledger rebuild                    # re-derive the whole ledger from the event store
+swarmh ledger status                     # counts, categories, last ingest error
+swarmh ledger runs --category bugfix     # also: pairings phases evaluations priors lessons
+                                         #       competence adoptions promotions
+swarmh ledger advise --aim "Fix the parser crash"   # preview intake advice (read-only)
+swarmh ledger export --out ./export --format parquet [--tables runs,rsi_priors]
+swarmh ledger rebuild                    # re-derive the whole ledger from the event store
 
-swarm bench bench_policy_ab             # shipped suite: truth_wins vs majority vote
-swarm bench bench_rsi_vs_cold --out ./bench-rsi --promote
+swarmh telemetry status                  # inspect switchable Neon sync (off by default)
+swarmh telemetry enable                  # persist neon.enabled=true in ~/.config/swarmh/config.json
+swarmh telemetry flush                   # synchronously drain pending events/runs/verdicts
+swarmh telemetry disable                 # disable Neon sync (zero outbound network calls)
+
+swarmh bench bench_policy_ab             # shipped suite: truth_wins vs majority vote
+swarmh bench bench_rsi_vs_cold --out ./bench-rsi --promote
 ```
 
 To opt a run out of RSI, create it with `metadata.rsi = false`. To pin its category or make its

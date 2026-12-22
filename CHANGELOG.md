@@ -33,10 +33,26 @@ First public release. Full notes: [docs/releases/v0.1.0.md](docs/releases/v0.1.0
   and loopback web cockpit (`swarmh web`) with run tabs, launch form, verifier presets,
   replay scrubber, and resilient auto-reconnect.
 - Run ledger, evidence-gated RSI, and reproducible benchmarking (`swarmh bench`).
+- Global XDG learning home (`sdk/paths.py`, `--learning-home` / `$SWARMH_LEARNING_HOME` /
+  `$XDG_DATA_HOME/swarmh`) and atomic user config (`adapters/user_config`,
+  `~/.config/swarmh/config.json`) keeping cross-repo `ledger.db` separate from project-local
+  `.swarmh/` run state (M12, ADR 0024).
+- Ledger v2 5D schema (`LEDGER_SCHEMA_VERSION = 2`) with automatic lossless `v1 -> v2`
+  SQLite migration, effort-stratified competence, 5D safety/stall/escalation/tool-call
+  counters, real harness version probing + `EnvironmentFingerprint`, MCP tool-call metering
+  via `agent.usage`, and tables for RSI genomes, proposals, meta-verdicts, stage transitions,
+  and telemetry sync cursors (M12).
+- Switchable zero-dependency Neon Serverless HTTPS `/sql` trace/ledger sync
+  (`adapters/telemetry_neon`, `core/daemon/telemetry.py`, `telemetry.{status,configure,flush}`,
+  `swarmh telemetry status|enable|disable|flush`, `swarmhd --neon-sync on|off`) with durable
+  outbox cursor replay, password redaction, and a hard zero-network guarantee when disabled
+  (M12, ADR 0024).
 - Packaging: wheel + sdist with web cockpit and bundled packs as package data, install smoke
   test, Linux + macOS CI, and signed GitHub release workflow.
 
 ### Changed
+- `swarmh bench --promote` now records promotions into `<learning-home>/ledger.db` by default
+  instead of `<state-dir>/ledger.db`.
 - Launch configuration resolution lives in `sdk/run_config.py` (re-exported by
   `clients/cli/config.py`) and is exposed read-only via `run.plan`.
 - After a daemon restart, `swarmhd` terminates (outcome `aborted`) runs none of whose agent
