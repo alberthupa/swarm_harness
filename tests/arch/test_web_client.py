@@ -44,6 +44,7 @@ def gateway_methods() -> frozenset[str]:
     extensions = re.findall(r'"([a-z_.]+)": ExtensionMethod\(', serve)
     assert extensions == [
         "run.plan",
+        "intake.advise",
         "agent.brief",
         "pack.list",
         "pack.add",
@@ -51,6 +52,11 @@ def gateway_methods() -> frozenset[str]:
         "telemetry.status",
         "telemetry.configure",
         "telemetry.flush",
+        "front.ensure",
+        "front.status",
+        "front.send",
+        "front.read",
+        "front.stop",
     ], extensions
     return frozenset(re.findall(r'"([A-Za-z_./]+)"', body)) | frozenset(extensions)
 

@@ -75,11 +75,14 @@ def test_cockpit_attaches_and_follows_the_run(swarmhd: LocalSwarmd) -> None:
     cockpit = Cockpit(_connect(swarmhd), RUN)
     cockpit.start()
     assert cockpit.vm.run_state["aim"] == "watch me"
-    assert [line.type for line in cockpit.vm.feed] == ["run.created"]  # backfill
+    assert [line.type for line in cockpit.vm.feed] == [
+        "run.created",
+        "rsi.advice.recorded",
+    ]  # backfill
 
     _post(writer, 20)
-    _wait_poll(cockpit, 21)
-    assert [line.seq for line in cockpit.vm.feed] == list(range(1, 22))
+    _wait_poll(cockpit, 22)
+    assert [line.seq for line in cockpit.vm.feed] == list(range(1, 23))
     assert len(cockpit.vm.projections["shared_state"]["hypotheses"]) == 20
     frame = cockpit.frame(100, 30)
     assert "watch me" in frame[2]
@@ -135,14 +138,14 @@ def test_reconnect_replays_missed_events_and_rebuilds_from_a_snapshot(
     cockpit = Cockpit(_connect(swarmhd), RUN, reconnect=lambda: _connect(swarmhd))
     cockpit.start()
     _post(writer, 3)
-    _wait_poll(cockpit, 4)
+    _wait_poll(cockpit, 5)
 
     cockpit.client.close()  # the link drops
     writer.submit(RUN, "hypothesis.dismiss", {"hypothesis_id": "h0", "reason": "disproved"})
-    cockpit.poll()  # notices, reconnects with after_seq=4
+    cockpit.poll()  # notices, reconnects with after_seq=5
     assert cockpit.vm.connected
-    _wait_poll(cockpit, 5)
-    assert [line.seq for line in cockpit.vm.feed] == [1, 2, 3, 4, 5]
+    _wait_poll(cockpit, 6)
+    assert [line.seq for line in cockpit.vm.feed] == [1, 2, 3, 4, 5, 6]
 
     fresh = Cockpit(_connect(swarmhd), RUN)
     fresh.start()
@@ -170,8 +173,8 @@ def test_jump_in_hands_the_terminal_to_hc_attach_and_back(swarmhd: LocalSwarmd) 
     cockpit.vm.load_snapshot(snap, cockpit.vm.snapshot_seq)
     assert cockpit.jump_in() == 0
     assert seen == [["hc", "attach", "hc_sess_9"]]
-    _wait_poll(cockpit, 3)  # detached: the view catches up, nothing lost
-    assert [line.seq for line in cockpit.vm.feed] == [1, 2, 3]
+    _wait_poll(cockpit, 4)  # detached: the view catches up, nothing lost
+    assert [line.seq for line in cockpit.vm.feed] == [1, 2, 3, 4]
 
 
 @pytest.mark.integration
@@ -184,19 +187,19 @@ def test_swarm_tui_entrypoint_wires_reconnect(
     seen: dict[str, Any] = {}
 
     def drive(cockpit: Cockpit) -> int:  # stands in for the curses loop
-        _wait_poll(cockpit, 1)
+        _wait_poll(cockpit, 2)
         cockpit.client.close()  # the link drops
         writer.submit(RUN, "hypothesis.add", {"hypothesis_id": "h", "statement": "s"})
         cockpit.poll()
         seen["connected"] = cockpit.vm.connected
-        _wait_poll(cockpit, 2)
+        _wait_poll(cockpit, 3)
         seen["feed"] = [line.seq for line in cockpit.vm.feed]
         return 0
 
     monkeypatch.setattr(tui_app, "_curses_loop", drive)
     argv = ["--state-dir", str(swarmhd.paths.state_dir), "--no-autostart", "tui", RUN]
     assert swarm_main(argv, out=io.StringIO()) == 0
-    assert seen == {"connected": True, "feed": [1, 2]}
+    assert seen == {"connected": True, "feed": [1, 2, 3]}
 
 
 @pytest.mark.integration

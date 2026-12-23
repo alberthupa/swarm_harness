@@ -241,6 +241,7 @@
       $("login").hidden = true;
       $("connecting").hidden = true;
       $("app").hidden = false;
+      $("front-toggle").hidden = false;
       await loadRegistry();
       await refreshRuns();
       loadChoices().catch(() => {});
@@ -2201,13 +2202,16 @@
       cfg.topology === "hierarchy" || cfg.topology === "star" ||
       cfg.interaction === "delegation" || cfg.decision === "delegated"
     );
+    const sources = dict(plan.field_sources);
+    const tagged = (val, key) => (sources[key] ? `${val} [${sources[key]}]` : String(val));
     $("l-preview").replaceChildren(
       diagBox,
       el("div", { class: "chips" },
-        chip("agents", cfg.agents.length), chip("topology", cfg.topology),
+        chip("agents", cfg.agents.length), chip("topology", tagged(cfg.topology, "topology")),
         showLeadChip ? chip("orchestrator", resolvedLead) : null,
-        chip("interaction", cfg.interaction),
-        chip("decision", cfg.decision), chip("policy", cfg.control_policy ?? "none (manual)"),
+        chip("interaction", tagged(cfg.interaction, "interaction")),
+        chip("decision", tagged(cfg.decision, "decision")),
+        chip("policy", tagged(cfg.control_policy ?? "none (manual)", "control_policy")),
         chip("permissions", plan.permission_profile),
         chip("approval", $("l-mode").value || "supervised"),
         list(cfg.evaluators).length ? chip("evaluators", list(cfg.evaluators).map((e) => (e.usage ? `${e.evaluator_id ?? "?"} (${e.usage})` : (e.evaluator_id ?? "?"))).join(", ")) : null,
@@ -2425,6 +2429,83 @@
     view.eventShown += EVENT_RENDER;
     renderEvents();
   });
+  // -- Front Agent drawer (M13, operator-scoped hc concierge) -------------------------------
+
+  function renderFrontState(status, output = null) {
+    const st = dict(status);
+    const pairing = st.harness ? `${st.harness}/${st.model || "?"}${st.effort ? ` (${st.effort})` : ""}` : "stopped";
+    const fb = st.fallback_used ? " · fallback" : "";
+    const focus = st.focus_run_id ? ` · run ${st.focus_run_id}` : "";
+    $("front-meta").textContent = `${st.running ? "running" : "stopped"} · ${pairing}${fb}${focus}`;
+    const msgs = list(st.messages);
+    const box = $("front-transcript");
+    if (!msgs.length) {
+      box.replaceChildren(el("div", { class: "muted small" }, "No messages yet. Ask Front Agent to plan or inspect a run."));
+    } else {
+      box.replaceChildren(
+        ...msgs.map((m) => el("div", { class: "front-msg" },
+          el("strong", {}, `${m.role || "user"}: `),
+          String(m.text || "")))
+      );
+    }
+    if (output !== null) {
+      $("front-output").textContent = output || "(no terminal output yet)";
+    }
+  }
+
+  async function refreshFront() {
+    if (!rpc.ready) return;
+    try {
+      const res = await rpc.call("front.read", { lines: 120 });
+      renderFrontState(res.status, res.output || "");
+    } catch (err) {
+      showError(err);
+    }
+  }
+
+  $("front-toggle").addEventListener("click", () => {
+    const drawer = $("front-drawer");
+    drawer.hidden = !drawer.hidden;
+    if (!drawer.hidden) refreshFront();
+  });
+  $("front-close").addEventListener("click", () => { $("front-drawer").hidden = true; });
+  $("front-refresh").addEventListener("click", () => refreshFront());
+  $("front-start").addEventListener("click", async () => {
+    try {
+      const params = view.runId ? { run_id: view.runId } : {};
+      const st = await rpc.call("front.ensure", params);
+      renderFrontState(st);
+      toast(`Front Agent started (${st.harness}/${st.model})`, "ok");
+      refreshFront();
+    } catch (err) {
+      showError(err);
+    }
+  });
+  $("front-stop").addEventListener("click", async () => {
+    try {
+      const res = await rpc.call("front.stop", {});
+      renderFrontState(res.status, "");
+      toast("Front Agent stopped", "ok");
+    } catch (err) {
+      showError(err);
+    }
+  });
+  $("front-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const input = $("front-input");
+    const text = input.value.trim();
+    if (!text) return;
+    input.value = "";
+    try {
+      const params = view.runId ? { text, run_id: view.runId } : { text };
+      const res = await rpc.call("front.send", params);
+      renderFrontState(res.status);
+      refreshFront();
+    } catch (err) {
+      showError(err);
+    }
+  });
+
   $("ev-expand").addEventListener("click", () => setAllEvents(true));
   $("ev-collapse").addEventListener("click", () => setAllEvents(false));
   setInterval(() => {

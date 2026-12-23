@@ -201,9 +201,21 @@ def test_mcp_operator_previews_then_confirms(
     assert "confirm_preview" in replies[0]["result"]["instructions"]
     tools = {t["name"]: t for t in replies[1]["result"]["tools"]}
     public = {p.name for p in load_surface().public()}
-    primitive_tools = {
-        t["title"] for n, t in tools.items() if n not in {"confirm_preview", "operator_request"}
+    concierge_tools = {
+        "confirm_preview",
+        "operator_request",
+        "ledger_advise",
+        "ledger_query",
+        "run_plan",
+        "run_create_preview",
+        "runs_list",
+        "run_snapshot",
+        "run_events_tail",
+        "scoreboard_status",
+        "approvals_list",
     }
+    assert concierge_tools <= set(tools)
+    primitive_tools = {t["title"] for n, t in tools.items() if n not in concierge_tools}
     assert primitive_tools == public
     assert "confirm_preview" in tools
     preview = replies[2]["result"]["structuredContent"]

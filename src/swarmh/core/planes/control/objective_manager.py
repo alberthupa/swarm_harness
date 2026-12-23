@@ -229,7 +229,7 @@ class ObjectiveManager:
         if self._scheduler is not None:
             self._unsubscribe = self._scheduler.subscribe(
                 self._on_committed_event,
-                event_types=("phase.started", "health.checked"),
+                event_types=("run.created", "phase.started", "health.checked"),
             )
         else:
             self._unsubscribe = self._bus.subscribe(self._on_committed_event)
@@ -867,9 +867,10 @@ class ObjectiveManager:
         """
         if self._advisor is None:
             return None
-        created = next(
-            (e for e in self._bus.event_log.events(run_id) if e.type == "run.created"), None
-        )
+        existing_events = self._bus.event_log.events(run_id)
+        if any(e.type == "rsi.advice.recorded" for e in existing_events):
+            return None
+        created = next((e for e in existing_events if e.type == "run.created"), None)
         if created is None:
             return None
         raw_meta = created.payload.get("metadata")
@@ -1340,6 +1341,9 @@ class ObjectiveManager:
         self._switch_interaction(run_id, gate.cfg, actor=gate.actor, cause=gate.cause)
 
     def _on_committed_event(self, event: Event) -> None:
+        if event.type == "run.created":
+            self._record_advice(event.run_id, cause=event.event_id)
+            return
         if event.type == "health.checked":
             self._on_health_checked(event)
             return

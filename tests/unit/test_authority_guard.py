@@ -285,3 +285,37 @@ def test_operator_delegation_denylist_and_actor_overrides() -> None:
     agent_env = _make_envelope(actor_kind=ActorKind.SWARM_AGENT, primitive="topology.reconfigure")
     agent_decision = guard.authorize(agent_env, registry.require("topology.reconfigure"), state)
     assert agent_decision.is_allowed
+
+
+def test_non_user_cannot_clear_a_locked_dimension() -> None:
+    registry = load_primitive_registry()
+    guard = AuthorityGuard()
+    spec = registry.require("lock.clear")
+    state = InMemoryAuthorityStateView(
+        approval_mode=ApprovalMode.AUTONOMOUS,
+        locks=frozenset({"evaluation"}),
+    )
+
+    op_env = Envelope(
+        envelope_id=EnvelopeId("env_op_clear"),
+        command_id=CommandId("cmd_op_clear"),
+        run_id=RunId("run_auth"),
+        actor=Actor(kind=ActorKind.OPERATOR, id="operator"),
+        primitive="lock.clear",
+        mode=PrimitiveMode.COMMAND,
+        params={"dimension": "evaluation"},
+    )
+    op_decision = guard.authorize(op_env, spec, state)
+    assert op_decision.is_denied
+    assert op_decision.code == "dimension_locked"
+
+    user_env = Envelope(
+        envelope_id=EnvelopeId("env_user_clear"),
+        command_id=CommandId("cmd_user_clear"),
+        run_id=RunId("run_auth"),
+        actor=Actor(kind=ActorKind.USER, id="user"),
+        primitive="lock.clear",
+        mode=PrimitiveMode.COMMAND,
+        params={"dimension": "evaluation"},
+    )
+    assert guard.authorize(user_env, spec, state).is_allowed

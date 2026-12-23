@@ -131,12 +131,12 @@ def test_stream_attach_and_exact_reconnect_over_websocket(swarmhd: LocalSwarmd) 
         writer.submit(RUN, "run.create", {"aim": "stream"})
         web = _web(swarmhd, token=_token(swarmhd))
         sub = web.subscribe(RUN)
-        assert sub.snapshot_seq == 1
+        assert sub.snapshot_seq == 2
         assert sub.snapshot is not None and sub.snapshot["run_state"]["aim"] == "stream"
         for i in range(3):
             writer.submit(RUN, "hypothesis.add", {"hypothesis_id": f"h{i}", "statement": "s"})
         seen = [sub.next()["seq"] for _ in range(3)]
-        assert seen == [2, 3, 4]
+        assert seen == [3, 4, 5]
         web.close()  # drop the browser
 
         for i in range(3, 6):  # events committed while it is away
@@ -145,9 +145,9 @@ def test_stream_attach_and_exact_reconnect_over_websocket(swarmhd: LocalSwarmd) 
         resumed = again.subscribe(RUN, after_seq=seen[-1])
         assert resumed.snapshot is None
         missed = [resumed.next()["seq"] for _ in range(3)]
-        assert missed == [5, 6, 7]
+        assert missed == [6, 7, 8]
         writer.submit(RUN, "hypothesis.add", {"hypothesis_id": "live", "statement": "s"})
-        assert resumed.next()["seq"] == 8
+        assert resumed.next()["seq"] == 9
         again.close()
 
 
@@ -162,11 +162,15 @@ def test_cockpit_tui_controller_runs_unchanged_over_websocket(swarmhd: LocalSwar
         writer.submit(RUN, "hypothesis.add", {"hypothesis_id": "h1", "statement": "s"})
         for _ in range(200):
             cockpit.poll()
-            if cockpit.vm.last_seq >= 2:
+            if cockpit.vm.last_seq >= 3:
                 break
             time.sleep(0.01)
-        assert cockpit.vm.last_seq >= 2
-        assert [line.type for line in cockpit.vm.feed][:2] == ["run.created", "hypothesis.added"]
+        assert cockpit.vm.last_seq >= 3
+        assert [line.type for line in cockpit.vm.feed][:3] == [
+            "run.created",
+            "rsi.advice.recorded",
+            "hypothesis.added",
+        ]
         cockpit.client.close()
 
 

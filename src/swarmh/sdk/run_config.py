@@ -13,7 +13,7 @@ from __future__ import annotations
 import json
 import re
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -25,6 +25,8 @@ DEFAULT_DECISION = "majority"
 DEFAULT_EVALUATED_DECISION = "best_of_n"
 DEFAULT_CONTROL_POLICY = "rule_table"
 DEFAULT_PERMISSION_PROFILE = "auto_workspace"
+DEFAULT_INTAKE_MODE = "fast"
+VALID_INTAKE_MODES: tuple[str, ...] = ("fast", "agent", "off")
 _MANUAL_POLICY_SENTINELS: frozenset[str] = frozenset({"none", "manual", "off", ""})
 VALID_PERMISSION_PROFILES: frozenset[str] = frozenset(
     {"default", "read_only", "workspace_write", "auto_workspace", "full_access"}
@@ -837,6 +839,76 @@ class StartConfig:
     lead: str | None = None
     diagnostics: tuple[dict[str, str], ...] = ()
     bypass_permissions: bool = False
+    intake_mode: str = DEFAULT_INTAKE_MODE
+    rsi_adoptions: tuple[dict[str, str], ...] = ()
+    field_sources: Mapping[str, str] = field(default_factory=dict)
+
+
+def _extract_rsi_defaults(
+    intake_mode: str,
+    rsi_advice: Mapping[str, Any] | None,
+) -> tuple[dict[str, str], str | None, list[dict[str, str]]]:
+    """Extract adoptable `(topology, interaction, decision)` from recorded RSI advice.
+
+    In `fast` mode:
+    - If `advice.explore` is True and `suggested_transition` is valid -> source `'rsi:canary'`.
+    - Else if a promoted default prior (`mode == 'default'`) exists -> source `'rsi:default'`.
+    Returns `(dims_map, source_tag, candidate_adoptions)`.
+    """
+    if intake_mode != "fast" or not isinstance(rsi_advice, Mapping):
+        return {}, None, []
+
+    def _split_sig(sig: Any) -> dict[str, str]:
+        if not isinstance(sig, str):
+            return {}
+        parts = [p.strip() for p in sig.split("/")]
+        if len(parts) != 3 or not all(parts):
+            return {}
+        return {"topology": parts[0], "interaction": parts[1], "decision": parts[2]}
+
+    if bool(rsi_advice.get("explore", False)):
+        dims = _split_sig(rsi_advice.get("suggested_transition"))
+        if dims:
+            return dims, "rsi:canary", []
+
+    raw_items = rsi_advice.get("items")
+    items = (
+        [it for it in raw_items if isinstance(it, Mapping)] if isinstance(raw_items, list) else []
+    )
+    suggested_ref = rsi_advice.get("suggested_ref")
+    chosen_prior: Mapping[str, Any] | None = None
+    for it in items:
+        if (
+            it.get("kind") == "prior"
+            and it.get("mode") == "default"
+            and suggested_ref is not None
+            and it.get("ref_id") == suggested_ref
+        ):
+            chosen_prior = it
+            break
+    if chosen_prior is None:
+        for it in items:
+            if it.get("kind") == "prior" and it.get("mode") == "default":
+                chosen_prior = it
+                break
+    if chosen_prior is None:
+        return {}, None, []
+
+    dims = _split_sig(chosen_prior.get("transition"))
+    if not dims:
+        return {}, None, []
+    adoptions: list[dict[str, str]] = [
+        {"kind": "prior", "ref_id": str(chosen_prior["ref_id"]), "as": "default"}
+    ]
+    sig = str(chosen_prior.get("transition"))
+    for it in items:
+        if (
+            it.get("kind") == "lesson"
+            and it.get("mode") == "default"
+            and it.get("transition") == sig
+        ):
+            adoptions.append({"kind": "lesson", "ref_id": str(it["ref_id"]), "as": "default"})
+    return dims, "rsi:default", adoptions
 
 
 def default_model_for_harness(harness: str) -> str:
@@ -1442,9 +1514,18 @@ def resolve_start_config(
     cli_objective: str | None = None,
     cli_evaluators: Sequence[Mapping[str, Any]] | None = None,
     cli_checkpoint_triggers: Mapping[str, Any] | None = None,
+    intake_mode: str = DEFAULT_INTAKE_MODE,
+    rsi_advice: Mapping[str, Any] | None = None,
 ) -> StartConfig:
-    """Resolve `swarmh start` parameters from defaults -> config file -> CLI overrides."""
+    """Resolve `swarmh start` parameters from defaults -> RSI advice -> config file -> CLI."""
+    mode = str(intake_mode or DEFAULT_INTAKE_MODE).strip().lower()
+    if mode not in VALID_INTAKE_MODES:
+        raise RunConfigError(
+            f"invalid intake_mode '{intake_mode}' (allowed: {', '.join(VALID_INTAKE_MODES)})"
+        )
     cfg = dict(file_config or {})
+    rsi_dims, rsi_source, candidate_adoptions = _extract_rsi_defaults(mode, rsi_advice)
+    field_sources: dict[str, str] = {}
 
     raw_count = cli_count if cli_count is not None else cfg.get("count")
     count: int | None = None
@@ -1452,23 +1533,30 @@ def resolve_start_config(
         if isinstance(raw_count, bool) or not isinstance(raw_count, int) or raw_count < 1:
             raise RunConfigError(f"'count' must be an integer >= 1, got {raw_count!r}")
         count = raw_count
+    field_sources["count"] = "user" if raw_count is not None else "fallback"
 
+    harness_explicit = bool(cli_harness or cfg.get("harness"))
     harness = str(cli_harness or cfg.get("harness") or DEFAULT_HARNESS).strip()
+    field_sources["harness"] = "user" if harness_explicit else "fallback"
     explicit_model = (
         str(cli_model).strip()
         if cli_model is not None
         else (str(cfg["model"]).strip() if cfg.get("model") is not None else None)
     )
+    field_sources["model"] = "user" if explicit_model else "fallback"
     model = explicit_model if explicit_model else default_model_for_harness(harness)
     effort = (
         str(cli_effort).strip()
         if cli_effort is not None
         else (str(cfg["effort"]).strip() if cfg.get("effort") is not None else None)
     )
+    field_sources["effort"] = "user" if effort is not None else "fallback"
 
+    perm_explicit = bool(cli_permission_profile or cfg.get("permission_profile"))
     permission_profile = str(
         cli_permission_profile or cfg.get("permission_profile") or DEFAULT_PERMISSION_PROFILE
     ).strip()
+    field_sources["permission_profile"] = "user" if perm_explicit else "fallback"
     if permission_profile not in VALID_PERMISSION_PROFILES:
         raise RunConfigError(
             f"invalid permission_profile '{permission_profile}' "
@@ -1595,7 +1683,15 @@ def resolve_start_config(
             f"configured lead/orchestrator '{explicit_lead}' is not in agents {agent_ids}"
         )
 
-    topology = str(cli_topology or cfg.get("topology") or "mesh").strip()
+    if cli_topology or cfg.get("topology"):
+        topology = str(cli_topology or cfg.get("topology")).strip()
+        field_sources["topology"] = "user"
+    elif "topology" in rsi_dims and rsi_source is not None:
+        topology = rsi_dims["topology"]
+        field_sources["topology"] = rsi_source
+    else:
+        topology = "mesh"
+        field_sources["topology"] = "fallback"
     topo_cfg: dict[str, Any] = {}
     if isinstance(cfg.get("topology_config"), Mapping):
         topo_cfg.update(dict(cfg["topology_config"]))
@@ -1686,13 +1782,37 @@ def resolve_start_config(
         evaluators = tuple(parsed_evals)
 
     decision_evals = _decision_evaluators(evaluators)
-    interaction = str(cli_interaction or cfg.get("interaction") or DEFAULT_INTERACTION).strip()
+    if cli_interaction or cfg.get("interaction"):
+        interaction = str(cli_interaction or cfg.get("interaction")).strip()
+        field_sources["interaction"] = "user"
+    elif "interaction" in rsi_dims and rsi_source is not None:
+        interaction = rsi_dims["interaction"]
+        field_sources["interaction"] = rsi_source
+    else:
+        interaction = DEFAULT_INTERACTION
+        field_sources["interaction"] = "fallback"
+
     default_decision = (
         DEFAULT_EVALUATED_DECISION
         if decision_evals
         else ("delegated" if interaction == "delegation" else DEFAULT_DECISION)
     )
-    decision = str(cli_decision or cfg.get("decision") or default_decision).strip()
+    if cli_decision or cfg.get("decision"):
+        decision = str(cli_decision or cfg.get("decision")).strip()
+        field_sources["decision"] = "user"
+    elif "decision" in rsi_dims and rsi_source is not None:
+        # Don't adopt an evaluator-requiring decision (e.g. truth_wins) when no decision
+        # evaluator is configured on this run.
+        cand_dec = rsi_dims["decision"]
+        if cand_dec in _EVALUATOR_DECISIONS and not decision_evals:
+            decision = default_decision
+            field_sources["decision"] = "fallback"
+        else:
+            decision = cand_dec
+            field_sources["decision"] = rsi_source
+    else:
+        decision = default_decision
+        field_sources["decision"] = "fallback"
     objective_raw = cli_objective if cli_objective is not None else cfg.get("objective")
     objective = str(objective_raw).strip() if objective_raw is not None else None
 
@@ -1701,6 +1821,7 @@ def resolve_start_config(
         control_policy: str | None = (
             None if raw_policy.lower() in _MANUAL_POLICY_SENTINELS else raw_policy
         )
+        field_sources["control_policy"] = "user"
     elif "control_policy" in cfg:
         cfg_policy = cfg["control_policy"]
         if cfg_policy is None:
@@ -1708,8 +1829,15 @@ def resolve_start_config(
         else:
             raw_policy = str(cfg_policy).strip()
             control_policy = None if raw_policy.lower() in _MANUAL_POLICY_SENTINELS else raw_policy
+        field_sources["control_policy"] = "user"
     else:
         control_policy = DEFAULT_CONTROL_POLICY
+        field_sources["control_policy"] = "fallback"
+
+    adopted_any_rsi = any(
+        field_sources.get(dim) == "rsi:default" for dim in ("topology", "interaction", "decision")
+    )
+    resolved_adoptions = tuple(candidate_adoptions) if adopted_any_rsi else ()
 
     if isinstance(cfg.get("control_policy_config"), Mapping):
         control_policy_config: Mapping[str, Any] | None = dict(cfg["control_policy_config"])
@@ -1809,6 +1937,9 @@ def resolve_start_config(
         tools=tools,
         lead=resolved_lead,
         diagnostics=diagnostics,
+        intake_mode=mode,
+        rsi_adoptions=resolved_adoptions,
+        field_sources=field_sources,
     )
 
 
@@ -2027,6 +2158,8 @@ def config_propose_params(
         params["interaction_config"] = dict(resolved.interaction_config)
     if resolved.decision_config is not None:
         params["decision_config"] = dict(resolved.decision_config)
+    if resolved.rsi_adoptions:
+        params["rsi_adoptions"] = [dict(a) for a in resolved.rsi_adoptions]
     return params
 
 
@@ -2067,6 +2200,8 @@ def plan_start(
     working_dir: str | None = None,
     config_text: str | None = None,
     overrides: Mapping[str, Any] | None = None,
+    intake_mode: str = DEFAULT_INTAKE_MODE,
+    rsi_advice: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Resolve a launch exactly as `swarmh start` does: defaults -> config document -> overrides.
 
@@ -2131,6 +2266,8 @@ def plan_start(
         cli_objective=_text(over.get("objective")),
         cli_evaluators=evals_override,
         cli_checkpoint_triggers=cp_triggers_override,
+        intake_mode=intake_mode,
+        rsi_advice=rsi_advice,
     )
     statement = str(resolved.objective or aim or "").strip()
     cwd = _text(working_dir)
@@ -2149,6 +2286,10 @@ def plan_start(
         "lead": resolved.lead,
         "bypass_permissions": resolved.bypass_permissions,
         "permission_profile": resolved.permission_profile,
+        "intake_mode": resolved.intake_mode,
+        "field_sources": dict(resolved.field_sources),
+        "rsi_adoptions": [dict(a) for a in resolved.rsi_adoptions],
+        "rsi_advice": dict(rsi_advice) if isinstance(rsi_advice, Mapping) else None,
         "warnings": warnings,
         "diagnostics": diagnostics,
         "config": config_propose_params(
@@ -2163,9 +2304,11 @@ __all__ = [
     "DEFAULT_DECISION",
     "DEFAULT_EVALUATED_DECISION",
     "DEFAULT_HARNESS",
+    "DEFAULT_INTAKE_MODE",
     "DEFAULT_INTERACTION",
     "DEFAULT_OPENCODE_MODEL",
     "DEFAULT_PERMISSION_PROFILE",
+    "VALID_INTAKE_MODES",
     "VALID_PERMISSION_PROFILES",
     "RunConfigError",
     "StartConfig",

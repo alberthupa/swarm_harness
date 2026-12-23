@@ -42,6 +42,7 @@ Changelog = "https://github.com/alberthupa/swarm_harness/blob/main/CHANGELOG.md"
 swarmh = "swarmh.clients.cli.main:main"
 swarmhd = "swarmh.core.daemon.serve:main"
 swarmh-mcp = "swarmh.clients.agent_tool:main"
+swarmh-front-mcp = "swarmh.clients.operator.mcp_server:main"
 
 [project.optional-dependencies]
 analytics = [

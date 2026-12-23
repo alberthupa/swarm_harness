@@ -2,6 +2,7 @@
 
 from swarmh.adapters.surface.doctor import diagnose_surface
 from swarmh.adapters.surface.packs import (
+    BUILTIN_FRONT_PACK,
     BUILTIN_PARTICIPANT_PACK,
     ENTRY_POINT_GROUP,
     LoadedPack,
@@ -21,6 +22,7 @@ from swarmh.adapters.surface.renderer import (
 
 __all__ = [
     "AGY_SURFACE_PROFILE",
+    "BUILTIN_FRONT_PACK",
     "BUILTIN_PARTICIPANT_PACK",
     "CLAUDE_SURFACE_PROFILE",
     "CODEX_SURFACE_PROFILE",

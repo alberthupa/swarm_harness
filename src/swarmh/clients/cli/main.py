@@ -37,6 +37,7 @@ from swarmh.clients.cli.config import (
 )
 from swarmh.clients.launcher import (
     open_browser,
+    run_attached,
     run_bench,
     run_swarmd_foreground,
     spawn_swarmd,
@@ -80,6 +81,7 @@ CONVENIENCE_COMMANDS = (
     "replay",
     "fork",
     "telemetry",
+    "front",
 )
 
 
@@ -287,6 +289,12 @@ def add_start_arguments(start: argparse.ArgumentParser) -> None:
     )
     start.add_argument("--objective", help="override objective statement (default: the run's aim)")
     start.add_argument(
+        "--intake",
+        choices=("fast", "agent", "off"),
+        default="fast",
+        help="RSI intake mode: fast (auto-apply promoted defaults), agent (Front Agent), or off",
+    )
+    start.add_argument(
         "--propose-only",
         action="store_true",
         help="propose objective and config without approving/spawning yet",
@@ -440,6 +448,20 @@ def build_parser(surface: RegistrySurface | None = None) -> argparse.ArgumentPar
     telemetry.add_argument(
         "--instance-label", help="optional host label stored in swarmh_instances"
     )
+    front = sub.add_parser(
+        "front",
+        help="launch, chat with, or attach to the hc-hosted Front Agent (operator-scoped)",
+    )
+    front.add_argument("--harness", help="override harness (default: agy with opencode fallback)")
+    front.add_argument("--model", help="override model (default: neon)")
+    front.add_argument("--effort", help="override effort tier (default: medium)")
+    front.add_argument("--run", dest="front_run", help="focus run id for the Front Agent")
+    front.add_argument("--send", dest="front_send", help="send one message to the Front Agent")
+    front.add_argument("--attach", action="store_true", help="attach terminal via `hc attach`")
+    front.add_argument(
+        "--status", dest="front_status", action="store_true", help="show status only"
+    )
+    front.add_argument("--stop", dest="front_stop", action="store_true", help="stop Front Agent")
     pack = sub.add_parser("pack", help="list or install data-driven agent tool packs")
     pack_sub = pack.add_subparsers(dest="pack_action", required=True)
     pack_sub.add_parser("list", help="list bundled and installed tool packs")
@@ -710,6 +732,8 @@ def run_command(args: argparse.Namespace, out: TextIO, surface: RegistrySurface)
             return _ledger(client, args, out)
         if cmd == "telemetry":
             return _telemetry(client, args, out)
+        if cmd == "front":
+            return _front(client, args, out)
         if cmd == "pack":
             return _pack(client, args, out)
         if cmd == "doctor":
@@ -803,6 +827,58 @@ def _pack(client: SwarmClient, args: argparse.Namespace, out: TextIO) -> int:
     res = client.call("pack.add", params)
     _emit(out, args, res, f"installed pack '{res['id']}' (v{res['version']}) -> {res['path']}")
     return EXIT_OK
+
+
+def _front(client: SwarmClient, args: argparse.Namespace, out: TextIO) -> int:
+    if args.front_stop:
+        res = client.front_stop()
+        _emit(out, args, res, "front agent stopped")
+        return EXIT_OK
+    if args.front_status:
+        st = client.front_status()
+        _emit(out, args, st, _format_front_status(st))
+        return EXIT_OK
+    ensure_params: dict[str, Any] = {}
+    if args.harness:
+        ensure_params["harness"] = args.harness
+    if args.model:
+        ensure_params["model"] = args.model
+    if args.effort:
+        ensure_params["effort"] = args.effort
+    if args.front_run:
+        ensure_params["run_id"] = args.front_run
+    st = client.front_ensure(**ensure_params)
+    if args.front_send:
+        sent = client.front_send(args.front_send, run_id=args.front_run)
+        _emit(
+            out,
+            args,
+            sent,
+            f"sent to front agent ({sent['status'].get('harness')}/{sent['status'].get('model')})",
+        )
+        return EXIT_OK
+    if args.attach:
+        attach_cmd = st.get("attach_command")
+        if not attach_cmd:
+            raise CliError("front agent session has no attach command")
+        return run_attached(list(attach_cmd))
+    _emit(out, args, st, _format_front_status(st))
+    return EXIT_OK
+
+
+def _format_front_status(st: Mapping[str, Any]) -> str:
+    state = "running" if st.get("running") else "stopped"
+    pairing = f"{st.get('harness') or '-'}/{st.get('model') or '-'}"
+    if st.get("effort"):
+        pairing += f" (effort={st['effort']})"
+    lines = [f"front agent: {state}  pairing={pairing}  session={st.get('session_id') or '-'}"]
+    if st.get("fallback_used"):
+        lines.append(f"  fallback active: {st.get('fallback_reason') or 'primary unavailable'}")
+    if st.get("focus_run_id"):
+        lines.append(f"  focus run: {st['focus_run_id']}")
+    if st.get("attach_command"):
+        lines.append(f"  attach: {' '.join(st['attach_command'])}")
+    return "\n".join(lines)
 
 
 def _telemetry(client: SwarmClient, args: argparse.Namespace, out: TextIO) -> int:
@@ -1119,6 +1195,36 @@ def _web(args: argparse.Namespace, out: TextIO) -> int:
 
 
 def start_run(client: SwarmClient, args: argparse.Namespace, out: TextIO) -> int:
+    intake_mode = str(getattr(args, "intake", "fast") or "fast").strip().lower()
+    snap = client.snapshot(args.run)
+    projections = snap["projections"]
+    run_state = projections["run_state"]
+    control = projections["control"]
+
+    aim = str(run_state.get("aim") or "")
+    working_dir = run_state.get("working_dir")
+
+    if intake_mode == "agent":
+        ensure_params: dict[str, Any] = {"run_id": args.run}
+        if working_dir:
+            ensure_params["working_dir"] = str(working_dir)
+        st = client.front_ensure(**ensure_params)
+        prompt = (
+            f"Run '{args.run}' needs conversational intake setup. Aim: {aim!r}. "
+            "Use ledger_advise and run_plan to recommend a configuration, preview "
+            "objective.propose and config.propose for user confirmation."
+        )
+        sent = client.front_send(prompt, run_id=args.run)
+        _emit(
+            out,
+            args,
+            {"mode": "agent", "front": sent["status"], "run_id": args.run},
+            f"handed run '{args.run}' to Front Agent ({st.get('harness')}/{st.get('model')})\n"
+            + _format_front_status(sent["status"]),
+        )
+        return EXIT_OK
+
+    rsi_advice = control.get("rsi_advice") if intake_mode == "fast" else None
     try:
         file_cfg = load_config_file(args.config_file) if args.config_file else None
         resolved = resolve_start_config(
@@ -1137,6 +1243,8 @@ def start_run(client: SwarmClient, args: argparse.Namespace, out: TextIO) -> int
             cli_permission_profile=args.permission_profile,
             cli_bypass_permissions=args.bypass_permissions,
             cli_objective=args.objective,
+            intake_mode=intake_mode,
+            rsi_advice=rsi_advice,
         )
     except RunConfigError as exc:
         raise CliError(str(exc)) from exc
@@ -1153,13 +1261,6 @@ def start_run(client: SwarmClient, args: argparse.Namespace, out: TextIO) -> int
             lines.append(f"[{e['code']}] {e['message']}{hint}")
         raise CliError("incompatible run configuration:\n" + "\n".join(lines))
 
-    snap = client.snapshot(args.run)
-    projections = snap["projections"]
-    run_state = projections["run_state"]
-    control = projections["control"]
-
-    aim = str(run_state.get("aim") or "")
-    working_dir = run_state.get("working_dir")
     statement = str(resolved.objective or aim).strip()
     if not statement:
         raise CliError(f"run '{args.run}' has no aim; pass --objective")
@@ -1223,10 +1324,17 @@ def start_run(client: SwarmClient, args: argparse.Namespace, out: TextIO) -> int
         )
         else ""
     )
+    sources = resolved.field_sources
+    src_topo = sources.get("topology", "fallback")
+    src_int = sources.get("interaction", "fallback")
+    src_dec = sources.get("decision", "fallback")
+    src_pol = sources.get("control_policy", "fallback")
     summary_lines = [
         f"{args.run}  status={status}  agents={len(roster)}  "
-        f"topology={resolved.topology}  interaction={resolved.interaction}  "
-        f"decision={resolved.decision}  policy={policy_label}{lead_part}"
+        f"topology={resolved.topology}[{src_topo}]  "
+        f"interaction={resolved.interaction}[{src_int}]  "
+        f"decision={resolved.decision}[{src_dec}]  "
+        f"policy={policy_label}[{src_pol}]{lead_part}"
     ]
     for aid, rec in sorted(roster.items()):
         sid = rec.get("session_id") or "(binding...)"

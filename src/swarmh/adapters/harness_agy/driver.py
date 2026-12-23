@@ -32,10 +32,22 @@ from swarmh.core.domain import (
 AGY_DEFAULT_MODEL = "gemini-4-neon-high"
 AGY_DEFAULT_EFFORT = "high"
 
+_NEON_BY_EFFORT: Mapping[str, str] = {
+    "low": "gemini-4-neon-low",
+    "medium": "gemini-4-neon-medium",
+    "high": "gemini-4-neon-high",
+    "xhigh": "gemini-4-neon-xhigh",
+    "max": "gemini-4-neon-xhigh",
+}
+
 _MODEL_ALIASES: Mapping[str, str] = {
     "default": AGY_DEFAULT_MODEL,
     "agy": AGY_DEFAULT_MODEL,
     "neon": AGY_DEFAULT_MODEL,
+    "neon-low": "gemini-4-neon-low",
+    "neon-medium": "gemini-4-neon-medium",
+    "neon-high": "gemini-4-neon-high",
+    "neon-xhigh": "gemini-4-neon-xhigh",
 }
 
 _PERMISSION_PROFILES: Mapping[str, tuple[str, ...]] = {
@@ -74,7 +86,12 @@ def build_agy_capability_descriptor(
         harness="agy",
         harness_version=harness_version,
         provider="google",
-        models=("gemini-4-neon-high",),
+        models=(
+            "gemini-4-neon-high",
+            "gemini-4-neon-medium",
+            "gemini-4-neon-low",
+            "gemini-4-neon-xhigh",
+        ),
         default_model=AGY_DEFAULT_MODEL,
         options={
             "effort": ("low", "medium", "high", "xhigh", "max"),
@@ -158,7 +175,6 @@ class AgyHarnessDriver:
     def resolve_launch(self, request: HarnessLaunchRequest) -> ResolvedLaunchPlan:
         desc = self._descriptor
         requested_model = request.model if request.model is not None else "default"
-        resolved_model = _MODEL_ALIASES.get(requested_model, requested_model)
 
         requested_effort = request.effort
         resolved_effort = requested_effort if requested_effort is not None else AGY_DEFAULT_EFFORT
@@ -169,6 +185,11 @@ class AgyHarnessDriver:
                 f"(allowed: {list(allowed)})"
             )
             raise HarnessDriverError(msg)
+
+        if requested_model == "neon":
+            resolved_model = _NEON_BY_EFFORT.get(resolved_effort, AGY_DEFAULT_MODEL)
+        else:
+            resolved_model = _MODEL_ALIASES.get(requested_model, requested_model)
 
         profile = request.permission_profile or "default"
         if profile not in _PERMISSION_PROFILES:

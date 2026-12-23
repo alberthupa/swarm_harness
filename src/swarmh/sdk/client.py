@@ -282,6 +282,33 @@ class SwarmClient:
         """Synchronously flush pending traces and ledger summaries to Neon (user-only)."""
         return dict(self.call("telemetry.flush"))
 
+    def intake_advise(self, **params: Any) -> dict[str, Any]:
+        """Read-only RSI intake advice for a run or aim."""
+        return dict(self.call("intake.advise", params))
+
+    def front_ensure(self, **params: Any) -> dict[str, Any]:
+        """Ensure the hc-hosted Front Agent session is running (user-only)."""
+        return dict(self.call("front.ensure", params))
+
+    def front_status(self) -> dict[str, Any]:
+        """Current Front Agent session status and transcript (read-only)."""
+        return dict(self.call("front.status"))
+
+    def front_send(self, text: str, *, run_id: str | None = None) -> dict[str, Any]:
+        """Send a user message to the Front Agent session (user-only)."""
+        params: dict[str, Any] = {"text": text}
+        if run_id is not None:
+            params["run_id"] = run_id
+        return dict(self.call("front.send", params))
+
+    def front_read(self, *, lines: int = 120) -> dict[str, Any]:
+        """Read recent terminal output and messages from the Front Agent (read-only)."""
+        return dict(self.call("front.read", {"lines": lines}))
+
+    def front_stop(self) -> dict[str, Any]:
+        """Stop the Front Agent session and clean up its isolated surface (user-only)."""
+        return dict(self.call("front.stop"))
+
     def snapshot(self, run_id: str) -> dict[str, Any]:
         return dict(self.call("run.snapshot", {"run_id": run_id}))
 

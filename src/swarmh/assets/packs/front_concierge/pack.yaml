@@ -1,0 +1,15 @@
+id: front_concierge
+version: "1"
+description: Built-in Swarm Harness Front Agent concierge surface (operator-scoped MCP + protocol).
+mcp_servers:
+  swarmh_front:
+    command: swarmh-front-mcp
+    args: []
+    approval_mode: approve
+    env_vars:
+      - SWARMH_STATE_DIR
+      - SWARMH_AUTH_FILE
+      - SWARMH_TOKEN
+      - PATH
+guidance:
+  - file: guidance/front_concierge.md

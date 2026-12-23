@@ -36,6 +36,7 @@ from swarmh.core.domain import (
 
 ENTRY_POINT_GROUP = "swarmh.tool_packs"
 BUILTIN_PARTICIPANT_PACK = "participant"
+BUILTIN_FRONT_PACK = "front_concierge"
 _SAFE_PACK_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 
 
@@ -286,18 +287,20 @@ class PackStore:
         inline_tools: Mapping[str, Any] | None = None,
         pack_ids: Sequence[str] | None = None,
         environ: Mapping[str, str] | None = None,
+        include_default_participant: bool = True,
+        surface_dir: str | None = None,
     ) -> tuple[AgentSurface, tuple[str, ...]]:
         """Resolve packs and build the harness-neutral `AgentSurface` for one agent spawn."""
         env_lookup = os.environ if environ is None else environ
         discovered = self._discover_by_root(inline_tools)
         selected_ids: list[str] = []
-        if BUILTIN_PARTICIPANT_PACK in discovered:
+        if include_default_participant and BUILTIN_PARTICIPANT_PACK in discovered:
             selected_ids.append(BUILTIN_PARTICIPANT_PACK)
         if pack_ids is not None:
             for pid in pack_ids:
                 if pid not in selected_ids:
                     selected_ids.append(pid)
-        else:
+        elif include_default_participant:
             # Include any state_dir or inline run_config packs automatically.
             for pid, lp in sorted(discovered.items()):
                 if lp.source in {"state_dir", "run_config"} and pid not in selected_ids:
@@ -432,7 +435,11 @@ class PackStore:
                 )
             )
 
-        surface_dir = str(self.state_dir / "runs" / run_id / "agents" / agent_id / "surface")
+        resolved_surface_dir = (
+            surface_dir
+            if surface_dir is not None
+            else str(self.state_dir / "runs" / run_id / "agents" / agent_id / "surface")
+        )
         surface = AgentSurface(
             servers=servers,
             guidance=tuple(guidance),
@@ -443,13 +450,14 @@ class PackStore:
                 cwd=cwd,
             ),
             task=task,
-            surface_dir=surface_dir,
+            surface_dir=resolved_surface_dir,
             packs=tuple(records),
         )
         return surface, tuple(warnings)
 
 
 __all__ = [
+    "BUILTIN_FRONT_PACK",
     "BUILTIN_PARTICIPANT_PACK",
     "ENTRY_POINT_GROUP",
     "LoadedPack",

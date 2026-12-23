@@ -1,11 +1,15 @@
-"""MCP stdio server for an LLM operator agent (M8-T4, arch §14).
+"""MCP stdio server for the operator / Front Agent (`swarmh-front-mcp`, M8-T4, M13, ADR 0025).
 
-An MCP host (Claude Code, Codex, any MCP client) launches `python -m
-swarmh.clients.operator --state-dir DIR` and gets one tool per registry primitive —
-the list comes from swarmhd (`tools/list`), so it is the registry, not a copy. Calling a
-primitive tool does **not** execute it: it returns a preview (validated by swarmhd against the
-registry) with a `preview_id`. Only `confirm_preview` submits, through the command bus, as
-the `operator` actor. The model translates intent; the gate and the authority stay in swarmhd.
+Launched as `swarmh-front-mcp` (or `python -m swarmh.clients.operator --state-dir DIR`),
+authenticating strictly with `operator.token` (`ActorKind.OPERATOR`).
+
+Tools exposed:
+- Read-only concierge & monitoring tools: `ledger_advise`, `ledger_query`, `run_plan`,
+  `runs_list`, `run_snapshot`, `run_events_tail`, `scoreboard_status`, `approvals_list`.
+- Preview-only mutation tools: every public registry primitive from `tools/list`, plus
+  `run_create_preview` and `operator_request`. Calling them NEVER mutates state; they return
+  validated previews with a `preview_id`.
+- `confirm_preview`: submits a validated preview through `CommandBus` strictly as `operator`.
 
 Transport: newline-delimited JSON-RPC 2.0 on stdin/stdout (MCP stdio).
 """
@@ -14,6 +18,8 @@ from __future__ import annotations
 
 import json
 import sys
+import time
+import uuid
 from collections.abc import Mapping
 from typing import Any, TextIO
 
@@ -24,13 +30,32 @@ from swarmh.sdk import RpcError, SwarmClient
 MCP_PROTOCOL_VERSION = "2025-06-18"
 CONFIRM_TOOL = "confirm_preview"
 TRANSLATE_TOOL = "operator_request"
+LEDGER_ADVISE_TOOL = "ledger_advise"
+LEDGER_QUERY_TOOL = "ledger_query"
+RUN_PLAN_TOOL = "run_plan"
+RUN_CREATE_PREVIEW_TOOL = "run_create_preview"
+RUNS_LIST_TOOL = "runs_list"
+RUN_SNAPSHOT_TOOL = "run_snapshot"
+RUN_EVENTS_TAIL_TOOL = "run_events_tail"
+SCOREBOARD_STATUS_TOOL = "scoreboard_status"
+APPROVALS_LIST_TOOL = "approvals_list"
 
 INSTRUCTIONS = (
-    "You are the Swarm Harness operator. Each tool is one registry primitive. Calling it only "
-    "PREVIEWS the command (validated, not executed) and returns a preview_id. Show the preview "
+    "You are the Swarm Harness Front Agent (authenticated strictly as `operator`). "
+    "Use read-only tools (`ledger_advise`, `ledger_query`, `run_plan`, `runs_list`, "
+    "`run_snapshot`, `run_events_tail`, `scoreboard_status`, `approvals_list`) to inspect "
+    "history and live runs. Every mutating primitive tool and `run_create_preview` only "
+    "PREVIEWS commands (validated, not executed) and returns a preview_id. Show the preview "
     f"to the user and call {CONFIRM_TOOL} with that preview_id only once they agree. "
     f"{TRANSLATE_TOOL} turns a plain-language request into previewed primitives."
 )
+
+_READONLY_ANNOTATIONS: dict[str, bool] = {
+    "readOnlyHint": True,
+    "destructiveHint": False,
+    "idempotentHint": True,
+    "openWorldHint": False,
+}
 
 
 def _text(data: Any, *, error: bool = False) -> dict[str, Any]:
@@ -39,6 +64,159 @@ def _text(data: Any, *, error: bool = False) -> dict[str, Any]:
     if isinstance(data, dict):
         result["structuredContent"] = data
     return result
+
+
+def _concierge_tools() -> list[dict[str, Any]]:
+    return [
+        {
+            "name": LEDGER_ADVISE_TOOL,
+            "title": "RSI intake advice",
+            "description": (
+                "Preview learned priors, lessons, and recommended protocol transitions for an aim "
+                "[read-only]"
+            ),
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "aim": {"type": "string"},
+                    "task_category": {"type": "string"},
+                    "seed": {"type": "integer"},
+                    "run_id": {"type": "string"},
+                },
+                "required": ["aim"],
+                "additionalProperties": False,
+            },
+            "annotations": _READONLY_ANNOTATIONS,
+        },
+        {
+            "name": LEDGER_QUERY_TOOL,
+            "title": "Query run ledger",
+            "description": (
+                "Query derived run-history ledger tables (runs, rsi_priors, rsi_lessons, "
+                "competence, agent_pairings, phase_trajectories, evaluations) [read-only]"
+            ),
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "table": {"type": "string"},
+                    "task_category": {"type": "string"},
+                    "run_id": {"type": "string"},
+                    "limit": {"type": "integer"},
+                },
+                "additionalProperties": False,
+            },
+            "annotations": _READONLY_ANNOTATIONS,
+        },
+        {
+            "name": RUN_PLAN_TOOL,
+            "title": "Plan run launch",
+            "description": (
+                "Resolve a run launch config (including Mode-A RSI defaults and source "
+                "attribution) without creating or mutating any run [read-only]"
+            ),
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "run_id": {"type": "string"},
+                    "aim": {"type": "string"},
+                    "working_dir": {"type": "string"},
+                    "config_text": {"type": "string"},
+                    "intake_mode": {"type": "string", "enum": ["fast", "agent", "off"]},
+                    "overrides": {"type": "object"},
+                },
+                "additionalProperties": False,
+            },
+            "annotations": _READONLY_ANNOTATIONS,
+        },
+        {
+            "name": RUN_CREATE_PREVIEW_TOOL,
+            "title": "Preview new run setup",
+            "description": (
+                "PREVIEW ONLY (confirm to execute). Build a validated preview of run.create "
+                "(and optionally objective.propose + config.propose) using run.plan."
+            ),
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "aim": {"type": "string"},
+                    "run_id": {"type": "string"},
+                    "working_dir": {"type": "string"},
+                    "approval_mode": {
+                        "type": "string",
+                        "enum": ["autonomous", "supervised", "manual"],
+                    },
+                    "intake_mode": {"type": "string", "enum": ["fast", "agent", "off"]},
+                    "config_text": {"type": "string"},
+                    "overrides": {"type": "object"},
+                    "include_start": {"type": "boolean"},
+                },
+                "required": ["aim"],
+                "additionalProperties": False,
+            },
+        },
+        {
+            "name": RUNS_LIST_TOOL,
+            "title": "List runs",
+            "description": "List all runs tracked by the local swarmhd [read-only]",
+            "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
+            "annotations": _READONLY_ANNOTATIONS,
+        },
+        {
+            "name": RUN_SNAPSHOT_TOOL,
+            "title": "Run snapshot",
+            "description": "Read full current projections for a run [read-only]",
+            "inputSchema": {
+                "type": "object",
+                "properties": {"run_id": {"type": "string"}},
+                "required": ["run_id"],
+                "additionalProperties": False,
+            },
+            "annotations": _READONLY_ANNOTATIONS,
+        },
+        {
+            "name": RUN_EVENTS_TAIL_TOOL,
+            "title": "Tail run events",
+            "description": "Read recent events from a run's append-only log [read-only]",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "run_id": {"type": "string"},
+                    "after_seq": {"type": "integer"},
+                    "limit": {"type": "integer"},
+                },
+                "required": ["run_id"],
+                "additionalProperties": False,
+            },
+            "annotations": _READONLY_ANNOTATIONS,
+        },
+        {
+            "name": SCOREBOARD_STATUS_TOOL,
+            "title": "Verifier scoreboard status",
+            "description": (
+                "Summarize deterministic verifier checkpoints, authoritative evaluation results, "
+                "and process diagnostics for a run [read-only]"
+            ),
+            "inputSchema": {
+                "type": "object",
+                "properties": {"run_id": {"type": "string"}},
+                "required": ["run_id"],
+                "additionalProperties": False,
+            },
+            "annotations": _READONLY_ANNOTATIONS,
+        },
+        {
+            "name": APPROVALS_LIST_TOOL,
+            "title": "List pending approvals",
+            "description": "List pending approval gates awaiting decision for a run [read-only]",
+            "inputSchema": {
+                "type": "object",
+                "properties": {"run_id": {"type": "string"}},
+                "required": ["run_id"],
+                "additionalProperties": False,
+            },
+            "annotations": _READONLY_ANNOTATIONS,
+        },
+    ]
 
 
 class OperatorMcpServer:
@@ -51,11 +229,20 @@ class OperatorMcpServer:
     def _load_tools(self) -> None:
         if self._tools:
             return
+        seen: set[str] = set()
         for tool in self.client.call("tools/list")["tools"]:
-            self._primitive_by_tool[str(tool["name"])] = str(tool["title"])
+            tname = str(tool["name"])
+            if tname == RUN_SNAPSHOT_TOOL:
+                continue  # provided cleanly by concierge tools below
+            self._primitive_by_tool[tname] = str(tool["title"])
             self._tools.append(
                 {**tool, "description": "PREVIEW ONLY (confirm to execute). " + tool["description"]}
             )
+            seen.add(tname)
+        for ctool in _concierge_tools():
+            if ctool["name"] not in seen:
+                self._tools.append(ctool)
+                seen.add(ctool["name"])
         self._tools.append(
             {
                 "name": CONFIRM_TOOL,
@@ -107,7 +294,7 @@ class OperatorMcpServer:
             return {
                 "protocolVersion": MCP_PROTOCOL_VERSION,
                 "capabilities": {"tools": {"listChanged": False}},
-                "serverInfo": {"name": "swarmh-operator", "version": "1"},
+                "serverInfo": {"name": "swarmh-front-mcp", "version": "1"},
                 "instructions": INSTRUCTIONS,
             }
         if method == "ping":
@@ -121,6 +308,56 @@ class OperatorMcpServer:
         return None
 
     def _call(self, name: str, arguments: dict[str, Any]) -> dict[str, Any]:
+        # -- read-only concierge tools -----------------------------------------------------
+        if name == LEDGER_ADVISE_TOOL:
+            params: dict[str, Any] = {"aim": str(arguments["aim"])}
+            for key in ("task_category", "seed", "run_id"):
+                if arguments.get(key) is not None:
+                    params[key] = arguments[key]
+            return _text(self.client.call("intake.advise", params))
+        if name == LEDGER_QUERY_TOOL:
+            qparams: dict[str, Any] = {"table": str(arguments.get("table") or "runs")}
+            for key in ("task_category", "run_id", "limit"):
+                if arguments.get(key) is not None:
+                    qparams[key] = arguments[key]
+            return _text(self.client.call("ledger.query", qparams))
+        if name == RUN_PLAN_TOOL:
+            return _text(self.client.plan_start(**arguments))
+        if name == RUNS_LIST_TOOL:
+            return _text({"runs": self.client.runs()})
+        if name == RUN_SNAPSHOT_TOOL:
+            return _text(self.client.snapshot(str(arguments["run_id"])))
+        if name == RUN_EVENTS_TAIL_TOOL:
+            run_id = str(arguments["run_id"])
+            after_seq = int(arguments.get("after_seq", 0) or 0)
+            limit = max(1, min(int(arguments.get("limit", 50) or 50), 1000))
+            events = self.client.read_events(run_id, after_seq=after_seq, limit=limit)
+            return _text({"run_id": run_id, "events": events, "count": len(events)})
+        if name == SCOREBOARD_STATUS_TOOL:
+            run_id = str(arguments["run_id"])
+            snap = self.client.snapshot(run_id)
+            eval_proj = snap["projections"].get("evaluation") or {}
+            return _text(
+                {
+                    "run_id": run_id,
+                    "snapshot_seq": snap["snapshot_seq"],
+                    "latest_checkpoint_id": eval_proj.get("latest_checkpoint_id"),
+                    "checkpoints": eval_proj.get("checkpoints") or {},
+                    "pending_checkpoints": eval_proj.get("pending_checkpoints") or {},
+                    "latest_eval_id": eval_proj.get("latest_eval_id"),
+                    "results": eval_proj.get("results") or {},
+                    "diagnostics": eval_proj.get("diagnostics") or [],
+                }
+            )
+        if name == APPROVALS_LIST_TOOL:
+            run_id = str(arguments["run_id"])
+            snap = self.client.snapshot(run_id)
+            pending = snap["projections"]["run_state"].get("pending_approvals") or {}
+            return _text({"run_id": run_id, "pending_approvals": pending, "count": len(pending)})
+
+        # -- preview & confirmation tools --------------------------------------------------
+        if name == RUN_CREATE_PREVIEW_TOOL:
+            return self._preview_run_create(arguments)
         if name == CONFIRM_TOOL:
             preview_id = str(arguments.get("preview_id"))
             preview = self.agent.get(preview_id)
@@ -160,6 +397,61 @@ class OperatorMcpServer:
         )
         return _text(preview.to_dict(), error=not preview.executable)
 
+    def _preview_run_create(self, arguments: Mapping[str, Any]) -> dict[str, Any]:
+        aim = str(arguments["aim"]).strip()
+        if not aim:
+            return _text("'aim' must be non-empty", error=True)
+        run_id = (
+            str(arguments["run_id"]).strip()
+            if arguments.get("run_id") not in (None, "")
+            else f"run_{time.strftime('%Y%m%d_%H%M%S')}_{uuid.uuid4().hex[:4]}"
+        )
+        plan_params: dict[str, Any] = {"run_id": run_id, "aim": aim}
+        for key in ("working_dir", "config_text", "intake_mode", "overrides"):
+            if arguments.get(key) is not None:
+                plan_params[key] = arguments[key]
+        plan = self.client.plan_start(**plan_params)
+
+        create_params: dict[str, Any] = {"aim": aim}
+        if plan.get("working_dir"):
+            create_params["working_dir"] = plan["working_dir"]
+        elif plan.get("choices", {}).get("default_working_dir"):
+            create_params["working_dir"] = plan["choices"]["default_working_dir"]
+        if arguments.get("approval_mode"):
+            create_params["approval_mode"] = str(arguments["approval_mode"])
+        if str(arguments.get("intake_mode") or "fast") == "off":
+            create_params["metadata"] = {"rsi": False}
+
+        calls: list[ProposedCall] = [
+            ProposedCall("run.create", create_params, "command", "Create run from Front Agent plan")
+        ]
+        if bool(arguments.get("include_start", True)):
+            calls.append(
+                ProposedCall(
+                    "objective.propose",
+                    {"statement": str(plan.get("statement") or aim)},
+                    "command",
+                    "Propose run objective",
+                )
+            )
+            calls.append(
+                ProposedCall(
+                    "config.propose",
+                    dict(plan["config"]),
+                    "command",
+                    "Propose planned swarm config",
+                )
+            )
+        preview = self.agent.preview_calls(run_id, f"Create run {run_id}", calls)
+        data = preview.to_dict()
+        data["plan"] = {
+            "intake_mode": plan.get("intake_mode"),
+            "field_sources": plan.get("field_sources") or {},
+            "warnings": plan.get("warnings") or [],
+            "diagnostics": plan.get("diagnostics") or [],
+        }
+        return _text(data, error=not preview.executable)
+
     def serve(self, stdin: TextIO, stdout: TextIO) -> None:
         for line in stdin:
             if not line.strip():
@@ -190,11 +482,22 @@ def main(argv: list[str] | None = None) -> int:  # pragma: no cover - process en
     import os
     from pathlib import Path
 
-    parser = argparse.ArgumentParser(prog="swarmh-operator-mcp")
+    parser = argparse.ArgumentParser(
+        prog="swarmh-front-mcp",
+        description="Swarm Harness operator / Front Agent MCP stdio server",
+    )
     parser.add_argument("--state-dir", default=os.environ.get("SWARMH_STATE_DIR", ".swarmh"))
+    parser.add_argument(
+        "--token",
+        default="operator.token",
+        help="operator token filename under <state-dir>/tokens (always operator-scoped)",
+    )
     args = parser.parse_args(argv)
     root = Path(args.state_dir).resolve()
-    token = (root / "tokens" / "operator.token").read_text(encoding="utf-8").strip()
+    token_path = Path(args.token)
+    if not token_path.is_absolute():
+        token_path = root / "tokens" / token_path
+    token = token_path.read_text(encoding="utf-8").strip()
     client = SwarmClient.connect_unix(str(root / "swarmhd.sock"), token=token)
     try:
         OperatorMcpServer(client).serve(sys.stdin, sys.stdout)
@@ -203,4 +506,18 @@ def main(argv: list[str] | None = None) -> int:  # pragma: no cover - process en
     return 0
 
 
-__all__ = ["CONFIRM_TOOL", "TRANSLATE_TOOL", "OperatorMcpServer", "main"]
+__all__ = [
+    "APPROVALS_LIST_TOOL",
+    "CONFIRM_TOOL",
+    "LEDGER_ADVISE_TOOL",
+    "LEDGER_QUERY_TOOL",
+    "RUNS_LIST_TOOL",
+    "RUN_CREATE_PREVIEW_TOOL",
+    "RUN_EVENTS_TAIL_TOOL",
+    "RUN_PLAN_TOOL",
+    "RUN_SNAPSHOT_TOOL",
+    "SCOREBOARD_STATUS_TOOL",
+    "TRANSLATE_TOOL",
+    "OperatorMcpServer",
+    "main",
+]

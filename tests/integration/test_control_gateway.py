@@ -84,7 +84,10 @@ def test_validation_errors_are_typed_and_nothing_is_logged(swarmhd: LocalSwarmd)
         assert exc.value.data == {"error": "InvalidParamsError"}
         with pytest.raises(RpcError):
             user.submit(RUN, "no.such.primitive", {})
-        assert [e["type"] for e in user.read_events(RUN)] == ["run.created"]
+        assert [e["type"] for e in user.read_events(RUN)] == [
+            "run.created",
+            "rsi.advice.recorded",
+        ]
 
 
 @pytest.mark.integration
@@ -94,14 +97,14 @@ def test_fresh_attach_returns_snapshot_then_live_events(swarmhd: LocalSwarmd) ->
         _post(user, 1)
         sub = user.subscribe(RUN)
         assert sub.snapshot is not None
-        assert sub.snapshot_seq == 4
+        assert sub.snapshot_seq == 5
         assert sub.snapshot["run_state"]["aim"] == "attach"
         assert sub.snapshot == user.snapshot(RUN)["projections"]
         assert sub.drain() == []
 
         _post(user, 2)
         live = [sub.next() for _ in range(3)]
-        assert [e["seq"] for e in live] == [5, 6, 7]
+        assert [e["seq"] for e in live] == [6, 7, 8]
 
 
 @pytest.mark.integration
@@ -113,24 +116,24 @@ def test_reconnect_streams_missed_events_then_resumes_live(swarmhd: LocalSwarmd)
     sub = viewer.subscribe(RUN)
     _post(writer, 1)
     seen = [viewer_event["seq"] for viewer_event in (sub.next() for _ in range(3))]
-    assert seen == [2, 3, 4]
+    assert seen == [3, 4, 5]
     viewer.close()  # connection drops
 
-    _post(writer, 2)  # seq 5..7 committed while the viewer is away
-    _post(writer, 3)  # seq 8..10
+    _post(writer, 2)  # seq 6..8 committed while the viewer is away
+    _post(writer, 3)  # seq 9..11
 
     viewer = _client(swarmhd)
     resumed = viewer.subscribe(RUN, after_seq=seen[-1])
     assert resumed.snapshot is None
     missed = [resumed.next() for _ in range(6)]
-    assert [e["seq"] for e in missed] == [5, 6, 7, 8, 9, 10]
+    assert [e["seq"] for e in missed] == [6, 7, 8, 9, 10, 11]
     assert [e["event_id"] for e in missed] == [
-        e["event_id"] for e in writer.read_events(RUN, after_seq=4)
+        e["event_id"] for e in writer.read_events(RUN, after_seq=5)
     ]
 
     _post(writer, 4)
     live = [resumed.next() for _ in range(3)]
-    assert [e["seq"] for e in live] == [11, 12, 13]
+    assert [e["seq"] for e in live] == [12, 13, 14]
     assert resumed.drain() == []  # no duplicates
     viewer.close()
     writer.close()
@@ -172,13 +175,13 @@ def test_runs_and_event_paging_queries(swarmhd: LocalSwarmd) -> None:
                 "aim": "query",
                 "working_dir": None,
                 "approval_mode": "supervised",
-                "last_seq": 4,
+                "last_seq": 5,
                 "pending_approvals": 0,
             }
         ]
         page = user.call("events.read", {"run_id": RUN, "after_seq": 1, "limit": 2})
         assert [e["seq"] for e in page["events"]] == [2, 3]
-        assert page["last_seq"] == 4
+        assert page["last_seq"] == 5
 
 
 @pytest.mark.integration

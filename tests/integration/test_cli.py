@@ -118,7 +118,8 @@ def test_bad_values_are_usage_errors_before_anything_is_sent(
     assert code == EXIT_ERROR
     assert "max_tokens: expected integer" in capsys.readouterr().err
     code, text = _swarm(swarmhd, "--json", "events", RUN)
-    assert len(text.splitlines()) == 1  # only run.created
+    types = [json.loads(line)["type"] for line in text.splitlines()]
+    assert types == ["run.created", "rsi.advice.recorded"]  # bad budget.set logged nothing
 
 
 @pytest.mark.integration

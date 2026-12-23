@@ -27,6 +27,7 @@ from swarmh.core.domain import (
     PreflightRequest,
     ProbeOutcome,
     SessionPort,
+    SessionState,
 )
 
 PREFLIGHT_LABEL = "swarm.preflight"
@@ -171,18 +172,52 @@ class LocalHealthChecker:
             f"'preflight-{nonce}' converted to UPPERCASE."
         )
         session_id: str | None = None
+        lease = None
         start = self._monotonic()
         try:
             plan = self._driver.resolve_launch(launch)
+            if launch.cwd:
+                lease = self._driver.setup_trust(
+                    run_id=launch.run_id,
+                    agent_id=launch.agent_id,
+                    workspace_path=launch.cwd,
+                )
             session_id = port.spawn(plan.spawn_spec)
+            turn_before = port.status(session_id).turn
             receipt = port.send(session_id, prompt, wait_until_idle=True, timeout_s=timeout)
-            output = port.read(session_id, tail_lines=200)
-            latency = round(self._monotonic() - start, 3)
             if not receipt.delivered:
+                latency = round(self._monotonic() - start, 3)
                 return ProbeOutcome(
                     attempted=True, responded=False, latency_s=latency, detail="not delivered"
                 )
+            wall_deadline = time.monotonic() + timeout
+            deadline = start + timeout
+            output = port.read(session_id, tail_lines=200)
             responded = expected in output
+            saw_working = False
+            while (
+                not responded and self._monotonic() < deadline and time.monotonic() < wall_deadline
+            ):
+                st = port.status(session_id)
+                if st.state is SessionState.WORKING:
+                    saw_working = True
+                elif (
+                    st.state.is_terminal()
+                    or st.state is SessionState.ERROR
+                    or (
+                        (saw_working or st.turn > turn_before) and st.state.is_ready_for_turn_send()
+                    )
+                ):
+                    output = port.read(session_id, tail_lines=200)
+                    responded = expected in output
+                    break
+                remaining = min(deadline - self._monotonic(), wall_deadline - time.monotonic())
+                if remaining <= 0:
+                    break
+                time.sleep(min(0.2, max(0.01, remaining)))
+                output = port.read(session_id, tail_lines=200)
+                responded = expected in output
+            latency = round(self._monotonic() - start, 3)
             return ProbeOutcome(
                 attempted=True,
                 responded=responded,
@@ -200,6 +235,9 @@ class LocalHealthChecker:
             if session_id is not None:
                 with contextlib.suppress(Exception):  # best-effort probe teardown
                     port.stop(session_id, remove=True)
+            if lease is not None:
+                with contextlib.suppress(Exception):  # best-effort trust teardown
+                    self._driver.teardown_trust(lease)
 
     def preflight(self, request: PreflightRequest) -> PreflightReport:
         items, missing, launch = self._static_checks(request)

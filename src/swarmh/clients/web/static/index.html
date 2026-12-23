@@ -12,6 +12,7 @@
     <h1>Swarm Harness <span class="sub">web cockpit</span></h1>
     <span id="conn" class="pill pill-off">disconnected</span>
     <span id="actor" class="muted"></span>
+    <button id="front-toggle" type="button" class="mini" hidden>Front Agent</button>
     <span id="toast" class="toast" role="status" hidden></span>
   </header>
 
@@ -364,6 +365,27 @@
       </div>
     </form>
   </dialog>
+
+  <aside id="front-drawer" class="front-drawer" hidden aria-label="Front Agent">
+    <div class="front-head">
+      <div>
+        <h2>Front Agent</h2>
+        <div id="front-meta" class="muted small">operator-scoped concierge</div>
+      </div>
+      <div class="row">
+        <button id="front-start" type="button" class="mini">Start</button>
+        <button id="front-refresh" type="button" class="mini">↻</button>
+        <button id="front-stop" type="button" class="mini">Stop</button>
+        <button id="front-close" type="button" class="mini">×</button>
+      </div>
+    </div>
+    <div id="front-transcript" class="front-transcript"></div>
+    <pre id="front-output" class="front-output"></pre>
+    <form id="front-form" class="front-form">
+      <input id="front-input" autocomplete="off" placeholder="Ask Front Agent to plan or explain a run…">
+      <button type="submit" class="primary">Send</button>
+    </form>
+  </aside>
 
   <script src="app.js"></script>
 </body>

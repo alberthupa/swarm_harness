@@ -49,6 +49,7 @@ from swarmh.adapters.user_config import DotEnvUserEnvAdapter, JsonUserConfigAdap
 from swarmh.adapters.workspace_fake import FakeWorkspaceAdapter
 from swarmh.adapters.workspace_git import GitWorkspaceAdapter
 from swarmh.core.api import ControlGateway, ExtensionMethod, default_principals
+from swarmh.core.daemon.front import FrontAgentService
 from swarmh.core.daemon.runtime import SwarmDaemon
 from swarmh.core.daemon.telemetry import TelemetrySyncService, parse_neon_sync_flag
 from swarmh.core.domain import (
@@ -509,6 +510,16 @@ class LocalSwarmd:
             database_url_provider=_resolve_neon_url,
             sink_factory=trace_sink_factory,
         )
+        self.front = FrontAgentService(
+            state_dir=self.paths.state_dir,
+            session_port=effective_session,
+            drivers=effective_drivers,
+            pack_store=self.pack_store,
+            health_checkers=effective_health,
+            working_dir=str(self.paths.state_dir.parent),
+            hc_binary=hc_binary,
+            probe_preflight=(session != "fake"),
+        )
         learning = self.daemon.learning
         extensions = (
             {
@@ -523,6 +534,7 @@ class LocalSwarmd:
         extensions = {
             **extensions,
             "run.plan": ExtensionMethod(self._plan_run),
+            "intake.advise": ExtensionMethod(self._intake_advise),
             "agent.brief": ExtensionMethod(self._agent_brief),
             "pack.list": ExtensionMethod(self._pack_list),
             "pack.add": ExtensionMethod(self._pack_add, user_only=True),
@@ -530,6 +542,11 @@ class LocalSwarmd:
             "telemetry.status": ExtensionMethod(self._telemetry_status),
             "telemetry.configure": ExtensionMethod(self._telemetry_configure, user_only=True),
             "telemetry.flush": ExtensionMethod(self._telemetry_flush, user_only=True),
+            "front.ensure": ExtensionMethod(self._front_ensure, user_only=True),
+            "front.status": ExtensionMethod(self._front_status),
+            "front.send": ExtensionMethod(self._front_send, user_only=True),
+            "front.read": ExtensionMethod(self._front_read),
+            "front.stop": ExtensionMethod(self._front_stop, user_only=True),
         }
         self.gateway = ControlGateway(
             self.daemon.bus,
@@ -565,15 +582,47 @@ class LocalSwarmd:
             else None
         )
 
+    def _intake_advise(self, params: Mapping[str, Any]) -> dict[str, Any]:
+        """Read-only intake advice: returns recorded run advice if present, else ledger preview."""
+        raw_run = params.get("run_id")
+        if raw_run not in (None, "") and str(raw_run) != "<run-id>":
+            rid = RunId(str(raw_run))
+            if self.daemon.bus.event_log.last_seq(rid) > 0:
+                proj = self.daemon.bus.state_store.projections(rid)
+                if proj.control.rsi_advice is not None:
+                    return dict(proj.control.rsi_advice)
+        learning = self.daemon.learning
+        if learning is None:
+            return {"task_category": "general", "items": [], "explore": False}
+        return learning.advise_preview(params)
+
     def _plan_run(self, params: Mapping[str, Any]) -> dict[str, Any]:
         """Resolve a run launch and list what this daemon can launch (plugins, harnesses)."""
         registry = self.daemon.plugin_registry
+        intake_mode = str(params.get("intake_mode") or "fast").strip().lower()
+        raw_run_id = str(params.get("run_id") or "<run-id>")
+        aim = str(params.get("aim") or "")
+        rsi_advice: Mapping[str, Any] | None = None
+        if intake_mode != "off":
+            if isinstance(params.get("rsi_advice"), Mapping):
+                rsi_advice = dict(params["rsi_advice"])
+            elif (
+                raw_run_id != "<run-id>"
+                and self.daemon.bus.event_log.last_seq(RunId(raw_run_id)) > 0
+            ):
+                proj = self.daemon.bus.state_store.projections(RunId(raw_run_id))
+                if proj.control.rsi_advice is not None:
+                    rsi_advice = dict(proj.control.rsi_advice)
+            elif aim and self.daemon.learning is not None:
+                rsi_advice = self.daemon.learning.advise_preview({"run_id": raw_run_id, "aim": aim})
         plan = plan_start(
-            run_id=str(params.get("run_id") or "<run-id>"),
-            aim=str(params.get("aim") or ""),
+            run_id=raw_run_id,
+            aim=aim,
             working_dir=(str(params["working_dir"]) if params.get("working_dir") else None),
             config_text=(str(params["config_text"]) if params.get("config_text") else None),
             overrides=params.get("overrides") or {},
+            intake_mode=intake_mode,
+            rsi_advice=rsi_advice,
         )
         plan["choices"] = {
             "harnesses": sorted(self._harness_ids),
@@ -636,6 +685,28 @@ class LocalSwarmd:
         """User-only synchronous telemetry flush (`telemetry.flush`, M12)."""
         del params
         return self.telemetry.flush()
+
+    def _front_ensure(self, params: Mapping[str, Any]) -> dict[str, Any]:
+        """User-only Front Agent ensure/launch (`front.ensure`, M13, ADR 0025)."""
+        return self.front.ensure(params)
+
+    def _front_status(self, params: Mapping[str, Any]) -> dict[str, Any]:
+        """Read-only Front Agent status (`front.status`, M13)."""
+        del params
+        return self.front.status()
+
+    def _front_send(self, params: Mapping[str, Any]) -> dict[str, Any]:
+        """User-only message delivery to Front Agent (`front.send`, M13)."""
+        return self.front.send(params)
+
+    def _front_read(self, params: Mapping[str, Any]) -> dict[str, Any]:
+        """Read-only Front Agent terminal & transcript read (`front.read`, M13)."""
+        return self.front.read(params)
+
+    def _front_stop(self, params: Mapping[str, Any]) -> dict[str, Any]:
+        """User-only Front Agent stop & surface cleanup (`front.stop`, M13)."""
+        del params
+        return self.front.stop()
 
     def _build_agent_surface(
         self,
@@ -754,6 +825,7 @@ class LocalSwarmd:
             self.web.close()
         self.server.close()
         self.gateway.close()
+        self.front.close()
         self.telemetry.close()
         self.daemon.close()
         if self._owns_session_port:

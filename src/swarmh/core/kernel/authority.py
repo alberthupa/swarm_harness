@@ -123,20 +123,29 @@ class AuthorityGuard:
                 code="operator_not_delegated",
             )
 
-        # 3. Dimension locks: immutable for all non-user actors (arch §8.4)
-        if (
-            actor_kind is not ActorKind.USER
-            and spec.lock_dimension is not None
-            and spec.lock_dimension in state.locks
-        ):
-            return AuthDecision(
-                outcome=AuthOutcome.DENY,
-                reason=(
-                    f"Dimension '{spec.lock_dimension}' is locked; non-user actor "
-                    f"'{actor_kind.value}' cannot invoke '{spec.name}'"
-                ),
-                code="dimension_locked",
-            )
+        # 3. Dimension locks: immutable for all non-user actors (arch §8.4).
+        #    A non-user actor may neither mutate a locked dimension nor clear its lock.
+        if actor_kind is not ActorKind.USER:
+            if spec.lock_dimension is not None and spec.lock_dimension in state.locks:
+                return AuthDecision(
+                    outcome=AuthOutcome.DENY,
+                    reason=(
+                        f"Dimension '{spec.lock_dimension}' is locked; non-user actor "
+                        f"'{actor_kind.value}' cannot invoke '{spec.name}'"
+                    ),
+                    code="dimension_locked",
+                )
+            if spec.name == "lock.clear":
+                target_dim = envelope.params.get("dimension")
+                if isinstance(target_dim, str) and target_dim in state.locks:
+                    return AuthDecision(
+                        outcome=AuthOutcome.DENY,
+                        reason=(
+                            f"Dimension '{target_dim}' is locked; only the user may clear "
+                            f"locks (actor='{actor_kind.value}')"
+                        ),
+                        code="dimension_locked",
+                    )
 
         # 4. Budget / resource governor hook (arch §8.4: enforced for all actors; user can raise
         #    budget or terminate/inspect run).
