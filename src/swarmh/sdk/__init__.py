@@ -12,6 +12,7 @@ from swarmh.sdk.paths import (
     resolve_learning_home,
     resolve_state_dir,
     resolve_user_config_path,
+    resolve_user_env_path,
 )
 from swarmh.sdk.wire import PROTOCOL_VERSION, RpcError
 
@@ -26,4 +27,5 @@ __all__ = [
     "resolve_learning_home",
     "resolve_state_dir",
     "resolve_user_config_path",
+    "resolve_user_env_path",
 ]

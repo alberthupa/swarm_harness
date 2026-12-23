@@ -11,7 +11,12 @@ import pytest
 
 from swarmh.adapters.storage_memory import InMemoryLedgerAdapter
 from swarmh.adapters.storage_sqlite import SqliteLedgerAdapter
-from swarmh.adapters.user_config import InMemoryUserConfigAdapter, JsonUserConfigAdapter
+from swarmh.adapters.user_config import (
+    DotEnvUserEnvAdapter,
+    InMemoryUserConfigAdapter,
+    InMemoryUserEnvAdapter,
+    JsonUserConfigAdapter,
+)
 from swarmh.core.domain import (
     LEDGER_SCHEMA_VERSION,
     LEDGER_TABLES,
@@ -37,6 +42,7 @@ from swarmh.core.domain import (
     UserConfig,
     compute_environment_fingerprint,
     major_minor_version,
+    parse_dotenv,
     parse_version_output,
 )
 from swarmh.core.learning import extract_run_entry
@@ -46,6 +52,7 @@ from swarmh.sdk.paths import (
     resolve_learning_home,
     resolve_state_dir,
     resolve_user_config_path,
+    resolve_user_env_path,
 )
 
 GOLDEN_V1 = Path(__file__).resolve().parents[1] / "contract" / "golden" / "ledger_schema_v1.json"
@@ -411,6 +418,27 @@ def test_xdg_path_resolution_precedence_and_user_config_persistence(tmp_path: Pa
     mem = InMemoryUserConfigAdapter()
     mem.save(updated)
     assert mem.load() == updated
+
+    # 5. Dotenv parser & ~/.config/swarmh/.env loader
+    assert (
+        resolve_user_env_path(env={}, home=fake_home)
+        == (fake_home / ".config" / "swarmh" / ".env").resolve()
+    )
+    parsed = parse_dotenv(
+        '# comment\nexport SWARMH_NEON_DATABASE_URL="postgresql://u:p@h/db?sslmode=require"\n'
+        "PLAIN=hello # trailing note\nSINGLE='val'\nBADLINE\n"
+    )
+    assert parsed == {
+        "SWARMH_NEON_DATABASE_URL": "postgresql://u:p@h/db?sslmode=require",
+        "PLAIN": "hello",
+        "SINGLE": "val",
+    }
+    env_file = tmp_path / "cfg" / ".env"
+    env_loader = DotEnvUserEnvAdapter(env_file)
+    assert env_loader.get("SWARMH_NEON_DATABASE_URL") is None
+    env_file.write_text('SWARMH_NEON_DATABASE_URL="postgresql://u:p@h/db"\n', encoding="utf-8")
+    assert env_loader.get("SWARMH_NEON_DATABASE_URL") == "postgresql://u:p@h/db"
+    assert InMemoryUserEnvAdapter({"K": " v "}).get("K") == "v"
 
 
 @pytest.mark.unit

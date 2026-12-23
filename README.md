@@ -101,6 +101,7 @@ flowchart LR
 
 ### Guides & Runbooks
 - [Install Guide](docs/runbooks/install.md) — prerequisites, installation, verification, web cockpit
+- [Project & Global Telemetry Setup](docs/guides/project-and-telemetry-setup.md) — GitHub install/reinstall, new local project setup, `~/.config/swarmh/.env` & multi-machine Neon sync
 - [Minimum Runbook](docs/runbooks/minimum-run.md) — shortest real-agent run from CLI or browser
 - [Credentials](docs/runbooks/credentials.md) — how native harness authentication works
 - [MCP & Tool Packs](docs/guides/mcp-and-tool-packs.md) — `swarmh-mcp`, `swarmh_brief`, `pack.yaml`, `swarmh doctor --surface`

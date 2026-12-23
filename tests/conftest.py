@@ -22,6 +22,7 @@ def _isolate_xdg_learning_and_config(
     monkeypatch.setenv("SWARMH_LEARNING_HOME", str(base / "learning"))
     monkeypatch.setenv("SWARMH_CONFIG_HOME", str(base / "config"))
     monkeypatch.delenv("SWARMH_CONFIG_PATH", raising=False)
+    monkeypatch.delenv("SWARMH_ENV_FILE", raising=False)
     monkeypatch.delenv("SWARMH_NEON_SYNC", raising=False)
 
 

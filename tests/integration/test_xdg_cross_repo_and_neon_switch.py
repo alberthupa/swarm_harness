@@ -330,3 +330,67 @@ def test_mcp_tool_call_metering_is_folded_into_ledger_v2(tmp_path: Path) -> None
         assert ada.role == "explorer"
     finally:
         srv.close()
+
+
+@pytest.mark.integration
+def test_neon_autoloads_url_from_xdg_dotenv_and_shell_env_overrides(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`swarmhd` auto-loads SWARMH_NEON_DATABASE_URL from ~/.config/swarmh/.env; shell env wins."""
+    monkeypatch.delenv("SWARMH_NEON_DATABASE_URL", raising=False)
+    mock_neon = MockNeonSqlServer()
+    secret_pw = "DotEnvSecretPw123"
+    db_url = mock_neon.database_url(password=secret_pw)
+
+    cfg_dir = tmp_path / "xdg_cfg"
+    cfg_dir.mkdir(parents=True, exist_ok=True)
+    (cfg_dir / ".env").write_text(f'SWARMH_NEON_DATABASE_URL="{db_url}"\n', encoding="utf-8")
+
+    def _sink_factory(url: str, cfg: NeonConfig) -> NeonTraceSinkAdapter:
+        return NeonTraceSinkAdapter(
+            url,
+            timeout_seconds=cfg.timeout_seconds,
+            allow_insecure_local=True,
+        )
+
+    srv = LocalSwarmd(
+        tmp_path / "state",
+        learning_home=tmp_path / "learning",
+        config_path=cfg_dir / "config.json",
+        session="fake",
+        trace_sink_factory=_sink_factory,
+    ).start()
+    try:
+        code, st_txt = _swarm(srv.paths.state_dir, "--json", "telemetry", "status")
+        assert code == EXIT_OK
+        st = json.loads(st_txt)
+        assert st["configured"] is True
+        assert st["enabled"] is False
+        assert secret_pw not in st_txt
+
+        assert _swarm(srv.paths.state_dir, "telemetry", "enable")[0] == EXIT_OK
+        assert (
+            _swarm(srv.paths.state_dir, "new", "Dotenv sync run", "--run-id", "run_env_1")[0]
+            == EXIT_OK
+        )
+        assert (
+            _swarm(
+                srv.paths.state_dir,
+                "run.terminate",
+                "--run",
+                "run_env_1",
+                "--outcome",
+                "aborted",
+            )[0]
+            == EXIT_OK
+        )
+        code, fl_txt = _swarm(srv.paths.state_dir, "--json", "telemetry", "flush")
+        assert code == EXIT_OK, fl_txt
+        fl = json.loads(fl_txt)
+        assert fl["error"] is None
+        assert fl["status"]["synced_runs"] == 1
+        assert fl["status"]["pending_runs"] == 0
+        assert "run_env_1" in mock_neon.runs
+    finally:
+        srv.close()
+        mock_neon.close()

@@ -145,13 +145,23 @@ Approval mode defaults to `supervised`: structural changes wait as pending appro
 | `workspaces/` | per-run git forests, when a run uses the git workspace |
 | `web.json` | the web endpoint's URL and port while it is up (no secret) |
 | `store/` | the event store (SQLite + `events.jsonl`), the source of truth |
-| `ledger.db` | the derived run ledger (rebuildable: `swarmh ledger rebuild`) |
+
+Global learning & config homes (shared across all local projects on the machine):
+
+| Path | What |
+| --- | --- |
+| `~/.local/share/swarmh/ledger.db` | cross-repo derived run ledger v2 (override with `--learning-home` / `SWARMH_LEARNING_HOME` / `XDG_DATA_HOME`) |
+| `~/.config/swarmh/config.json` | non-secret user preferences such as `neon.enabled` (`0600`) |
+| `~/.config/swarmh/.env` | optional user-level secrets auto-loaded by `swarmhd` (e.g. `SWARMH_NEON_DATABASE_URL`, `0600`) |
+
+See [project-and-telemetry-setup.md](../guides/project-and-telemetry-setup.md) for setting up a
+new project and enabling multi-machine Neon telemetry.
 
 ## Upgrade and uninstall
 
 ```bash
 swarmh daemon stop
-uv tool upgrade swarmh                   # or: uv tool install --force <new wheel/tag>
+uv tool install --force --reinstall "git+https://github.com/alberthupa/swarm_harness"
 uv tool uninstall swarmh                 # or: pipx uninstall swarmh
 ```
 

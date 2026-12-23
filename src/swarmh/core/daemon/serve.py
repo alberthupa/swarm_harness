@@ -45,7 +45,7 @@ from swarmh.adapters.session_fake import FakeSessionAdapter
 from swarmh.adapters.session_hc import HcSessionAdapter
 from swarmh.adapters.storage_sqlite import SqliteLedgerAdapter, SqliteStorageAdapter
 from swarmh.adapters.surface import PackError, PackStore, diagnose_surface
-from swarmh.adapters.user_config import JsonUserConfigAdapter
+from swarmh.adapters.user_config import DotEnvUserEnvAdapter, JsonUserConfigAdapter
 from swarmh.adapters.workspace_fake import FakeWorkspaceAdapter
 from swarmh.adapters.workspace_git import GitWorkspaceAdapter
 from swarmh.core.api import ControlGateway, ExtensionMethod, default_principals
@@ -70,14 +70,17 @@ from swarmh.core.domain import (
     StoragePort,
     TraceSinkPort,
     UserConfigPort,
+    UserEnvPort,
     WorkspacePort,
 )
 from swarmh.sdk.paths import (
     LEDGER_FILENAME,
     SOCKET_FILENAME,
+    USER_ENV_FILENAME,
     WEB_INFO_FILENAME,
     resolve_learning_home,
     resolve_user_config_path,
+    resolve_user_env_path,
 )
 from swarmh.sdk.run_config import VALID_PERMISSION_PROFILES, plan_start
 
@@ -99,12 +102,22 @@ class DaemonPaths:
     state_dir: Path
     learning_home: Path | None = None
     config_path: Path | None = None
+    env_path: Path | None = None
 
     def __post_init__(self) -> None:
         if self.learning_home is None:
             object.__setattr__(self, "learning_home", resolve_learning_home())
         if self.config_path is None:
             object.__setattr__(self, "config_path", resolve_user_config_path())
+        if self.env_path is None:
+            cfg = self.config_path
+            assert cfg is not None
+            default_env = (
+                resolve_user_env_path()
+                if os.environ.get("SWARMH_ENV_FILE")
+                else cfg.parent / USER_ENV_FILENAME
+            )
+            object.__setattr__(self, "env_path", default_env)
 
     @property
     def resolved_learning_home(self) -> Path:
@@ -115,6 +128,11 @@ class DaemonPaths:
     def resolved_config_path(self) -> Path:
         assert self.config_path is not None
         return self.config_path
+
+    @property
+    def resolved_env_path(self) -> Path:
+        assert self.env_path is not None
+        return self.env_path
 
     @property
     def socket(self) -> Path:
@@ -395,6 +413,7 @@ class LocalSwarmd:
         web_port: int | None = None,
         neon_sync: bool | None = None,
         user_config: UserConfigPort | None = None,
+        user_env: UserEnvPort | None = None,
         trace_sink_factory: Callable[[str, NeonConfig], TraceSinkPort] | None = None,
         neon_database_url: str | None = None,
     ) -> None:
@@ -412,6 +431,9 @@ class LocalSwarmd:
             user_config
             if user_config is not None
             else JsonUserConfigAdapter(self.paths.resolved_config_path)
+        )
+        self.user_env: UserEnvPort = (
+            user_env if user_env is not None else DotEnvUserEnvAdapter(self.paths.resolved_env_path)
         )
 
         effective_drivers = dict(drivers) if drivers is not None else _build_drivers(session)
@@ -469,7 +491,14 @@ class LocalSwarmd:
             if neon_sync is not None
             else parse_neon_sync_flag(os.environ.get("SWARMH_NEON_SYNC"))
         )
-        url_provider = (lambda: neon_database_url) if neon_database_url is not None else None
+
+        def _resolve_neon_url() -> str | None:
+            if neon_database_url is not None:
+                return neon_database_url
+            return os.environ.get("SWARMH_NEON_DATABASE_URL") or self.user_env.get(
+                "SWARMH_NEON_DATABASE_URL"
+            )
+
         self.telemetry = TelemetrySyncService(
             bus=self.daemon.bus,
             ledger=self.ledger,
@@ -477,7 +506,7 @@ class LocalSwarmd:
             state_dir=str(self.paths.state_dir),
             storage=self.storage,
             env_sync_override=env_neon_sync,
-            database_url_provider=url_provider,
+            database_url_provider=_resolve_neon_url,
             sink_factory=trace_sink_factory,
         )
         learning = self.daemon.learning

@@ -314,6 +314,8 @@ from swarmh.core.domain.user_config import (
     NeonConfig,
     UserConfig,
     UserConfigPort,
+    UserEnvPort,
+    parse_dotenv,
 )
 from swarmh.core.domain.workspace import (
     BASE_REF,
@@ -592,6 +594,7 @@ __all__ = [
     "UnknownPrimitiveError",
     "UserConfig",
     "UserConfigPort",
+    "UserEnvPort",
     "WorkspaceBackend",
     "WorkspaceError",
     "WorkspacePort",
@@ -614,6 +617,7 @@ __all__ = [
     "normalize_topology_spec",
     "pairing_key",
     "parse_agent_state",
+    "parse_dotenv",
     "parse_run_state",
     "parse_transition_signature",
     "parse_version_output",

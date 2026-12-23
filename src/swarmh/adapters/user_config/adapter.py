@@ -6,9 +6,10 @@ import contextlib
 import json
 import os
 import threading
+from collections.abc import Mapping
 from pathlib import Path
 
-from swarmh.core.domain import UserConfig
+from swarmh.core.domain import UserConfig, parse_dotenv
 
 
 class JsonUserConfigAdapter:
@@ -66,4 +67,49 @@ class InMemoryUserConfigAdapter:
             self._config = config
 
 
-__all__ = ["InMemoryUserConfigAdapter", "JsonUserConfigAdapter"]
+class DotEnvUserEnvAdapter:
+    """Read-only loader for `~/.config/swarmh/.env` (`UserEnvPort`).
+
+    Reads fresh on lookup so rotating a secret in `.env` works immediately without restarting
+    `swarmhd`. Never writes or logs secret contents.
+    """
+
+    def __init__(self, path: str | Path) -> None:
+        self._path = Path(path).expanduser().resolve()
+
+    @property
+    def path(self) -> str:
+        return str(self._path)
+
+    def get(self, key: str) -> str | None:
+        try:
+            if not self._path.is_file():
+                return None
+            raw = self._path.read_text(encoding="utf-8")
+        except OSError:
+            return None
+        val = parse_dotenv(raw).get(key)
+        return val.strip() if val is not None and val.strip() else None
+
+
+class InMemoryUserEnvAdapter:
+    """In-memory `UserEnvPort` double for unit and integration tests."""
+
+    def __init__(self, values: Mapping[str, str] | None = None) -> None:
+        self._values = {str(k): str(v) for k, v in (values or {}).items()}
+
+    @property
+    def path(self) -> str | None:
+        return None
+
+    def get(self, key: str) -> str | None:
+        val = self._values.get(key)
+        return val.strip() if val is not None and val.strip() else None
+
+
+__all__ = [
+    "DotEnvUserEnvAdapter",
+    "InMemoryUserConfigAdapter",
+    "InMemoryUserEnvAdapter",
+    "JsonUserConfigAdapter",
+]

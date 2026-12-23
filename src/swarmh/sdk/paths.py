@@ -22,6 +22,7 @@ DEFAULT_STATE_DIR_NAME = ".swarmh"
 APP_DIR_NAME = "swarmh"
 LEDGER_FILENAME = "ledger.db"
 USER_CONFIG_FILENAME = "config.json"
+USER_ENV_FILENAME = ".env"
 SOCKET_FILENAME = "swarmhd.sock"
 WEB_INFO_FILENAME = "web.json"
 
@@ -110,6 +111,22 @@ def resolve_user_config_path(
     return resolve_config_home(env=source, home=home) / USER_CONFIG_FILENAME
 
 
+def resolve_user_env_path(
+    explicit: str | Path | None = None,
+    *,
+    env: Mapping[str, str] | None = None,
+    home: Path | None = None,
+) -> Path:
+    """Resolve the user-level secrets `.env` file (`~/.config/swarmh/.env`)."""
+    source = env if env is not None else os.environ
+    if explicit is not None and str(explicit).strip():
+        return Path(explicit).expanduser().resolve()
+    from_env = _env_nonempty(source, "SWARMH_ENV_FILE")
+    if from_env is not None:
+        return Path(from_env).expanduser().resolve()
+    return resolve_config_home(env=source, home=home) / USER_ENV_FILENAME
+
+
 @dataclass(frozen=True, slots=True)
 class SwarmPaths:
     """Unified view of local project state and global XDG learning/config homes."""
@@ -157,6 +174,10 @@ class SwarmPaths:
     def web_info(self) -> Path:
         return self.state_dir / WEB_INFO_FILENAME
 
+    @property
+    def env_path(self) -> Path:
+        return self.config_path.parent / USER_ENV_FILENAME
+
     # -- global learning home (~/.local/share/swarmh) --------------------------------------
 
     @property
@@ -190,10 +211,12 @@ __all__ = [
     "LEDGER_FILENAME",
     "SOCKET_FILENAME",
     "USER_CONFIG_FILENAME",
+    "USER_ENV_FILENAME",
     "WEB_INFO_FILENAME",
     "SwarmPaths",
     "resolve_config_home",
     "resolve_learning_home",
     "resolve_state_dir",
     "resolve_user_config_path",
+    "resolve_user_env_path",
 ]
