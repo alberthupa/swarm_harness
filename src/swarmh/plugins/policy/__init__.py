@@ -10,12 +10,14 @@ from swarmh.plugins.policy.limits import (
     LimitLadder,
     continuation_prompt,
 )
+from swarmh.plugins.policy.pruning import EarlyPruningConfig, EarlyPruningPolicy
 from swarmh.plugins.policy.recovery import DEFAULT_LADDERS, KNOWN_RUNGS, RecoveryLadder
 from swarmh.plugins.policy.rule_table import (
     DEFAULT_ADAPTIVE_RULES,
     DIAGNOSTIC_ADAPTIVE_RULES,
     PolicyRule,
     RuleTableControlPolicy,
+    compile_genome_transition_rules,
     evaluate_rule_table,
 )
 from swarmh.plugins.policy.static import StaticPhaseScriptPolicy
@@ -42,12 +44,15 @@ __all__ = [
     "DIAGNOSTIC_ADAPTIVE_RULES",
     "KNOWN_LIMIT_RUNGS",
     "KNOWN_RUNGS",
+    "EarlyPruningConfig",
+    "EarlyPruningPolicy",
     "HybridControlPolicy",
     "LimitLadder",
     "PolicyRule",
     "RecoveryLadder",
     "RuleTableControlPolicy",
     "StaticPhaseScriptPolicy",
+    "compile_genome_transition_rules",
     "continuation_prompt",
     "create_builtin_policy_plugins",
     "evaluate_rule_table",

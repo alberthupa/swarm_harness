@@ -229,7 +229,12 @@ class ObjectiveManager:
         if self._scheduler is not None:
             self._unsubscribe = self._scheduler.subscribe(
                 self._on_committed_event,
-                event_types=("run.created", "phase.started", "health.checked"),
+                event_types=(
+                    "run.created",
+                    "phase.started",
+                    "health.checked",
+                    "workspace.initialized",
+                ),
             )
         else:
             self._unsubscribe = self._bus.subscribe(self._on_committed_event)
@@ -1016,6 +1021,29 @@ class ObjectiveManager:
             )
         )
 
+        # 3b. Layer 2 `workspace_mode: "isolated_forest"` — auto-initialize git forest before
+        #     spawning agents so isolated per-agent worktrees can be attached cleanly.
+        workspace_mode = (
+            str(cfg.control_policy_config.get("workspace_mode", "")).strip()
+            if isinstance(cfg.control_policy_config, Mapping)
+            else ""
+        )
+        if (
+            workspace_mode == "isolated_forest"
+            and proj.workspace.base_sha is None
+            and proj.run_state.working_dir
+        ):
+            replies.append(
+                self._dispatch(
+                    run_id,
+                    "cfg_ws_init",
+                    "workspace.init",
+                    {"source": proj.run_state.working_dir},
+                    actor,
+                    cause,
+                )
+            )
+
         # 4. Spawn configured agents before activating interaction so directives reach them.
         #    With preflight enabled, spawning waits for health verdicts (ADR 0010 §5).
         if spawn_agents and self._preflight:
@@ -1027,6 +1055,21 @@ class ObjectiveManager:
                 if str(agent_spec["agent_id"]) in existing_agents:
                     continue
                 replies.append(self._spawn_agent(run_id, agent_spec, actor=actor, cause=cause))
+            if (
+                workspace_mode == "isolated_forest"
+                and self._bus.state_store.projections(run_id).workspace.base_sha is not None
+            ):
+                for agent_spec in cfg.agents:
+                    replies.append(
+                        self._dispatch(
+                            run_id,
+                            "cfg_ws_iso",
+                            "workspace.isolate",
+                            {"agent_id": str(agent_spec["agent_id"])},
+                            actor,
+                            cause,
+                        )
+                    )
 
         # 5. Switch interaction protocol.
         replies.append(self._switch_interaction(run_id, cfg, actor=actor, cause=cause))
@@ -1340,12 +1383,45 @@ class ObjectiveManager:
             self._spawn_agent(run_id, spec, actor=gate.actor, cause=gate.cause)
         self._switch_interaction(run_id, gate.cfg, actor=gate.actor, cause=gate.cause)
 
+    def _on_workspace_initialized(self, event: Event) -> None:
+        proj = self._bus.state_store.projections(event.run_id)
+        approved_rev = proj.control.approved_config_revision
+        if approved_rev is None:
+            return
+        cfg = next((c for c in proj.control.configs if c.revision == approved_rev), None)
+        if cfg is None:
+            return
+        workspace_mode = (
+            str(cfg.control_policy_config.get("workspace_mode", "")).strip()
+            if isinstance(cfg.control_policy_config, Mapping)
+            else ""
+        )
+        if workspace_mode != "isolated_forest":
+            return
+        actor = Actor(kind=ActorKind.USER, id="user")
+        existing_views = set(proj.workspace.views)
+        for agent_spec in cfg.agents:
+            aid = str(agent_spec["agent_id"])
+            if aid in existing_views:
+                continue
+            self._dispatch(
+                event.run_id,
+                "cfg_ws_iso",
+                "workspace.isolate",
+                {"agent_id": aid},
+                actor,
+                event.event_id,
+            )
+
     def _on_committed_event(self, event: Event) -> None:
         if event.type == "run.created":
             self._record_advice(event.run_id, cause=event.event_id)
             return
         if event.type == "health.checked":
             self._on_health_checked(event)
+            return
+        if event.type == "workspace.initialized":
+            self._on_workspace_initialized(event)
             return
         if not self._auto_apply_approved_config:
             return

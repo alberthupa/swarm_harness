@@ -204,6 +204,11 @@ def test_ast_guard_catches_forbidden_domain_imports(tmp_path: Path) -> None:
             "Concrete adapters are independent leaves",
         ),
         (
+            "adapters/genome_store/_bad_sqlite_import.py",
+            "import swarmh.adapters.storage_sqlite\n",
+            "Concrete adapters are independent leaves",
+        ),
+        (
             "verifier/_bad_core_import.py",
             "import swarmh.core.domain\n",
             "Verifier engine is standalone, pure, and I/O-free",

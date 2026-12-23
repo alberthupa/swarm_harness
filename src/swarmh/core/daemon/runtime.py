@@ -14,6 +14,7 @@ from swarmh.core.domain import (
     Clock,
     EffectDispatcher,
     EvaluatorPort,
+    GenomeStorePort,
     HarnessDriverPort,
     HealthCheckerPort,
     LedgerPort,
@@ -263,6 +264,7 @@ class SwarmDaemon:
         workspace: WorkspacePort | None = None,
         diagnostic_configs: Mapping[str, Mapping[str, Any]] | None = None,
         ledger: LedgerPort | None = None,
+        genome_store: GenomeStorePort | None = None,
         learning_config: LearningConfig | None = None,
         spawn_env_provider: Callable[[RunId, str], Mapping[str, str]] | None = None,
         on_session_spawned: Callable[[RunId, str, str], None] | None = None,
@@ -270,6 +272,7 @@ class SwarmDaemon:
         | None = None,
     ) -> None:
         self._storage = storage
+        self._genome_store = genome_store
         # Preflight is on when the daemon is given health checkers, unless explicitly set.
         self._preflight = (
             bool(health_checkers) if require_preflight is None else bool(require_preflight)
@@ -538,6 +541,22 @@ class SwarmDaemon:
     @property
     def fork_service(self) -> ForkService:
         return self._fork_service
+
+    @property
+    def genome_store(self) -> GenomeStorePort | None:
+        return self._genome_store
+
+    def load_genome_plugins(self, genome_id: str) -> tuple[str, ...]:
+        """Load certified Option-B plugins for `genome_id` into `PluginRegistry` (idempotent)."""
+        if self._genome_store is None:
+            msg = "no genome_store configured on SwarmDaemon"
+            raise ValueError(msg)
+        registered: list[str] = []
+        for plugin in self._genome_store.load_certified_plugins(genome_id):
+            if self._plugin_registry.get(plugin.kind, plugin.id) is None:
+                self._plugin_registry.register(plugin)
+            registered.append(f"{plugin.kind.value}:{plugin.id}")
+        return tuple(registered)
 
     @property
     def diagnostics(self) -> DiagnosticEngine:

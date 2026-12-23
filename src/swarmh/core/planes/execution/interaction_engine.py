@@ -212,6 +212,39 @@ class InteractionProtocolEngine:
             ]
         )
         text = str(brief_payload.get("text") or default_text).strip()
+
+        # Layer 4 (SwarmGenome surface): apply per-interaction `brief_overrides` & `nudge_template`
+        # from the active interaction config or latest approved/proposed config.
+        active_cfg = self._active_configs.get(run_id) or {}
+        latest_cfg = proj.control.latest_config
+        cfg_int = latest_cfg.interaction_config if latest_cfg is not None else {}
+        pol_cfg = proj.control.control_policy_config
+        surf_cfg = pol_cfg.get("surface_config") if isinstance(pol_cfg, Mapping) else None
+        raw_overrides: Mapping[str, Any] = {}
+        for candidate_map in (
+            surf_cfg.get("brief_overrides") if isinstance(surf_cfg, Mapping) else None,
+            cfg_int.get("brief_overrides") if isinstance(cfg_int, Mapping) else None,
+            active_cfg.get("brief_overrides") if isinstance(active_cfg, Mapping) else None,
+        ):
+            if isinstance(candidate_map, Mapping) and candidate_map:
+                raw_overrides = candidate_map
+        brief_override = (
+            str(raw_overrides.get(protocol)).strip()
+            if protocol and raw_overrides.get(protocol) not in (None, "")
+            else None
+        )
+        if brief_override:
+            text = f"{text}\n\n{brief_override}"
+
+        nudge_template: str | None = None
+        for candidate_nudge in (
+            surf_cfg.get("nudge_template") if isinstance(surf_cfg, Mapping) else None,
+            cfg_int.get("nudge_template") if isinstance(cfg_int, Mapping) else None,
+            active_cfg.get("nudge_template") if isinstance(active_cfg, Mapping) else None,
+        ):
+            if isinstance(candidate_nudge, str) and candidate_nudge.strip():
+                nudge_template = candidate_nudge.strip()
+
         required_outputs = list(brief_payload.get("required_outputs") or ())
         candidates_summary = [
             {
@@ -233,6 +266,10 @@ class InteractionProtocolEngine:
             "candidates": candidates_summary,
             "text": text,
         }
+        if brief_override:
+            result["brief_override"] = brief_override
+        if nudge_template:
+            result["nudge_template"] = nudge_template
         roster_rec = proj.roster.agents.get(agent_id)
         role = proj.topology.roles.get(agent_id) or (
             roster_rec.role if roster_rec is not None else None

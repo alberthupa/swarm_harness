@@ -12,7 +12,7 @@ Authority projection (`tools_for`): builds a synthetic Envelope and delegates to
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
 from swarmh.core.domain import (
@@ -166,19 +166,29 @@ class McpMapping:
         run_id: RunId | None = None,
         prebind_run_id: bool = False,
         include_snapshot: bool = True,
+        tool_denylist: Sequence[str] | None = None,
     ) -> list[dict[str, Any]]:
-        """Authority-projected tool menu for `actor` (BACKLOG-1 §0, §G.1).
+        """Authority-projected tool menu for `actor` (BACKLOG-1 §0, §G.1; M14 Layer 4).
 
         Delegates strictly to `CommandBus.authorize_spec` -> `AuthorityGuard.authorize`.
+        Layer 4 `tool_denylist` is purely subtractive (`permitted_tools - denylist`): it can
+        never elevate permissions above `AuthorityGuard`.
         When scoped to a specific run with no initialized git-forest workspace, `tree.*` and
         workspace-mutating `workspace.*` tools are omitted for swarm agents so they don't hit
         `workspace_not_initialized` rejections.
         """
         hide_workspace_tools = False
+        denied: set[str] = {str(t).strip() for t in (tool_denylist or ()) if str(t).strip()}
         if run_id is not None and actor.kind is ActorKind.SWARM_AGENT:
             gateway.bus.ensure_hydrated(run_id)
-            ws = gateway.bus.state_store.projections(run_id).workspace
+            proj = gateway.bus.state_store.projections(run_id)
+            ws = proj.workspace
             hide_workspace_tools = ws.base_sha is None and not ws.trees
+            pol_cfg = proj.control.control_policy_config
+            surf_cfg = pol_cfg.get("surface_config") if isinstance(pol_cfg, Mapping) else None
+            raw_deny = surf_cfg.get("tool_denylist") if isinstance(surf_cfg, Mapping) else None
+            if isinstance(raw_deny, (list, tuple)):
+                denied.update(str(t).strip() for t in raw_deny if str(t).strip())
 
         out: list[dict[str, Any]] = []
         for prim_name in sorted(self._by_tool.values()):
@@ -188,11 +198,14 @@ class McpMapping:
                 and prim_name != "workspace.init"
             ):
                 continue
+            mcp_name = tool_name(prim_name)
+            if prim_name in denied or mcp_name in denied:
+                continue
             spec = self._registry.require(prim_name)
             decision = gateway.bus.authorize_spec(run_id, actor, spec)
             if decision.outcome is AuthOutcome.ALLOW:
                 out.append(primitive_tool(spec, prebind_run_id=prebind_run_id))
-        if include_snapshot:
+        if include_snapshot and SNAPSHOT_TOOL_NAME not in denied and "run.snapshot" not in denied:
             out.append(snapshot_tool(prebind_run_id=prebind_run_id))
         return out
 

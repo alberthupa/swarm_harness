@@ -34,6 +34,7 @@ from swarmh.adapters.control_websocket import LoopbackWebServer
 from swarmh.adapters.evaluator_deterministic import DeterministicVerifierAdapter
 from swarmh.adapters.evaluator_document import DocumentRulesEvaluator, workspace_loader
 from swarmh.adapters.evaluator_fake import FakeEvaluatorAdapter
+from swarmh.adapters.genome_store import FileGenomeStoreAdapter
 from swarmh.adapters.harness_agy import AgyHarnessDriver
 from swarmh.adapters.harness_claude import ClaudeHarnessDriver
 from swarmh.adapters.harness_codex import CodexHarnessDriver
@@ -58,6 +59,7 @@ from swarmh.core.domain import (
     AgentSurface,
     EvaluatorPort,
     Event,
+    GenomeStorePort,
     HarnessDriverPort,
     HealthCheckerPort,
     NeonConfig,
@@ -415,6 +417,7 @@ class LocalSwarmd:
         neon_sync: bool | None = None,
         user_config: UserConfigPort | None = None,
         user_env: UserEnvPort | None = None,
+        genome_store: GenomeStorePort | None = None,
         trace_sink_factory: Callable[[str, NeonConfig], TraceSinkPort] | None = None,
         neon_database_url: str | None = None,
     ) -> None:
@@ -428,6 +431,9 @@ class LocalSwarmd:
         user_token, operator_token = ensure_tokens(self.paths)
         self.storage = SqliteStorageAdapter(self.paths.store)
         self.ledger = SqliteLedgerAdapter(self.paths.ledger)
+        self.genome_store: GenomeStorePort = (
+            genome_store if genome_store is not None else FileGenomeStoreAdapter(self.paths.genomes)
+        )
         self.user_config: UserConfigPort = (
             user_config
             if user_config is not None
@@ -481,6 +487,7 @@ class LocalSwarmd:
             health_checkers=effective_health,
             require_preflight=require_preflight,
             ledger=self.ledger,
+            genome_store=self.genome_store,
             # A run none of whose agent sessions outlived the restart is over (ADR 0013).
             abandon_orphaned_runs=True,
             spawn_env_provider=self._agent_spawn_env,
@@ -726,6 +733,13 @@ class LocalSwarmd:
         peers = sorted({*proj.roster.agents.keys(), agent_id})
         inline_tools = options.get("tools") if isinstance(options.get("tools"), Mapping) else None
         raw_pack_ids = options.get("packs")
+        if raw_pack_ids is None:
+            pol_cfg = proj.control.control_policy_config
+            surf_cfg = pol_cfg.get("surface_config") if isinstance(pol_cfg, Mapping) else None
+            if isinstance(surf_cfg, Mapping) and isinstance(
+                surf_cfg.get("pack_ids"), (list, tuple)
+            ):
+                raw_pack_ids = surf_cfg["pack_ids"]
         pack_ids = (
             [str(p) for p in raw_pack_ids] if isinstance(raw_pack_ids, (list, tuple)) else None
         )

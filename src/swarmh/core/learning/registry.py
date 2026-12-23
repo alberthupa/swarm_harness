@@ -594,7 +594,9 @@ def extract_run_entry(events: Iterable[Event]) -> RunLedgerEntry:
     )
     cfg = fold.configs.get(fold.approved_config, {}) if fold.approved_config is not None else {}
     control_model = _str_or(cfg.get("control_policy"), "none")
-    raw_genome = cfg.get("genome_id") or fold.metadata.get("genome_id")
+    pol_cfg = cfg.get("control_policy_config")
+    pol_genome = pol_cfg.get("genome_id") if isinstance(pol_cfg, Mapping) else None
+    raw_genome = cfg.get("genome_id") or pol_genome or fold.metadata.get("genome_id")
     genome_id = str(raw_genome) if raw_genome not in (None, "") else None
     raw_env_fp = fold.metadata.get("environment_fingerprint")
     env_fingerprint = (

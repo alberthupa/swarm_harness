@@ -33,6 +33,15 @@ from swarmh.core.learning.distiller import (
     prior_id,
 )
 from swarmh.core.learning.export import export_ledger
+from swarmh.core.learning.genome_ast import (
+    ALLOWED_STDLIB_IMPORTS,
+    FORBIDDEN_NAMES,
+    MAX_OVERLAY_AST_NODES,
+    GenomeAstViolation,
+    inspect_plugin_source,
+    validate_genome_plugin_overlays,
+    validate_plugin_source,
+)
 from swarmh.core.learning.registry import (
     RunRegistry,
     extract_run_entry,
@@ -54,9 +63,12 @@ from swarmh.core.learning.taxonomy import (
 )
 
 __all__ = [
+    "ALLOWED_STDLIB_IMPORTS",
     "BENCH_RECORD_COLUMNS",
     "BENCH_SCHEMA_VERSION",
     "DEFAULT_TASK_CATEGORY",
+    "FORBIDDEN_NAMES",
+    "MAX_OVERLAY_AST_NODES",
     "ArmSummary",
     "BenchArm",
     "BenchComparison",
@@ -68,6 +80,7 @@ __all__ = [
     "BenchTrial",
     "DistillationReport",
     "DistillerConfig",
+    "GenomeAstViolation",
     "PairingProfile",
     "PhaseMarginal",
     "PriorRetriever",
@@ -82,6 +95,7 @@ __all__ = [
     "exploration_draw",
     "export_ledger",
     "extract_run_entry",
+    "inspect_plugin_source",
     "is_terminated",
     "is_verified_phase",
     "iso_to_ms",
@@ -96,4 +110,6 @@ __all__ = [
     "resolve_category",
     "simulate_candidates",
     "summarize",
+    "validate_genome_plugin_overlays",
+    "validate_plugin_source",
 ]

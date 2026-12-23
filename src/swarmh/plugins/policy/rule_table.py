@@ -19,6 +19,7 @@ from swarmh.core.domain import (
     RunId,
 )
 from swarmh.plugins.policy.limits import LimitLadder
+from swarmh.plugins.policy.pruning import EarlyPruningPolicy
 from swarmh.plugins.policy.recovery import RecoveryLadder
 
 
@@ -481,6 +482,71 @@ def _resolve_action_params(
     return resolved
 
 
+_GENOME_TRIGGER_EVENTS: Mapping[str, tuple[str, Mapping[str, Any]]] = {
+    "on_phase_exit": ("phase.exit_condition_met", {}),
+    "on_stagnation": ("diagnostic.raised", {"diagnostic": "stagnation"}),
+    "on_premature_convergence": ("diagnostic.raised", {"diagnostic": "premature_convergence"}),
+    "on_minority_neglect": ("diagnostic.raised", {"diagnostic": "minority_neglect"}),
+    "on_excessive_communication": (
+        "diagnostic.raised",
+        {"diagnostic": "excessive_communication"},
+    ),
+}
+
+
+def compile_genome_transition_rules(
+    transitions: Mapping[str, Any],
+) -> tuple[PolicyRule, ...]:
+    """Compile Layer 1 `genome_transitions` mapping into deterministic `PolicyRule`s."""
+    compiled: list[PolicyRule] = []
+    for state_sig, triggers in sorted(transitions.items()):
+        parts = [p.strip() for p in str(state_sig).split("/")]
+        if len(parts) != 3 or not isinstance(triggers, Mapping):
+            continue
+        src_topo, src_int, src_dec = parts
+        for trigger_name, target in sorted(triggers.items()):
+            if not isinstance(target, Mapping):
+                continue
+            trig_key = str(trigger_name).strip()
+            event_info = _GENOME_TRIGGER_EVENTS.get(trig_key)
+            if event_info is None:
+                continue
+            event_type, payload_eq = event_info
+            tgt_topo = str(target.get("topology", src_topo)).strip()
+            tgt_int = str(target.get("interaction", src_int)).strip()
+            tgt_dec = str(target.get("decision", src_dec)).strip()
+            actions: list[dict[str, Any]] = []
+            if tgt_topo and tgt_topo != src_topo:
+                actions.append({"primitive": "topology.reconfigure", "params": {"graph": tgt_topo}})
+            if tgt_int and tgt_int != src_int:
+                actions.append({"primitive": "interaction.switch", "params": {"protocol": tgt_int}})
+            if tgt_dec and tgt_dec != src_dec:
+                actions.append({"primitive": "decision.switch", "params": {"protocol": tgt_dec}})
+            if not actions:
+                continue
+            when: dict[str, Any] = {
+                "topology": src_topo,
+                "interaction_protocol": src_int,
+                "decision_protocol": src_dec,
+            }
+            if payload_eq:
+                when["payload_equals"] = dict(payload_eq)
+            compiled.append(
+                PolicyRule(
+                    name=f"genome:{state_sig}:{trig_key}",
+                    event_type=event_type,
+                    when=when,
+                    actions=tuple(actions),
+                    once=True,
+                    justification=(
+                        f"Genome Layer 1 transition ({state_sig}) on {trig_key} -> "
+                        f"{tgt_topo}/{tgt_int}/{tgt_dec}"
+                    ),
+                )
+            )
+    return tuple(compiled)
+
+
 def evaluate_rule_table(
     rules: Sequence[PolicyRule],
     state: Mapping[str, Any],
@@ -564,6 +630,7 @@ class RuleTableControlPolicy:
         self._last_cp_fingerprint: dict[RunId, tuple[Any, ...]] = {}
         self._recovery = RecoveryLadder()
         self._limits = LimitLadder()
+        self._pruning = EarlyPruningPolicy()
 
     @property
     def recovery(self) -> RecoveryLadder:
@@ -573,9 +640,20 @@ class RuleTableControlPolicy:
     def limits(self) -> LimitLadder:
         return self._limits
 
+    @property
+    def pruning(self) -> EarlyPruningPolicy:
+        return self._pruning
+
     def on_activate(self, ctx: PluginContext, config: Mapping[str, Any]) -> Effects:
         self._recovery.activate(ctx.run_id, config)
         self._limits.activate(ctx.run_id, config)
+        self._pruning.activate(ctx.run_id, config)
+        raw_transitions = config.get("genome_transitions")
+        genome_rules = (
+            compile_genome_transition_rules(raw_transitions)
+            if isinstance(raw_transitions, Mapping)
+            else ()
+        )
         raw_rules = config.get("rules")
         if isinstance(raw_rules, (list, tuple)) and raw_rules:
             parsed: list[PolicyRule] = []
@@ -584,9 +662,9 @@ class RuleTableControlPolicy:
                     parsed.append(item)
                 elif isinstance(item, Mapping):
                     parsed.append(PolicyRule.from_dict(item))
-            self._rules_by_run[ctx.run_id] = tuple(parsed)
+            self._rules_by_run[ctx.run_id] = (*genome_rules, *parsed)
         else:
-            self._rules_by_run[ctx.run_id] = DEFAULT_ADAPTIVE_RULES
+            self._rules_by_run[ctx.run_id] = (*genome_rules, *DEFAULT_ADAPTIVE_RULES)
         self._fired_once[ctx.run_id] = set()
         raw_cp = config.get("checkpoint_triggers")
         self._cp_config_by_run[ctx.run_id] = CheckpointTriggerConfig.from_mapping(
@@ -611,8 +689,9 @@ class RuleTableControlPolicy:
         if self._limits.handles(event):
             return limit_effects
         policy_effects = tuple(self._on_policy_event(ctx, event))
+        pruning_effects = () if inactive else self._pruning.on_event(ctx, event)
         cp_effects = () if inactive else self._maybe_checkpoint_trigger(ctx, event)
-        return (*recovery_effects, *limit_effects, *policy_effects, *cp_effects)
+        return (*recovery_effects, *limit_effects, *policy_effects, *pruning_effects, *cp_effects)
 
     def _on_policy_event(self, ctx: PluginContext, event: Event) -> Effects:
         rules = self._rules_by_run.get(ctx.run_id, DEFAULT_ADAPTIVE_RULES)
@@ -711,6 +790,7 @@ class RuleTableControlPolicy:
         fired = sorted(self._fired_once.pop(ctx.run_id, set()))
         self._recovery.deactivate(ctx.run_id)
         self._limits.deactivate(ctx.run_id)
+        self._pruning.deactivate(ctx.run_id)
         self._rules_by_run.pop(ctx.run_id, None)
         self._cp_config_by_run.pop(ctx.run_id, None)
         self._last_cp_monotonic.pop(ctx.run_id, None)
@@ -727,5 +807,6 @@ __all__ = [
     "CheckpointTriggerConfig",
     "PolicyRule",
     "RuleTableControlPolicy",
+    "compile_genome_transition_rules",
     "evaluate_rule_table",
 ]

@@ -64,12 +64,10 @@ class DiagnosticEngine:
         configs: Mapping[str, Mapping[str, Any]] | None = None,
     ) -> None:
         self._bus = bus
-        self._plugins: tuple[PluginInterface, ...] = tuple(
-            p
-            for pid in sorted(plugin_registry.ids_by_kind(PluginKind.DIAGNOSTIC))
-            if (p := plugin_registry.get(PluginKind.DIAGNOSTIC, pid)) is not None
-        )
+        self._registry = plugin_registry
         self._configs = {k: dict(v) for k, v in (configs or {}).items()}
+        self._run_configs: dict[RunId, dict[str, dict[str, Any]]] = {}
+        self._applied_diag_fingerprints: dict[RunId, str] = {}
         self._active: set[RunId] = set()
         self._lock = threading.Lock()
         if scheduler is not None:
@@ -79,6 +77,14 @@ class DiagnosticEngine:
 
     def close(self) -> None:
         self._unsubscribe()
+
+    @property
+    def _plugins(self) -> tuple[PluginInterface, ...]:
+        return tuple(
+            p
+            for pid in sorted(self._registry.ids_by_kind(PluginKind.DIAGNOSTIC))
+            if (p := self._registry.get(PluginKind.DIAGNOSTIC, pid)) is not None
+        )
 
     @property
     def plugin_ids(self) -> tuple[str, ...]:
@@ -93,13 +99,50 @@ class DiagnosticEngine:
             state=_state_view(proj),
         )
 
-    def _ensure_active(self, run_id: RunId, ctx: ReadOnlyPluginContext) -> None:
+    def set_run_configs(
+        self,
+        run_id: RunId,
+        configs: Mapping[str, Mapping[str, Any]],
+    ) -> None:
+        """Install per-run diagnostic config overrides isolated strictly to `run_id`."""
         with self._lock:
-            if run_id in self._active:
+            self._run_configs[run_id] = {str(k): dict(v) for k, v in configs.items()}
+            self._applied_diag_fingerprints.pop(run_id, None)
+
+    def _effective_run_configs(self, run_id: RunId) -> dict[str, dict[str, Any]]:
+        proj = self._bus.state_store.projections(run_id)
+        merged: dict[str, dict[str, Any]] = {k: dict(v) for k, v in self._configs.items()}
+        pol_cfg = proj.control.control_policy_config
+        raw_diag = pol_cfg.get("diagnostic_configs") if isinstance(pol_cfg, Mapping) else None
+        if isinstance(raw_diag, Mapping):
+            for k, v in raw_diag.items():
+                if isinstance(v, Mapping):
+                    merged[str(k)] = {**merged.get(str(k), {}), **dict(v)}
+        with self._lock:
+            explicit = self._run_configs.get(run_id)
+        if explicit:
+            for k, v in explicit.items():
+                merged[str(k)] = {**merged.get(str(k), {}), **dict(v)}
+        return merged
+
+    def _is_enabled_for_run(self, run_id: RunId, plugin_id: str) -> bool:
+        cfg = self._effective_run_configs(run_id).get(plugin_id)
+        if cfg is None:
+            return True
+        raw = cfg.get("enabled", True)
+        return bool(raw)
+
+    def _ensure_active(self, run_id: RunId, ctx: ReadOnlyPluginContext) -> None:
+        eff = self._effective_run_configs(run_id)
+        fp = repr(sorted((k, sorted(v.items())) for k, v in eff.items()))
+        with self._lock:
+            already = run_id in self._active and self._applied_diag_fingerprints.get(run_id) == fp
+            if already:
                 return
             self._active.add(run_id)
+            self._applied_diag_fingerprints[run_id] = fp
         for plugin in self._plugins:
-            validate_plugin_effects(plugin.on_activate(ctx, self._configs.get(plugin.id, {})))
+            validate_plugin_effects(plugin.on_activate(ctx, eff.get(plugin.id, {})))
 
     def _interested(self, plugin: PluginInterface, event: Event) -> bool:
         triggers = getattr(plugin, "trigger_events", None)
@@ -123,6 +166,8 @@ class DiagnosticEngine:
         ctx = self._context(run_id)
         self._ensure_active(run_id, ctx)
         for plugin in plugins:
+            if event.type != DIAGNOSTIC_EVENT and not self._is_enabled_for_run(run_id, plugin.id):
+                continue
             for effect in validate_plugin_effects(plugin.on_event(ctx, event)):
                 if isinstance(effect, Emit) and effect.event_type == DIAGNOSTIC_EVENT:
                     self._bus.record_plugin_event(
@@ -138,6 +183,8 @@ class DiagnosticEngine:
             if run_id not in self._active:
                 return
             self._active.discard(run_id)
+            self._run_configs.pop(run_id, None)
+            self._applied_diag_fingerprints.pop(run_id, None)
         ctx = self._context(run_id)
         for plugin in self._plugins:
             validate_plugin_effects(plugin.on_deactivate(ctx))
