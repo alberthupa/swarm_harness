@@ -448,6 +448,23 @@ class MetaSwarmProposer:
                     },
                 )
                 _send("workspace.init", {"source": str(seed_repo)})
+                hc_tree_path: Path | None = None
+                if session == "hc" and candidate_drafts is None:
+                    _send(
+                        "tree.create",
+                        {
+                            "name": "proposer_tree_0",
+                            "base_ref": "base",
+                            "owner_agent_id": "proposer_1",
+                        },
+                    )
+                    trec0 = (
+                        daemon.bus.state_store.projections(run_id).workspace.trees.get(
+                            "proposer_tree_0"
+                        )
+                        or {}
+                    )
+                    hc_tree_path = Path(str(trec0.get("path") or ""))
                 _send(
                     "objective.propose",
                     {
@@ -459,12 +476,17 @@ class MetaSwarmProposer:
                 )
                 agent_harness = harness if session == "hc" else "fake"
                 agent_model = model if session == "hc" else "fake-model-default"
+                agent_opts: dict[str, Any] = {
+                    "permission_profile": "full_access" if session == "hc" else "auto_workspace",
+                }
+                if hc_tree_path is not None and hc_tree_path.is_dir():
+                    agent_opts["cwd"] = str(hc_tree_path)
                 agent_entry: dict[str, Any] = {
                     "agent_id": "proposer_1",
                     "role": "proposer",
                     "harness": agent_harness,
                     "model": agent_model,
-                    "options": {"permission_profile": "auto_workspace"},
+                    "options": agent_opts,
                 }
                 if session == "hc" and effort:
                     agent_entry["effort"] = effort
@@ -505,19 +527,19 @@ class MetaSwarmProposer:
                         model=model,
                     )
                 else:
-                    # Real `hc` proposer session: prompt agent in isolated worktree.
-                    _send(
-                        "tree.create",
-                        {
-                            "name": "proposer_tree_0",
-                            "base_ref": "base",
-                            "owner_agent_id": "proposer_1",
-                        },
-                    )
-                    _send("workspace.isolate", {"agent_id": "proposer_1"})
-                    proj = daemon.bus.state_store.projections(run_id)
-                    trec = proj.workspace.trees.get("proposer_tree_0") or {}
-                    tpath = Path(str(trec.get("path") or ""))
+                    # Real `hc` proposer session: wait for readiness in isolated worktree, prompt.
+                    tpath = hc_tree_path if hc_tree_path is not None else seed_repo
+                    t_start = time.monotonic()
+                    ready_deadline = min(t_start + max_wall_seconds, t_start + 20.0)
+                    while time.monotonic() < ready_deadline:
+                        cur = daemon.bus.state_store.projections(run_id)
+                        rec = cur.roster.agents.get("proposer_1")
+                        if rec is None or rec.session_id is None:
+                            break
+                        st = session_port.status(rec.session_id)
+                        if st.state.is_ready_for_turn_send() or st.state.is_terminal():
+                            break
+                        time.sleep(0.25)
                     prompt = (
                         f"You are an RSI Meta-Swarm Proposer for category '{category}'.\n"
                         f"Work strictly inside {tpath} and write a valid 6-layer SwarmGenome "
@@ -528,8 +550,8 @@ class MetaSwarmProposer:
                         "Modify at least one layer to address the failure clusters and write "
                         "valid JSON to `genome.json` before ending your turn."
                     )
-                    _send("agent.send", {"agent_id": "proposer_1", "message": prompt})
-                    deadline = time.monotonic() + max_wall_seconds
+                    _send("agent.send", {"agent_id": "proposer_1", "text": prompt})
+                    deadline = t_start + max_wall_seconds
                     while time.monotonic() < deadline:
                         cur = daemon.bus.state_store.projections(run_id)
                         rec = cur.roster.agents.get("proposer_1")

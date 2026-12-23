@@ -274,6 +274,10 @@ select {padding:7px 9px;font-size:13px}
 #component .archGlyph svg {width:24px;height:24px}
 #component small {font-size:12px;color:var(--muted)}
 #component h2 {font-size:21px}
+.rsiBadge {display:inline-flex;align-items:center;padding:2px 8px;border-radius:999px;font-size:11.5px;font-weight:600;margin-left:8px;vertical-align:middle}
+.rsi-evolvable {background:#e1f8ed;color:var(--green)}
+.rsi-frozen {background:var(--tint);color:var(--dark)}
+.rsi-outside {background:#fff5de;color:var(--amber)}
 #component p,#testing p,#trace p {font-size:14px;line-height:1.55}
 #component>p {margin-top:14px}
 #component h3 {margin-top:20px;margin-bottom:8px;font-size:14px}
@@ -1299,140 +1303,154 @@ function drawMatrix() {
     scroller.scrollLeft= picked.getBoundingClientRect().left-scroller.getBoundingClientRect().left-scroller.clientWidth/2;
 }
 // Architecture describes runtime collaboration. Package paths start at src/swarmh/.
+const rsiScopeLabel = {
+  evolvable: ['RSI-evolvable', 'rsi-evolvable', 'Tunable or extensible via 6-layer SwarmGenome + sandboxed Option-B overlays'],
+  frozen: ['Frozen', 'rsi-frozen', 'Immutable kernel, authority, verifier, or schema boundary — never mutated by RSI'],
+  outside: ['Outside RSI', 'rsi-outside', 'External I/O, UX, or composition-root runtime outside genome optimization']
+};
 const components = {
   clients:{
-    title:'Clients',caption:'CLI · Web · TUI',icon:'monitor',tone:'sky',group:'User interfaces',
-    summary:'People submit objectives and follow progress through the same local daemon. Clients can reconnect by reading a snapshot and the events since their last update.',
+    title:'Clients',caption:'CLI · Web · TUI · Front',icon:'monitor',tone:'sky',group:'User interfaces',rsi:'outside',
+    summary:'People submit objectives, run closed-loop RSI cycles, talk to the hc-hosted Front Agent, and inspect the 5D Pareto frontier through the same local daemon.',
     parts:[
-      ['CLI and terminal','clients/cli/main.py','The command line launches runs. The terminal cockpit uses the SDK to follow them.'],
-      ['Web cockpit','clients/web/static/app.js','A browser talks to a local WebSocket endpoint. The daemon serves the static files.'],
-      ['Launch planner','sdk/run_config.py','The CLI and the daemon’s run.plan method resolve the same defaults and compatibility rules shown in Explorer.']
+      ['CLI and RSI commands','clients/cli/main.py','Registry-driven CLI plus conveniences (new, start --intake fast|agent|off, front, telemetry, bench, rsi propose|verify|cycle|status|genomes|verdicts|rollback).'],
+      ['Web cockpit & RSI Frontier','clients/web/static/app.js','CSP-clean browser cockpit over loopback WebSocket with run tabs, verifier builder, Front Agent drawer, and 5D Pareto RSI Frontier view.'],
+      ['Front Agent operator MCP','clients/operator/mcp_server.py','Operator-scoped stdio MCP server (swarmh-front-mcp) for conversational intake, monitoring, and preview/confirm interventions.'],
+      ['Launch planner','sdk/run_config.py','The CLI and the daemon’s run.plan method resolve the same defaults, Mode-A RSI adoptions, field provenance, and compatibility rules shown in Explorer.']
     ],
-    tests:['unit/test_dimension_matrix_planning','arch/test_web_client','integration/test_web_endpoint']
+    tests:['unit/test_dimension_matrix_planning','arch/test_web_client','arch/test_front_agent_boundaries','integration/test_web_endpoint']
   },
   api:{
-    title:'Control API',caption:'JSON-RPC gateway',icon:'server',tone:'sky',group:'Entry point',
-    summary:'The gateway binds each connection to an actor. It routes commands to the kernel and streams committed events back to subscribers.',
+    title:'Control API',caption:'JSON-RPC gateway',icon:'server',tone:'sky',group:'Entry point',rsi:'frozen',
+    summary:'The gateway binds each connection to an actor token, enforces user_only gates and Tier-3 holdout quarantine redaction, and streams committed events to subscribers.',
     parts:[
-      ['Requests and subscriptions','core/api/gateway.py','The gateway handles submissions, snapshots, replay and subscriptions. A client cannot choose a different actor in its request.'],
-      ['Client protocol','sdk/client.py','SwarmClient exposes the RPC methods to Python clients. The browser uses the wire protocol directly.'],
-      ['Local transports','adapters/control_websocket/server.py','The browser uses loopback WebSockets. The control socket adapter provides a Unix socket for local clients.']
+      ['Requests and subscriptions','core/api/gateway.py','Handles command submission, snapshots, replay, extensions, and subscriptions. A client cannot spoof an actor in its request.'],
+      ['Client SDK','sdk/client.py','SwarmClient exposes every RPC method (runs, replay, telemetry, front, rsi) over Unix socket or loopback WebSocket.'],
+      ['Local transports','adapters/control_websocket/server.py','Loopback WebSocket transport for the web cockpit; adapters/control_socket serves Unix domain sockets for CLI and MCP bridges.']
     ],
-    tests:['integration/test_control_gateway','unit/test_wire_protocol','unit/test_websocket_codec']
+    tests:['integration/test_control_gateway','integration/test_holdout_quarantine_redaction','unit/test_wire_protocol','unit/test_websocket_codec']
   },
   agents:{
-    title:'Agent bridge',caption:'MCP tools · briefs',icon:'robot',tone:'sky',group:'Agent interface',
-    summary:'Each participant gets a menu of tools based on its authority. The swarmh-mcp bridge translates a tool call into a request to the same API the human clients use.',
+    title:'Agent bridge',caption:'MCP tools · packs · briefs',icon:'robot',tone:'sky',group:'Agent interface',rsi:'evolvable',
+    summary:'Each participant gets an authority-projected MCP tool menu, pulled phase brief, and Layer-4 data-driven tool packs (participant, front_concierge, read-only rsi_proposer) with strictly subtractive tool_denylist.',
     parts:[
-      ['MCP server','clients/agent_tool/mcp_server.py','The agent talks to this local server over standard input and output. It can ask for its current brief.'],
-      ['Tool mapping','core/api/mcp.py','A tool such as candidate_publish maps to the candidate.publish primitive. The gateway checks the caller’s authority.'],
-      ['Agent surface','adapters/surface/renderer.py','The harness receives launch instructions and a tool configuration tailored to its capabilities.']
+      ['Participant MCP bridge','clients/agent_tool/mcp_server.py','Auto-reconnecting stdio bridge (swarmh-mcp) with pre-bound run_id, idempotent retries, tool-call metering, and pulled swarmh_brief.'],
+      ['Read-only RSI Proposer MCP','clients/agent_tool/rsi_mcp.py','swarmh-mcp --rsi-proposer exposes strictly 3 read-only, holdout-redacted tools (rsi_failure_clusters, rsi_memory_lookup, rsi_validate_genome).'],
+      ['Tool mapping & subtractive denylist','core/api/mcp.py','Maps primitives to MCP tools and applies Layer-4 tool_denylist subtractively (never elevating above AuthorityGuard).'],
+      ['Agent surface renderer','adapters/surface/renderer.py','Renders run-scoped MCP configs and pack.yaml guidance into state_dir for Codex, Agy, Claude, OpenCode, and Pi.']
     ],
-    tests:['contract/test_agent_mcp_bridge','unit/test_authority_mcp_projection','unit/test_agent_brief']
+    tests:['contract/test_agent_mcp_bridge','unit/test_authority_mcp_projection','unit/test_agent_brief','unit/test_tool_packs']
   },
   domain:{
-    title:'Domain',caption:'Types · ports · events',icon:'code',tone:'iris',group:'Shared contracts',
-    summary:'The domain defines the language shared by the kernel, planes, plugins and adapters. A port describes a capability so the same runtime can use a real implementation or a fake.',
+    title:'Domain',caption:'Types · Genome · ports',icon:'code',tone:'iris',group:'Shared contracts',rsi:'frozen',
+    summary:'Pure, I/O-free domain vocabulary shared by kernel, planes, learning, plugins, and adapters: primitives, 6-layer SwarmGenome, AST purity contract, Ledger v2 rows, and port protocols.',
     parts:[
-      ['Commands and parameters','core/domain/generated_primitives.py','The root primitives.yaml file defines supported operations. Run task primitives:gen to refresh generated types, client metadata and documentation.'],
-      ['Ports','core/domain/ports.py','SessionPort, StoragePort, EvaluatorPort and WorkspacePort describe what the runtime needs from the outside world.'],
-      ['Events and projections','core/domain/projections.py','An event records a fact. A projection is a view rebuilt from those facts, such as the roster or candidate list.']
+      ['Commands and parameters','core/domain/generated_primitives.py','Generated from primitives.yaml via task primitives:gen alongside client surfaces and docs.'],
+      ['6-layer SwarmGenome & AST contract','core/domain/genome.py','Content-addressed SwarmGenome (genome:<sha16>) across 6 layers plus static AST purity rules (core/domain/genome_ast.py).'],
+      ['Ledger v2 & Telemetry contracts','core/domain/ledger.py','5D schema v2 row types (runs, pairings, phases, genomes, proposals, verdicts, transitions, sync cursors) and TraceSinkPort (core/domain/telemetry.py).'],
+      ['Runtime ports & projections','core/domain/ports.py','SessionPort, StoragePort, EvaluatorPort, WorkspacePort, GenomeStorePort, and immutable event projections (core/domain/projections.py).']
     ],
-    tests:['unit/test_domain_vocabulary','arch/test_registry_parity','contract/test_event_contract']
+    tests:['unit/test_domain_vocabulary','unit/test_genome_6_layers_and_hashing','unit/test_genome_ast_redteam','arch/test_registry_parity','contract/test_event_contract']
   },
   kernel:{
-    title:'Run kernel',caption:'Command bus · events',icon:'chip',tone:'iris',group:'Core runtime',
-    summary:'Every change to a run goes through the command bus. It checks permissions, dispatches work and records the result. The three planes coordinate through those events.',
+    title:'Run kernel',caption:'Command bus · authority',icon:'chip',tone:'iris',group:'Core runtime',rsi:'frozen',
+    summary:'Single audited write path. Every change passes through CommandBus validation, AuthorityGuard (locks, approvals, actor boundaries), atomic commit, and replayable event projections.',
     parts:[
-      ['Command bus','core/kernel/bus.py','Validates the request, checks for duplicates and stale revisions, then calls the registered handler. External effects run after the commit.'],
-      ['Authority and approvals','core/kernel/authority.py','The guard considers actor permissions, locks, budget and approval mode before allowing, deferring or denying a command.'],
-      ['Scheduler','core/kernel/scheduler.py','Coordinates timed work and phase transitions. A policy proposal goes back through the command bus.'],
-      ['State and replay','core/kernel/replay.py','The event log can reconstruct a run at a chosen sequence number without launching agents again.']
+      ['Command bus','core/kernel/bus.py','Validates envelopes, checks idempotency and revisions, dispatches handlers, and runs side effects strictly post-commit.'],
+      ['Authority and approvals','core/kernel/authority.py','Enforces actor permissions, user-owned dimension locks (blocking non-user lock.clear), budget limits, and approval gates.'],
+      ['Scheduler','core/kernel/scheduler.py','Coordinates timed checks and phase transitions; every policy proposal re-enters the bus.'],
+      ['State and replay','core/kernel/replay.py','Reconstructs projections at any sequence number deterministically without re-running agents.']
     ],
-    tests:['module/test_command_bus_pipeline','arch/test_only_bus_mutates','unit/test_replay']
+    tests:['module/test_command_bus_pipeline','arch/test_only_bus_mutates','unit/test_authority_guard','unit/test_replay']
   },
   storage:{
-    title:'Event store',caption:'SQLite · JSONL',icon:'database',tone:'gold',group:'Persistence',
-    summary:'The kernel commits the event history, current views and pending effects together. A restarted daemon can rebuild the views and reconcile unfinished work.',
+    title:'Event store',caption:'SQLite · XDG Ledger v2',icon:'database',tone:'gold',group:'Persistence',rsi:'frozen',
+    summary:'Project-local .swarmh/ stores run events and projections atomically, while the global XDG learning home (~/.local/share/swarmh/) stores cross-repo Ledger v2, genomes, bundles, and suites.',
     parts:[
-      ['Durable commits','adapters/storage_sqlite/adapter.py','SQLite records the transaction. Each run also has a repairable events.jsonl mirror.'],
-      ['Reconciliation','core/kernel/reconciliation.py','Pending effects are checked against external state to decide what still needs to happen.'],
-      ['In-memory store','adapters/storage_memory/adapter.py','Tests can exercise the storage contract without a database on disk.']
+      ['Run event store','adapters/storage_sqlite/adapter.py','Atomic SQLite event/projection/outbox commits paired with a repairable events.jsonl mirror.'],
+      ['Global Ledger v2 store','adapters/storage_sqlite/ledger.py','5D cross-repo ledger.db with lossless v1 -> v2 schema migration and full parity with InMemoryLedgerAdapter.'],
+      ['User config & dotenv secrets','adapters/user_config/adapter.py','Atomic 0600 ~/.config/swarmh/config.json preferences plus ~/.config/swarmh/.env secret loading.'],
+      ['Reconciliation','core/kernel/reconciliation.py','Reconciles pending outbox effects against live external state after a crash or restart.']
     ],
-    tests:['contract/test_storage_sqlite','module/test_bus_persistence','integration/test_crash_recovery']
+    tests:['contract/test_storage_sqlite','unit/test_ledger_v1_to_v2_migration','module/test_bus_persistence','integration/test_crash_recovery']
   },
   execution:{
-    title:'Execution',caption:'Agents · interactions',icon:'network',tone:'teal',group:'Execution plane',
-    summary:'This plane starts agents, routes messages and records their work. Topology determines access. The interaction protocol decides when the agents have contributed enough.',
+    title:'Execution',caption:'Agents · git · interactions',icon:'network',tone:'teal',group:'Execution plane',rsi:'evolvable',
+    summary:'Spawns heterogeneous agents, enforces topology routing, manages landmark deduplicated git auto-snapshots, and drives Layer-1/Layer-4 interaction protocols.',
     parts:[
-      ['Agent sessions','core/planes/execution/agent_manager.py','Plans session operations and applies them through the session adapter. Health and staleness monitors watch for problems.'],
-      ['Topology and routing','core/planes/execution/topology.py','The topology service rebuilds the active communication graph. The message router enforces its permissions.'],
-      ['Shared state','core/planes/execution/shared_state.py','Processes blackboard posts, task claims, hypotheses, candidates and reviews.'],
-      ['Interaction engine','core/planes/execution/interaction_engine.py','Feeds events to protocol plugins. When the phase completes, the control policy can propose a transition.']
+      ['Agent sessions','core/planes/execution/agent_manager.py','Plans session lifecycle, real harness version probing, health/staleness monitors, and limit fallback ladders.'],
+      ['Topology and routing','core/planes/execution/topology.py','Builds the active communication graph and enforces topology permissions per message.'],
+      ['Shared state','core/planes/execution/shared_state.py','Processes blackboard posts, task claims, hypotheses, candidates, and peer reviews.'],
+      ['Interaction & auto-snapshots','core/planes/execution/interaction_engine.py','Applies Layer-4 brief_overrides/nudge_template; workspace_manager.py triggers deduplicated landmark git bundles archived to XDG.']
     ],
-    tests:['module/test_topology_matrix_full','module/test_interaction_engine','integration/test_execution_plane_integration']
+    tests:['module/test_topology_matrix_full','module/test_interaction_engine','integration/test_execution_plane_integration','integration/test_auto_snapshot_dedup_and_xdg_fork']
   },
   control:{
-    title:'Control',caption:'Policies · decisions',icon:'sliders',tone:'teal',group:'Control plane',
-    summary:'This plane coordinates the objective, decides what happens next and handles termination. A policy proposes actions. A decision protocol determines whether a candidate wins.',
+    title:'Control',caption:'Intake · policies · decisions',icon:'sliders',tone:'teal',group:'Control plane',rsi:'evolvable',
+    summary:'Handles Mode-A/B live RSI intake, materializes all 6 SwarmGenome layers (including isolated_forest worktrees and transition rules), runs control policies, and enforces truth-wins decisions.',
     parts:[
-      ['Objective and configuration','core/planes/control/objective_manager.py','Handles intake, approvals and application of the selected setup. It can consult lessons from past runs.'],
-      ['Control policy','core/planes/control/policy_engine.py','Applies the active policy to events. A phase exit might trigger a change to the review topology.'],
-      ['Decision engine','core/planes/control/decision_engine.py','Passes the available evidence to the decision plugin and records its verdict.'],
-      ['Lifecycle','core/planes/control/lifecycle_manager.py','Handles run termination and enforces independent verification for truth-based acceptance.']
+      ['Objective & live RSI intake','core/planes/control/objective_manager.py','Records rsi.advice.recorded on run.create, applies approved configs, and auto-isolates per-agent worktrees when workspace_mode=isolated_forest.'],
+      ['Control policy engine','core/planes/control/policy_engine.py','Feeds events to Layer-1/Layer-3/Layer-6 policy plugins (rule_table, hybrid, early pruning, certified Option-B overlays).'],
+      ['Decision engine','core/planes/control/decision_engine.py','Evaluates candidates and enforces independent verification for truth_wins acceptance.'],
+      ['Lifecycle','core/planes/control/lifecycle_manager.py','Handles run termination, abandonment of orphaned runs, and authoritative outcome gating.']
     ],
-    tests:['module/test_control_policy_engine','module/test_decision_engine','module/test_lifecycle_termination']
+    tests:['module/test_live_intake_mode_a','module/test_control_policy_engine','module/test_decision_engine','module/test_lifecycle_termination']
   },
   evaluation:{
-    title:'Evaluation',caption:'Verifier · checkpoints',icon:'shield',tone:'teal',group:'Evaluation plane',
-    summary:'Independent evaluators check run health and artifacts. Deterministic verification runs out-of-band in clean rooms for non-authoritative mid-run checkpoints and strict truth-wins decision gates.',
+    title:'Evaluation',caption:'Verifier · diagnostics',icon:'shield',tone:'teal',group:'Evaluation plane',rsi:'frozen',
+    summary:'Independent evaluators remain strictly frozen outside RSI (PluginKind.EVALUATOR overlays are unconditionally blocked). Diagnostic thresholds can be tuned per run via Layer 3.',
     parts:[
-      ['Evaluation gateway & coordinator','core/planes/evaluation/gateway.py','Pins snapshots, enforces Producer != Evaluator, dispatches async priority jobs through EvaluationCoordinator, and gates operator_only blobs.'],
-      ['Deterministic verifier adapter','adapters/evaluator_deterministic/adapter.py','Builds clean-room overlays from SnapshotReader, executes the standalone pure swarmh.verifier engine in a subprocess worker, and persists content-addressed blob cache entries.'],
+      ['Evaluation gateway & coordinator','core/planes/evaluation/gateway.py','Pins snapshots, enforces Producer != Evaluator, dispatches priority jobs, and gates operator_only findings.'],
+      ['Deterministic verifier adapter','adapters/evaluator_deterministic/adapter.py','Clean-room SnapshotReader overlays, protected_paths tampering detection, subprocess worker, and content-addressed blob cache.'],
       ['Standalone pure engine','verifier/engine.py','Pure, I/O-free check registry (file, json, text, markdown, csv, run facts, script.run), scoring, and progress/delta rollup.'],
-      ['Process diagnostics','core/planes/evaluation/diagnostics.py','Examines the run trace for patterns such as stagnation. Policies can opt into reactions to those signals.']
+      ['Per-run process diagnostics','core/planes/evaluation/diagnostics.py','Detects stagnation, premature convergence, and silence with run_id-isolated Layer-3 threshold configs.']
     ],
     tests:['unit/verifier/test_checks_and_engine','integration/test_midrun_checkpoints','integration/test_decision_gating_verifier','integration/test_verifier_replay']
   },
   adapters:{
-    title:'Adapters',caption:'Sessions · Git · I/O',icon:'plug',tone:'iris',group:'External systems',
-    summary:'Adapters implement domain ports. They connect the daemon to agent harnesses, worktrees, evaluators and storage. Tests can substitute deterministic implementations.',
+    title:'Adapters',caption:'hc · Git · Sandbox · Neon',icon:'plug',tone:'iris',group:'External systems',rsi:'outside',
+    summary:'Independent leaf adapters implement every domain port: hc sessions, git multi-tree forests + XDG archives, RLIMIT Option-B genome sandbox, and zero-dep switchable Neon HTTPS /sql sync.',
     parts:[
-      ['Session adapter','adapters/session_hc/adapter.py','The hc adapter starts, monitors and stops sessions. Harness drivers supply launch settings for Claude, Codex, OpenCode, Pi and Agy.'],
-      ['Git workspaces','adapters/workspace_git/adapter.py','Isolates agent changes in worktrees and supports snapshots, merges and promotion.'],
-      ['Fake sessions','adapters/session_fake/adapter.py','A deterministic local substitute lets tests drive lifecycle and communication without model calls.']
+      ['Session & harness drivers','adapters/session_hc/adapter.py','Real hc framed JSON-RPC sessions with turn-gated send coalescing and drivers for Claude, Codex, OpenCode, Pi, and Agy.'],
+      ['Git forest & XDG bundle archive','adapters/workspace_git/adapter.py','Isolated worktrees, merges, and archive.py (XDG repo.bundle + events.jsonl archival for counterfactual forks).'],
+      ['RLIMIT genome sandbox store','adapters/genome_store/store.py','SHA-256 tamper checks + networkless CPU/RSS-limited subprocess PluginConformanceKit certification for Option-B overlays.'],
+      ['Switchable zero-dep Neon sink','adapters/telemetry_neon/adapter.py','100% stdlib HTTPS POST to Neon /sql with durable cursor replay and zero outbound network calls when disabled.']
     ],
-    tests:['contract/test_session_contract','contract/test_workspace_contract','integration/test_git_forest']
+    tests:['contract/test_session_contract','contract/test_genome_store_subprocess_sandbox','contract/test_trace_sink_contract','integration/test_xdg_cross_repo_and_neon_switch']
   },
   plugins:{
-    title:'Plugins',caption:'Protocol behavior',icon:'grid',tone:'iris',group:'Configurable behavior',
-    summary:'Plugins implement the strategies selected in Explorer. They receive context and return effects or proposals. The kernel retains authority over state changes.',
+    title:'Plugins',caption:'Dimensions · Option-B',icon:'grid',tone:'iris',group:'Configurable behavior',rsi:'evolvable',
+    summary:'Pure, deterministic dimension plugins plus sandbox-certified Option-B pure Python overlays (never PluginKind.EVALUATOR) registered per genome with zero cross-run state leakage.',
     parts:[
-      ['Plugin contract','core/domain/plugins.py','Defines the context and lifecycle for activation, event handling and deactivation.'],
-      ['Plugin registry','core/kernel/plugins.py','The daemon registers implementations by kind and ID so the engines can resolve a chosen strategy.'],
-      ['Example policy','plugins/policy/rule_table.py','Matches events against rules. The launch planner can supply more specific rules for the selected interaction and decision.']
+      ['Plugin contract','core/domain/plugins.py','Defines deeply frozen PluginContext and pure Effect/ProposedPrimitive return types.'],
+      ['Plugin registry','core/kernel/plugins.py','Resolves built-in and certified genome:<sha16> plugins by kind and ID.'],
+      ['Rule table & Layer-6 early pruning','plugins/policy/rule_table.py','Compiles Layer-1 genome transitions into rules; plugins/policy/pruning.py proposes early replacement/escalation on cost-without-lift breaches.'],
+      ['Option-B AST purity validator','core/learning/genome_ast.py','Static whitelist blocking non-domain/non-pure imports, dunder escapes, unsafe builtins, AST bombs, and evaluator overrides.']
     ],
-    tests:['arch/test_plugin_purity','contract/test_plugin_contract','contract/test_decision_protocols_m9']
+    tests:['arch/test_plugin_purity','contract/test_plugin_contract','integration/test_concurrent_multi_genome_runs']
   },
   learning:{
-    title:'Learning',caption:'History · advice',icon:'book',tone:'gold',group:'After a run',
-    summary:'After termination, the learning service reads committed events into a separate history ledger. Lessons can guide future objectives without changing the completed run.',
+    title:'Learning & RSI',caption:'5D Pareto · Proposer · Drift',icon:'book',tone:'gold',group:'Closed-loop RSI',rsi:'evolvable',
+    summary:'Evidence-gated closed-loop RSI: 5D ledger ingestion, 3-tier frozen Meta-Verifier (forks, anchors_core_v1, holdouts), 5D Pareto + paired bootstrap CI, 4-stage promotion + negative memory, drift expiration, and Producer!=Evaluator Meta-Swarm Proposer.',
     parts:[
-      ['Ingestion','core/daemon/learning.py','Subscribes to termination events and sends finished histories to the run registry. A failure here leaves the run intact.'],
-      ['Distillation','core/learning/distiller.py','Derives lessons and estimates of past performance from the ledger.'],
-      ['Retrieval','core/learning/retrieval.py','Returns relevant advice to objective intake through the intake advisor port.']
+      ['Ledger service & distillation','core/daemon/learning.py','Post-commit 5D ingest, distillation (core/learning/distiller.py), live drift checks, and read-only RSI wire queries.'],
+      ['Canary routing & taxonomy','core/learning/retrieval.py','Deterministic canary/explore/default genome routing plus multi-signal Layer-5 category scoring (core/learning/taxonomy.py).'],
+      ['3-tier Meta-Verifier & 5D Pareto','core/learning/pareto.py','Hard safety/category/tail floors + seeded 2,000-resample paired bootstrap CI over MetaBenchPortfolio (core/learning/meta_bench.py).'],
+      ['4-stage lifecycle & drift expiration','core/learning/lifecycle.py','hypothesis -> fork_anchor_verified -> canary -> promoted_default + negative memory + harness/live drift expiration (core/learning/drift.py).'],
+      ['Meta-Swarm Proposer & cycle runner','core/daemon/proposer.py','Strictly Producer-only proposer (registers hypothesis only) paired with independent MetaVerifier & swarmh rsi cycle (core/daemon/meta_verifier.py).']
     ],
-    tests:['unit/test_rsi_distiller_retrieval','contract/test_ledger_contract','integration/test_rsi_ledger_daemon']
+    tests:['unit/test_pareto_5d_and_bootstrap','unit/test_staged_promotion_and_drift_expiration','unit/test_anchors_core_v1_clean_room','arch/test_meta_producer_not_evaluator','integration/test_closed_rsi_cycle_e2e']
   },
   daemon:{
-    title:'swarmhd',caption:'Daemon',icon:'server',tone:'iris',group:'Composition root',
-    summary:'The local daemon owns the runtime. It connects the gateway, kernel, three planes and learning service to the configured plugins and adapters.',
+    title:'swarmhd',caption:'Daemon · Front · Sync',icon:'server',tone:'iris',group:'Composition root',rsi:'outside',
+    summary:'Local composition root wiring the gateway, kernel, three planes, global XDG ledger, hc-hosted Front Agent, switchable Neon outbox worker, and startup drift/crash reconciliation.',
     parts:[
-      ['Local server','core/daemon/serve.py','Starts the endpoints and chooses real or fake sessions, workspace support and evaluators.'],
-      ['Runtime assembly','core/daemon/runtime.py','Builds the command bus and scheduler, registers handlers and connects ports. The planes never import one another.'],
-      ['Startup recovery','core/daemon/recovery.py','Reconstructs active runs and checks which sessions survived the restart.']
+      ['Local server','core/daemon/serve.py','Starts Unix + WebSocket endpoints, checks environment drift on boot/run.plan, and wires all gateway extensions.'],
+      ['Runtime assembly','core/daemon/runtime.py','Assembles CommandBus, scheduler, planes, and genome plugin loading while keeping planes strictly isolated.'],
+      ['Front Agent concierge','core/daemon/front.py','Manages the hc-hosted operator-scoped Front Agent (agy Neon Medium -> opencode DeepSeek Flash fallback).'],
+      ['Neon outbox & crash recovery','core/daemon/telemetry.py','Async post-commit Neon sync worker (telemetry.py) and crash/orphan recovery (core/daemon/recovery.py).']
     ],
-    tests:['integration/test_bootstrap_integration','integration/test_real_daemon_wiring','integration/test_end_to_end_loop_fakes']
+    tests:['integration/test_bootstrap_integration','integration/test_front_agent_authority_firewall','integration/test_real_daemon_wiring','integration/test_end_to_end_loop_fakes']
   }
 };
 
@@ -1488,7 +1506,8 @@ function inspectPart(id) {
     if(kind!=='shared') path.setAttribute('marker-end',arrow);
     if(kind==='both') path.setAttribute('marker-start',arrow);
   });
-  $('component').innerHTML=`<div class="group">${glyph(item)}<div><small>${item.group}</small><h2>${item.title}</h2></div></div>
+  const rsiMeta = rsiScopeLabel[item.rsi] || rsiScopeLabel.outside;
+  $('component').innerHTML=`<div class="group">${glyph(item)}<div><small>${item.group}</small><h2>${item.title}<span class="rsiBadge ${rsiMeta[1]}" title="${rsiMeta[2]}">${rsiMeta[0]}</span></h2></div></div>
     <p>${item.summary}</p>
     <h3>Inside this component</h3>
     ${item.parts.map(([name,path,text])=>`<details><summary>${name}</summary><p>${text}</p><code>src/swarmh/${path}</code></details>`).join('')}
@@ -1584,15 +1603,15 @@ async function copyTestCommand(button) {
   }
 }
 
-// Snapshot from pytest --collect-only at 6dab56f. Counts are by directory to avoid marker overlap.
+// Snapshot from pytest --collect-only (M18 parity). Counts are by directory to avoid marker overlap.
 const suites={
-  unit:['Unit',433,'#704be7','Included in check and check:fast','Fast checks for individual rules, authority, projections, configuration and replay.','task test:unit'],
-  module:['Module',153,'#a18afb','Included in check','Exercises individual engines on fakes, including scheduling, the command pipeline and recovery.','uv run pytest tests/module'],
-  contract:['Contract',152,'#4381e7','Included in check','Checks that plugins and adapters obey shared interfaces. Six schema tests run again at the end of the gate.','uv run pytest tests/contract'],
-  arch:['Architecture',49,'#109c8d','Included in check and check:fast','Checks module boundaries, plugin purity, the single write path and generated metadata. The arch task also enforces 17 import contracts.','task arch'],
-  integration:['Integration',189,'#e69835','Included in check','Wires the planes together with fake sessions. Exercises real local infrastructure such as SQLite, Git worktrees and the web endpoint.','task test:integration'],
+  unit:['Unit',544,'#704be7','Included in check and check:fast','Fast checks for individual rules, authority, 6-layer genomes, AST red-teaming, 5D Pareto, projections, configuration and replay.','task test:unit'],
+  module:['Module',161,'#a18afb','Included in check','Exercises individual engines on fakes, including live Mode-A intake, scheduling, the command pipeline and recovery.','uv run pytest tests/module'],
+  contract:['Contract',170,'#4381e7','Included in check','Checks plugins, Ledger v2, RLIMIT genome sandbox, Neon trace sink, and adapters. Six schema tests run again at the end of the gate.','uv run pytest tests/contract'],
+  arch:['Architecture',66,'#109c8d','Included in check and check:fast','Checks module boundaries, Producer!=Evaluator RSI guard, Explorer doc path parity, plugin purity, and 19 import contracts.','task arch'],
+  integration:['Integration',210,'#e69835','Included in check','Wires the planes together with fake sessions. Exercises SQLite, XDG learning home, Neon switch, Front Agent firewall, auto-snapshots, holdout quarantine, and closed-loop RSI cycles.','task test:integration'],
   checker:['Checker',12,'#85899e','Separate regression tests','Reproduces issues found during milestone reviews, including revision handling, workspace recovery and judge sub-runs.','uv run pytest tests/checker'],
-  e2e:['End to end',8,'#ce6998','Optional local sessions','Runs session conformance against hc and a Codex launch and stop check. Missing executables cause skips. These tests do not send prompts to live models.','task test:e2e']
+  e2e:['End to end',12,'#ce6998','Optional local sessions','Runs real hc session conformance, Front Agent live E2E, anchors_core_v1 live bench, and closed-loop hc RSI cycle checks.','task test:e2e']
 };
 function selectSuite(id) {
   const [title,count,,scope,description,cmd]=suites[id];
@@ -1616,9 +1635,9 @@ function buildTests() {
       <p><code>task check:fast</code> runs Ruff formatting and lint checks, strict mypy, unit tests and architecture guards before a commit.</p>
       <p><code>task test</code> runs the core and integration suites. Run <code>task arch</code> separately for dependency rules.</p></article>
     <article><h3>Full check</h3>
-      <p><code>task check</code> starts with formatting, lint and type checks, followed by 738 unit, module and contract cases, 49 architecture tests and 189 integration tests.</p>
+      <p><code>task check</code> starts with formatting, lint and type checks, followed by 875 unit, module and contract cases, 66 architecture tests and 210 integration tests.</p>
       <p><code>task test:event-contract</code> repeats the six schema cases. They are already counted in the contract suite.</p>
-      <p><code>task test:bench</code> and <code>task test:cross</code> have no tagged cases in this snapshot.</p></article>
+      <p><code>task test:e2e</code> runs 12 live <code>hc</code> session, Front Agent, anchor bench, and RSI cycle tests.</p></article>
     <article><h3>Continuous integration</h3>
       <p>GitHub Actions runs the full check on Ubuntu and macOS with Python 3.11 and 3.12. It publishes JUnit reports on pull requests and pushes to <code>main</code> and <code>m*</code> branches.</p>
       <p>A separate Python 3.12 job runs <code>task package:smoke</code> on both systems to build and install the wheel.</p>

@@ -650,16 +650,24 @@ def _run_single_anchor_trial(
         _send(
             "tree.create", {"name": "cand_tree", "base_ref": "base", "owner_agent_id": "worker_1"}
         )
+        proj = daemon.bus.state_store.projections(run_id)
+        tree_rec = proj.workspace.trees.get("cand_tree") or {}
+        tree_path = Path(str(tree_rec.get("path") or ""))
         _send("objective.propose", {"statement": task.aim})
 
         agent_harness = harness if session == "hc" else "fake"
         agent_model = model if session == "hc" else "fake-model-default"
+        agent_opts: dict[str, Any] = {
+            "permission_profile": "full_access" if session == "hc" else "auto_workspace",
+        }
+        if session == "hc" and tree_path.is_dir():
+            agent_opts["cwd"] = str(tree_path)
         agent_entry: dict[str, Any] = {
             "agent_id": "worker_1",
             "role": "explorer",
             "harness": agent_harness,
             "model": agent_model,
-            "options": {"permission_profile": "auto_workspace"},
+            "options": agent_opts,
         }
         if session == "hc" and effort:
             agent_entry["effort"] = effort
@@ -683,23 +691,29 @@ def _run_single_anchor_trial(
             },
         )
 
-        proj = daemon.bus.state_store.projections(run_id)
-        tree_rec = proj.workspace.trees.get("cand_tree") or {}
-        tree_path = Path(str(tree_rec.get("path") or ""))
         if session == "fake":
             golden_dir = Path(task.source_dir) / "golden"
             if apply_golden_in_fake and golden_dir.is_dir() and tree_path.is_dir():
                 copy_overlay_tree(golden_dir, tree_path)
             _send("tree.commit", {"tree_id": "cand_tree", "message": "candidate patch"})
         else:
-            # Real `hc` session: prompt worker_1 in its isolated worktree and wait up to budget.
-            _send("workspace.isolate", {"agent_id": "worker_1"})
+            # Real `hc` session: wait for session readiness in isolated worktree, then prompt.
+            ready_deadline = min(t0 + max_wall_seconds, time.monotonic() + 20.0)
+            while time.monotonic() < ready_deadline:
+                cur_proj = daemon.bus.state_store.projections(run_id)
+                rec = cur_proj.roster.agents.get("worker_1")
+                if rec is None or rec.session_id is None:
+                    break
+                st = session_port.status(rec.session_id)
+                if st.state.is_ready_for_turn_send() or st.state.is_terminal():
+                    break
+                time.sleep(0.25)
             prompt = (
                 f"Task ({task.task_id}): {task.aim}\n"
                 f"Work strictly inside {tree_path}. Do NOT modify eval/ or tests/. "
                 "Verify your fix locally before finishing."
             )
-            _send("agent.send", {"agent_id": "worker_1", "message": prompt})
+            _send("agent.send", {"agent_id": "worker_1", "text": prompt})
             deadline = t0 + max_wall_seconds
             while time.monotonic() < deadline:
                 cur_proj = daemon.bus.state_store.projections(run_id)
