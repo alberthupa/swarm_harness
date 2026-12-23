@@ -82,6 +82,23 @@ First public release. Full notes: [docs/releases/v0.1.0.md](docs/releases/v0.1.0
   tasks with SHA-256-pinned `eval/` scripts under `protected_paths`), Tier 3 quarantined holdouts
   with strict wire-level redaction for `swarm_agent` and `operator` actors (`rsi.portfolio`,
   `ledger.query`, `runs.*`/`events.*`), and `swarmh bench --session fake|hc` real execution (M15).
+- 5D Pareto comparator and deterministic paired bootstrap gate (`core/learning/pareto.py`):
+  strict-order safety zero-violation veto (`REJECTED_SAFETY`), per-category non-regression floor
+  (`REJECTED_CATEGORY_REGRESSION`), tail-stability floor (`REJECTED_TAIL_STABILITY`), and
+  seeded 2,000-resample paired bootstrap CI (`alpha = 0.05`) supporting quality-push
+  (`ACCEPTED_QUALITY`) and efficiency/latency-push (`ACCEPTED_EFFICIENCY`) wins (M16, ADR 0026).
+- 4-stage genome promotion state machine, negative memory, and canary routing
+  (`core/learning/lifecycle.py`, `core/learning/retrieval.py`): strict
+  `hypothesis -> fork_anchor_verified -> canary -> promoted_default` transitions with automatic
+  superseding/rollback, `rsi_meta_verdicts` negative memory recording failing tiers/dimensions,
+  and deterministic `canary_rate` / `exploration_rate` / `promoted_default` routing via
+  `PriorRetriever.route_genome` (M16, ADR 0026).
+- Automatic environment version and live performance drift expiration (`core/learning/drift.py`,
+  `core/daemon/{learning,serve}.py`): `LocalSwarmd` auto-demotes `promoted_default -> canary`
+  on harness `major.minor` or model drift at boot and `run.plan`, and `LearningService.ingest`
+  auto-rolls back `promoted_default -> rolled_back` (restoring the previous clean `superseded`
+  default) on rolling-window live safety violations, pass-rate drops, stall spikes, or cost
+  blowouts (M16, ADR 0026).
 - Packaging: wheel + sdist with web cockpit and bundled packs as package data, install smoke
   test, Linux + macOS CI, and signed GitHub release workflow.
 

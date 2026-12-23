@@ -1,8 +1,8 @@
 # ADR 0026 — 6-Layer `SwarmGenome`, Option-B Sandboxed Pure Code Overlays, Meta-Verifier & Drift Expiration
 
-- **Status:** Draft (M14 genome & sandbox implemented; M15–M16 meta-verifier, 5D Pareto promotion, and drift expiration pending)
+- **Status:** Accepted
 - **Date:** 2026-12-23
-- **Scope:** Milestones M14–M16 (`core/domain/{genome,genome_ast}`, `core/learning/{genome_ast,taxonomy}`, `plugins/policy/{rule_table,pruning}`, `core/planes/{control/objective_manager,evaluation/diagnostics,execution/interaction_engine}`, `core/api/mcp`, `adapters/genome_store`, `core/daemon/{runtime,serve}`)
+- **Scope:** Milestones M14–M16 (`core/domain/{genome,genome_ast,ledger,environment}`, `core/learning/{genome_ast,taxonomy,meta_bench,pareto,lifecycle,drift,retrieval}`, `plugins/policy/{rule_table,pruning}`, `core/planes/{control/objective_manager,evaluation/diagnostics,execution/{interaction_engine,workspace_manager}}`, `core/api/mcp`, `adapters/{genome_store,workspace_git/archive,storage_sqlite/adapter}`, `core/daemon/{runtime,serve,bench,learning}`, `assets/anchors/anchors_core_v1`)
 
 ## Context
 
@@ -46,13 +46,49 @@ Before any generated plugin overlay is ever executed, `validate_plugin_source` s
 - Executes a 2-pass `PluginConformanceKit` + `assert_plugin_effects_pure` over a synthetic event stream with a deeply frozen `MappingProxyType` `PluginContext`—rejecting infinite loops, memory bombs, read-only state mutations (`ctx.state["x"] = 1`), non-`Effect` returns, illegal effect types per plugin kind, and non-deterministic replays.
 - `SwarmDaemon.load_genome_plugins(genome_id)` loads certified plugins into `PluginRegistry` idempotently.
 
-## Decision (Part 2 — Planned for M15–M16)
+## Decision (Part 2 — M15: Auto-Snapshotting & 3-Tier Frozen Meta-Verifier)
 
-- **M15:** Automatic landmark `workspace.bundle` snapshots cached to XDG and 3-tier frozen Meta-Verifier (`forks`, `anchors_core_v1`, quarantined `holdouts`).
-- **M16:** 5D Pareto dominance + hard safety/tail-stability/category floors + paired bootstrap CI, 4-stage promotion (`hypothesis` → `fork_anchor_verified` → `canary` → `promoted_default`), negative memory, and harness/metric drift expiration.
+### 4. Landmark Deduplicated Auto-Snapshots & XDG Bundle Archiving (`workspace_manager.py`, `adapters/workspace_git/archive.py`)
+
+- `WorkspaceManager` automatically triggers `workspace.bundle` whenever a git-forest run reaches a landmark event (`phase.ended`, `diagnostic.raised`, `decision.completed(accepted=false)`, `escalation.raised`, `run.terminated`).
+- Before writing a bundle, `WorkspaceManager` computes a deterministic sorted `(tree_id, head_sha)` digest; if unchanged since the previous covering bundle, snapshotting short-circuits in 0 ms with zero duplicate files.
+- When a run terminates unaccepted, stalled, or escalated, `adapters/workspace_git/archive.py` archives its covering `repo.bundle` and `events.jsonl` into `$SWARMH_LEARNING_HOME/bundles/<run_id>/`. `ForkService` transparently falls back to this XDG bundle archive whenever the project-local `.swarmh/workspaces/` directory has been cleaned up.
+
+### 5. 3-Tier Frozen Meta-Verifier & Holdout Quarantine (`core/learning/meta_bench.py`, `core/daemon/bench.py`, `assets/anchors/anchors_core_v1/`)
+
+Offline verification is separated into three explicit tiers scored exclusively by `eval:deterministic` (`DeterministicVerifierAdapter`):
+1. **Tier 1 (`forks`):** Historical failed/stalled runs replayed counterfactually via `ForkService` (`run_fork_bench`).
+2. **Tier 2 (`anchors`):** Shipped in-repo `anchors_core_v1` (5 compact git-repo tasks with SHA-256-pinned `eval/` verification scripts under `protected_paths: ["eval/**", "tests/**"]`) plus optional installed suites under `$SWARMH_LEARNING_HOME/suites/anchors/`.
+3. **Tier 3 (`holdouts`):** Quarantined suites under `$SWARMH_LEARNING_HOME/suites/holdouts/` (`quarantined: true`). All holdout aims, repo paths, check definitions, and run payloads are redacted at the wire boundary for `swarm_agent` and `operator` actors (`rsi.portfolio`, `ledger.query`, `runs.*`, `events.*`).
+
+`swarmh bench` supports both `--session fake` (fast deterministic CI execution) and `--session hc` (real agent sessions in isolated git worktrees with per-trial time and cost budgets).
+
+## Decision (Part 3 — M16: 5D Pareto Comparator, 4-Stage Promotion & Drift Expiration)
+
+### 6. 5D Pareto Comparator & Paired Bootstrap Confidence Gate (`core/learning/pareto.py`)
+
+`compare_pareto_5d` evaluates candidate vs. incumbent `ParetoVector5D` summaries across verified success, efficiency (`cost_usd`, `tokens`, `tool_calls`), latency (`p50_wall_ms`, `p90_wall_ms`), tail stability (`score_stddev`, `worst_seed_score`, `stall_rate`, `escalation_rate`), and safety invariants (`protected_path_violations`, `authority_breaches`, `budget_breaches`) in strict order:
+1. Hard zero-violation safety veto (`REJECTED_SAFETY`).
+2. Per-category non-regression floor `epsilon_cat` (`REJECTED_CATEGORY_REGRESSION`).
+3. Tail-stability floor (`REJECTED_TAIL_STABILITY`).
+4. Pareto dominance + deterministic seeded paired bootstrap CI (`2,000` resamples over matched `(task_id, seed)` pairs, `alpha = 0.05`) admitting either a statistically significant quality-push win (`ACCEPTED_QUALITY`) or a statistically significant cost/tool-call/latency-push win at non-inferior quality (`ACCEPTED_EFFICIENCY`), otherwise rejecting as `REJECTED_DOMINATED` or `REJECTED_LOW_CONFIDENCE`.
+
+### 7. 4-Stage Promotion State Machine, Negative Memory & Canary Routing (`core/learning/lifecycle.py`, `retrieval.py`)
+
+- `GenomeLifecycleManager` enforces `hypothesis` → `fork_anchor_verified` → `canary` → `promoted_default` (plus `superseded`, `rejected`, and `rolled_back`) with `InvalidPromotionTransitionError` on any skipped or illegal transition.
+- Promoting a new `promoted_default` atomically transitions the previous default in that category to `superseded`.
+- Failed verifications transition the genome to `rejected` and persist full 5D deltas, `failing_tier`, `failing_dimension`, and `rejection_reason` into `rsi_meta_verdicts` (**Negative Memory**) so future proposers avoid repeating dead ends.
+- `PriorRetriever.route_genome` deterministically routes `canary_rate` (`0.15`) of matching runs to `canary`, `exploration_rate` (`0.10`) to under-sampled exploration, and the remainder to `promoted_default`.
+
+### 8. Environment Version & Live Performance Drift Expiration (`core/learning/drift.py`, `core/daemon/{learning,serve}.py`)
+
+- Every verified genome records its `proven_environment` (`(harness_id, major.minor, model_id)`).
+- **Version / Model Drift:** `LocalSwarmd` runs `check_environment_drift` on daemon boot and `run.plan`; a harness `major.minor` bump or model swap automatically demotes `promoted_default` → `canary` with an auditable `rsi_stage_transitions` row (`environment_version_drift`).
+- **Live Performance Drift:** `LearningService.ingest` runs `check_live_performance_drift` over a rolling window (`W = 10` live runs) for the ingested `genome_id`; any live safety violation, pass-rate collapse, stall spike, or cost blowout rolls back `promoted_default` → `rolled_back` and restores the latest clean `superseded` default (or `genome:builtin_default_v1`).
 
 ## Consequences
 
 - Every RSI-evolvable knob—and certified pure Python policy/interaction/topology/decision/diagnostic plugins—travels as one immutable, hash-addressed `SwarmGenome` bundle.
-- Evaluators, the `CommandBus`, and `AuthorityGuard` remain strictly frozen outside RSI; subtractive `tool_denylist` can never elevate permissions.
+- Evaluators, the `CommandBus`, and `AuthorityGuard` remain strictly frozen outside RSI; subtractive `tool_denylist` can never elevate permissions; quarantined holdouts cannot leak to agents or operators.
+- Promotions require multi-dimensional, statistically significant improvements over matched trials without regressing safety, per-category baselines, or tail stability, and stale or regressing defaults expire automatically without manual intervention.
 - Multiple concurrent runs inside one `LocalSwarmd` execute independent genomes and Option-B plugins with zero cross-run state leakage and exact `ReplayScrubber` reproducibility.

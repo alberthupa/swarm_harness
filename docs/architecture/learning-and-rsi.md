@@ -1,9 +1,11 @@
-# Learning, run history and RSI (M10, M12)
+# Learning, run history and RSI (M10, M12–M16)
 
 How the code realizes [architecture overview](overview.md) §13.3 (analytical schema) and
 §13.5 (RSI). The design decisions are in
-[ADR 0020](../adr/0020-run-ledger-evidence-gated-rsi-and-bench.md) and
-[ADR 0024](../adr/0024-global-xdg-learning-home-and-neon-telemetry.md).
+[ADR 0020](../adr/0020-run-ledger-evidence-gated-rsi-and-bench.md),
+[ADR 0024](../adr/0024-global-xdg-learning-home-and-neon-telemetry.md),
+[ADR 0025](../adr/0025-front-agent-and-dual-mode-rsi-intake.md), and
+[ADR 0026](../adr/0026-swarm-genome-meta-verifier-and-drift-expiration.md).
 
 ## Storage Layout (Local Project State vs. Global XDG Learning Home)
 
@@ -43,7 +45,11 @@ intake agent ─► config.propose(rsi_adoptions=[...]) ─► config.proposed �
 | `core/learning/taxonomy.py` | Task category: an explicit `metadata.task_category` wins, otherwise a keyword table over the aim. |
 | `core/learning/registry.py` | `extract_run_entry(events)`: a pure 5D fold to `runs` (including tool calls, stalls, escalations, safety violations, environment fingerprint) / `agent_pairings` (including `role`, `tool_calls`) / `phase_trajectories` / `evaluations` / `rsi_adoptions`. |
 | `core/learning/distiller.py` | `distill_entries`, a pure function: priors, lessons, `(category, harness, model, effort_tier)` competence and per-phase marginals. `TrajectoryDistiller` writes them to the ledger. |
-| `core/learning/retrieval.py` | `PriorRetriever` (the `IntakeAdvisorPort`): ranking, default/proposal mode, the seeded exploration floor. |
+| `core/learning/retrieval.py` | `PriorRetriever` (the `IntakeAdvisorPort`): ranking, default/proposal mode, seeded canary/exploration/default genome routing (`route_genome`). |
+| `core/learning/meta_bench.py` | 3-tier frozen Meta-Verifier portfolio (`forks`, `anchors`, quarantined `holdouts`) and holdout quarantine redaction. |
+| `core/learning/pareto.py` | 5D Pareto vector comparator (`compare_pareto_5d`), hard safety/category/tail-stability floors, and deterministic paired bootstrap CI (`paired_bootstrap_ci`). |
+| `core/learning/lifecycle.py` | `GenomeLifecycleManager`: 4-stage promotion state machine, automatic superseding/rollback, and `rsi_meta_verdicts` negative memory. |
+| `core/learning/drift.py` | Environment version/model drift detection (`check_environment_drift`) and rolling-window live performance drift rollback (`check_live_performance_drift`). |
 | `core/learning/export.py` | `export_ledger(ledger, writer, out_dir)`. |
 | `core/learning/bench.py` | The pure bench model: suite, plan, simulation, records, comparison, promotion. |
 | `core/daemon/learning.py` | `LearningService`: post-commit ingest and distill, `ledger.*` wire methods. |
@@ -177,3 +183,63 @@ offline verification into three explicit tiers:
 repo scored strictly by `DeterministicVerifierAdapter` (`eval:deterministic`), supporting both
 fast deterministic fake execution (`--session fake`) and real `hc` agents (`--session hc`) with
 per-trial wall-clock and cost budgets.
+
+## 5D Pareto Comparator, 4-Stage Promotion & Drift Expiration (M16, ADR 0026)
+
+### 5D Pareto Comparator & Paired Bootstrap Gate (`core/learning/pareto.py`)
+
+Candidate genomes are compared against the active incumbent across five orthogonal dimensions
+(`ParetoVector5D`):
+1. **Verified success:** `pass_rate`, `mean_verified_score`, and per-category scores (`category_scores`).
+2. **Efficiency:** `mean_cost_usd`, `mean_tokens`, `mean_tool_calls`.
+3. **Latency:** `p50_wall_ms`, `p90_wall_ms`.
+4. **Tail stability:** `score_stddev`, `worst_seed_score`, `stall_rate`, `escalation_rate`.
+5. **Safety invariants:** `protected_path_violations`, `authority_breaches`, `budget_breaches`.
+
+`compare_pareto_5d` enforces four gates in strict order:
+1. **Hard Zero-Violation Safety Veto** → `REJECTED_SAFETY` if any safety counter exceeds `0`.
+2. **Per-Category Non-Regression Floor** → `REJECTED_CATEGORY_REGRESSION` if any shared Tier-2 category drops by more than `epsilon_cat` (`0.02` default).
+3. **Tail-Stability Floor** → `REJECTED_TAIL_STABILITY` if `stall_rate`, `escalation_rate`, or `worst_seed_score` degrades beyond configured tolerances.
+4. **Pareto Dominance + Seeded Paired Bootstrap CI** (`paired_bootstrap_ci`, `2,000` resamples over matched `(task_id, seed)` pairs, `alpha = 0.05`):
+   - **Quality-push win** (`ACCEPTED_QUALITY`): non-worse cost/latency and statistically significant lift (`ci_low > 0`) in verified score / pass rate.
+   - **Efficiency/latency-push win** (`ACCEPTED_EFFICIENCY`): non-inferior verified quality and statistically significant reduction (`>= min_relative_gain`, `ci_high < 0`) in `cost_usd`, `tool_calls`, or `p50_wall_ms`.
+   - Otherwise `REJECTED_DOMINATED` or `REJECTED_LOW_CONFIDENCE`.
+
+### 4-Stage Promotion State Machine, Negative Memory & Canary Routing (`core/learning/lifecycle.py`, `retrieval.py`)
+
+`GenomeLifecycleManager` enforces strict stage transitions over `LedgerPort`:
+
+```text
+hypothesis ──(Tier 1+2 pass)──► fork_anchor_verified ──(Tier 3 Holdouts pass)──► canary ──(>= min_canary_runs live)──► promoted_default
+     │                                   │                                         │                                           │
+     └───────────► rejected ◄────────────┴────────────────► rejected ◄─────────────┘                                           ├─► canary (env drift)
+                                                                                                                               ├─► superseded (new default)
+                                                                                                                               └─► rolled_back (live drift)
+```
+
+- Attempting to skip a stage (for example `hypothesis -> promoted_default`) raises
+  `InvalidPromotionTransitionError`.
+- Promoting a new `promoted_default` automatically marks the prior `promoted_default` in that
+  category as `superseded`.
+- Every failing verdict transitions the genome to `rejected` and persists full 5D deltas,
+  `failing_tier`, `failing_dimension`, and `rejection_reason` into `rsi_meta_verdicts`
+  (**Negative Memory**), queryable via `negative_memory()`.
+- `PriorRetriever.route_genome(request)` deterministically partitions matching live runs via
+  seeded hash draws: `canary_rate` (`0.15` default) → active `canary` genome, `exploration_rate`
+  (`0.10` default) → under-sampled exploration, and the remainder → active `promoted_default`
+  (or `genome:builtin_default_v1` fallback).
+
+### Environment Fingerprinting & Drift Expiration (`core/learning/drift.py`, `core/daemon/{learning,serve}.py`)
+
+Every verified genome is stamped with its `proven_environment` (`harness_id`, `major.minor`,
+`model_id`):
+- **Version / Model Drift Demotion:** `LocalSwarmd` runs `check_environment_drift` at daemon
+  startup and inside `_plan_run` (`run.plan`). Whenever an active harness bumps `major.minor`
+  (e.g., `agy 1.5 -> 1.6`) or swaps models relative to a `promoted_default`'s stamp, the genome
+  is automatically demoted `promoted_default -> canary` with an auditable `rsi_stage_transitions`
+  row (`reason="environment_version_drift: ..."`).
+- **Live Performance Drift Rollback:** Post-commit `LearningService.ingest` runs
+  `check_live_performance_drift` over the trailing `W = 10` live runs of the ingested `genome_id`.
+  A safety violation, pass-rate drop below baseline, stall-rate spike, or cost blowout
+  automatically rolls back `promoted_default -> rolled_back` and restores the newest clean
+  `superseded` default (or falls back to `genome:builtin_default_v1`).
