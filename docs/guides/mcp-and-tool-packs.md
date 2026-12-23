@@ -105,8 +105,16 @@ and deletes its temporary `doctor/` directory automatically.
 
 ## Data-driven tool packs (`pack.yaml`)
 
-`swarmh`'s own participant surface (`swarmh-mcp` + `guidance/participant.md`) is shipped as the
-built-in **`participant`** pack. External MCP tool suites (e.g. Apify, Context7, internal APIs)
+`swarmh` ships three built-in packs under `src/swarmh/assets/packs/`:
+- **`participant`**: the standard participant surface (`swarmh-mcp` + `guidance/participant.md`).
+- **`front_concierge`**: the operator-scoped Front Agent concierge surface (`swarmh-front-mcp` +
+  `guidance/front_concierge.md`).
+- **`rsi_proposer`**: the strictly read-only Meta-Swarm Proposer surface
+  (`swarmh-mcp --rsi-proposer` + `guidance/rsi_proposer.md`), exposing `rsi_failure_clusters`,
+  `rsi_memory_lookup`, and `rsi_validate_genome` with server-side holdout quarantine redaction
+  and zero write/promotion tools (M17).
+
+External MCP tool suites (e.g. Apify, Context7, internal APIs)
 use the exact same `pack.yaml` format — no Python code required.
 
 ### Pack manifest format

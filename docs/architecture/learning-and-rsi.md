@@ -1,4 +1,4 @@
-# Learning, run history and RSI (M10, M12–M16)
+# Learning, run history and RSI (M10, M12–M17)
 
 How the code realizes [architecture overview](overview.md) §13.3 (analytical schema) and
 §13.5 (RSI). The design decisions are in
@@ -50,6 +50,10 @@ intake agent ─► config.propose(rsi_adoptions=[...]) ─► config.proposed �
 | `core/learning/pareto.py` | 5D Pareto vector comparator (`compare_pareto_5d`), hard safety/category/tail-stability floors, and deterministic paired bootstrap CI (`paired_bootstrap_ci`). |
 | `core/learning/lifecycle.py` | `GenomeLifecycleManager`: 4-stage promotion state machine, automatic superseding/rollback, and `rsi_meta_verdicts` negative memory. |
 | `core/learning/drift.py` | Environment version/model drift detection (`check_environment_drift`) and rolling-window live performance drift rollback (`check_live_performance_drift`). |
+| `core/learning/proposer_analysis.py` | Pure read-only RSI analysis (`aggregate_failure_clusters`, `build_rsi_memory_lookup`, `dry_run_validate_genome`, `build_rsi_frontier`). |
+| `core/daemon/proposer.py` | Strictly Producer-only `MetaSwarmProposer`: runs bounded `rsi_proposer` meta-runs and registers validated, deduplicated candidates strictly at `stage="hypothesis"`. |
+| `core/daemon/meta_verifier.py` | Independent `MetaVerifier` & closed-loop `run_rsi_cycle` runner (Tiers 1–3 5D Pareto gating, live canary promotion, optional Neon sync). |
+| `clients/agent_tool/rsi_mcp.py`, `assets/packs/rsi_proposer/` | Read-only `rsi_proposer` MCP pack (`swarmh-mcp --rsi-proposer`) exposing `rsi_failure_clusters`, `rsi_memory_lookup`, and `rsi_validate_genome` (holdouts redacted). |
 | `core/learning/export.py` | `export_ledger(ledger, writer, out_dir)`. |
 | `core/learning/bench.py` | The pure bench model: suite, plan, simulation, records, comparison, promotion. |
 | `core/daemon/learning.py` | `LearningService`: post-commit ingest and distill, `ledger.*` wire methods. |
@@ -243,3 +247,46 @@ Every verified genome is stamped with its `proven_environment` (`harness_id`, `m
   A safety violation, pass-rate drop below baseline, stall-rate spike, or cost blowout
   automatically rolls back `promoted_default -> rolled_back` and restores the newest clean
   `superseded` default (or falls back to `genome:builtin_default_v1`).
+
+## Meta-Swarm Proposer ("Step 2"), Closed-Loop `swarmh rsi` & Web Frontier UX (M17)
+
+RSI enforces strict **Producer ≠ Evaluator** separation of powers (guarded statically and at
+runtime by `tests/arch/test_meta_producer_not_evaluator.py`):
+
+1. **Read-Only Proposer MCP Pack (`assets/packs/rsi_proposer/`, `clients/agent_tool/rsi_mcp.py`):**
+   Proposer agents receive `swarmh-mcp --rsi-proposer`, exposing strictly three read-only MCP
+   tools authenticated with the agent's `swarm_agent` token (holdout quarantine enforced
+   server-side):
+   - `rsi_failure_clusters` (`rsi.failure_clusters`): aggregates failed, stalled, escalated, and
+     high-cost / high-token / high-tool-call runs by `(task_category, trajectory_signature,
+     diagnostic_kind)` with per-phase `score_delta` and `cost_delta_usd` marginals.
+   - `rsi_memory_lookup` (`rsi.memory_lookup`): returns active `promoted_default` / `canary`
+     winners, promoted priors/lessons, `known_genome_ids`, and rejected/rolled-back **Negative
+     Memory** from `rsi_meta_verdicts`.
+   - `rsi_validate_genome` (`rsi.validate_genome`): dry-runs 6-layer schema, compatibility
+     matrix, Option-B AST purity, and hash deduplication against all prior `rsi_genomes` and
+     `rsi_proposals`.
+2. **Meta-Swarm Proposer (`core/daemon/proposer.py`):**
+   `MetaSwarmProposer.propose` runs a bounded Swarm Harness meta-run
+   (`metadata.run_kind="rsi_proposer"`, `metadata.rsi=false`, `decision="truth_wins"`) scored by
+   `eval:deterministic`, vetoes duplicate hashes (`rejected_duplicate`) and AST/sandbox failures
+   (`rejected_validation` / `rejected_sandbox`), and registers surviving candidates strictly at
+   `stage="hypothesis"`. `proposer.py` can never write post-hypothesis transitions.
+3. **Independent Frozen Meta-Verifier & Closed Loop (`core/daemon/meta_verifier.py`):**
+   `MetaVerifier` evaluates hypotheses across Tier 1 (`forks`), Tier 2 (`anchors`), and Tier 3
+   (`holdouts`), promotes live canaries after `>= min_canary_runs`, and `run_rsi_cycle` runs a
+   budget-capped loop (`propose -> verify -> live canary evaluation -> optional Neon sync`).
+4. **CLI & Web Cockpit RSI Frontier UX:**
+   ```bash
+   swarmh rsi propose [--category bugfix] [--session fake|hc] [--count 3]
+   swarmh rsi verify <genome_id> [--session fake|hc] [--seeds 0]
+   swarmh rsi cycle [--category bugfix] [--session fake|hc]
+   swarmh rsi status
+   swarmh rsi genomes [--category bugfix] [--stage canary]
+   swarmh rsi verdicts [--genome <genome_id>] [--rejected-only]
+   swarmh rsi rollback <genome_id> [--reason "..."]
+   ```
+   The Web Cockpit (`swarmh web`) includes a CSP-clean **RSI Frontier** view displaying active
+   `Promoted Default` / `Canary` genomes per category with environment version stamps and
+   one-click user rollback, the 5D Pareto frontier table, registered genomes, and negative-memory
+   verdict history (all served over the shared `rsi.frontier` / `rsi.rollback` wire API).

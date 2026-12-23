@@ -99,6 +99,23 @@ First public release. Full notes: [docs/releases/v0.1.0.md](docs/releases/v0.1.0
   auto-rolls back `promoted_default -> rolled_back` (restoring the previous clean `superseded`
   default) on rolling-window live safety violations, pass-rate drops, stall spikes, or cost
   blowouts (M16, ADR 0026).
+- Read-only `rsi_proposer` MCP pack (`assets/packs/rsi_proposer/`,
+  `clients/agent_tool/rsi_mcp.py`, `swarmh-mcp --rsi-proposer`,
+  `core/learning/proposer_analysis.py`): exposes `rsi_failure_clusters`, `rsi_memory_lookup`,
+  and `rsi_validate_genome` with strict server-side holdout quarantine redaction and zero
+  stage-promotion authority (M17).
+- Meta-Swarm Proposer ("Step 2"), independent Frozen `MetaVerifier`, and closed-loop
+  `swarmh rsi` CLI (`core/daemon/proposer.py`, `core/daemon/meta_verifier.py`,
+  `swarmh rsi propose|verify|cycle|status|genomes|verdicts|rollback`): runs bounded
+  `rsi_proposer` meta-runs with hash deduplication and AST/subprocess certification (strictly
+  Producer ≠ Evaluator, registering only at `stage="hypothesis"`), verifies across Tiers 1–3
+  with 5D Pareto gating and live canary promotion, and replicates verdicts to Neon when enabled
+  (M17, ADR 0026).
+- Web Cockpit **RSI Frontier & Genomes** view (`clients/web/static/{index.html,app.js}`,
+  `rsi.{status,genomes,verdicts,frontier,rollback}`): CSP-clean view displaying active
+  `Promoted Default` / `Canary` genomes per category with environment stamps and rollback
+  action, 5D Pareto frontier table, registered genomes, and negative-memory verdict history
+  (M17).
 - Packaging: wheel + sdist with web cockpit and bundled packs as package data, install smoke
   test, Linux + macOS CI, and signed GitHub release workflow.
 
