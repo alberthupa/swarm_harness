@@ -359,6 +359,7 @@ def redact_ledger_rows_for_actor(
         "evidence_run_ids",
         "verification_basis",
         "proposal_json",
+        "pareto_json",
         "rejection_reason",
     }
     out: list[dict[str, Any]] = []

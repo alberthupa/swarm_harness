@@ -38,8 +38,12 @@ from swarmh.core.learning import (
     RetrievalConfig,
     RunRegistry,
     TrajectoryDistiller,
+    aggregate_failure_clusters,
+    build_rsi_frontier,
+    build_rsi_memory_lookup,
     check_environment_drift,
     check_live_performance_drift,
+    dry_run_validate_genome,
     export_ledger,
     redact_ledger_rows_for_actor,
 )
@@ -280,6 +284,114 @@ class LearningService:
                 "reports": self.distill(str(p["task_category"]) if p.get("task_category") else None)
             },
             "ledger.advise": self.advise_preview,
+        }
+
+    # -- RSI proposer & frontier read/control queries (M17) --------------------------------
+
+    def failure_clusters(
+        self, params: Mapping[str, Any], actor: Actor | None = None
+    ) -> dict[str, Any]:
+        del actor  # quarantined holdouts are always excluded from failure clusters
+        cat = str(params["task_category"]) if params.get("task_category") else None
+        limit = int(params.get("limit", 20) or 20)
+        clusters = aggregate_failure_clusters(
+            self._ledger,
+            task_category=cat,
+            quarantined_run_ids=self._quarantined_run_ids(),
+            limit=limit,
+        )
+        return {"task_category": cat, "clusters": clusters}
+
+    def memory_lookup(
+        self, params: Mapping[str, Any], actor: Actor | None = None
+    ) -> dict[str, Any]:
+        cat = str(params["task_category"]) if params.get("task_category") else None
+        limit = int(params.get("limit", 50) or 50)
+        actor_kind = actor.kind if actor is not None else ActorKind.SWARM_AGENT
+        return build_rsi_memory_lookup(
+            self._ledger,
+            task_category=cat,
+            actor_kind=actor_kind,
+            quarantined_run_ids=self._quarantined_run_ids(),
+            limit=limit,
+        )
+
+    def validate_genome(self, params: Mapping[str, Any]) -> dict[str, Any]:
+        raw_genome = params.get("genome")
+        if not isinstance(raw_genome, Mapping):
+            msg = "rsi.validate_genome requires a 'genome' JSON object"
+            raise ValueError(msg)
+        raw_overlays = params.get("overlay_sources")
+        overlays = (
+            {str(k): str(v) for k, v in raw_overlays.items()}
+            if isinstance(raw_overlays, Mapping)
+            else None
+        )
+        return dry_run_validate_genome(
+            self._ledger,
+            genome_payload=raw_genome,
+            overlay_sources=overlays,
+        )
+
+    def rsi_frontier(self, params: Mapping[str, Any], actor: Actor | None = None) -> dict[str, Any]:
+        cat = str(params["task_category"]) if params.get("task_category") else None
+        actor_kind = actor.kind if actor is not None else ActorKind.USER
+        return build_rsi_frontier(
+            self._ledger,
+            task_category=cat,
+            actor_kind=actor_kind,
+            quarantined_run_ids=self._quarantined_run_ids(),
+        )
+
+    def rsi_status(self, params: Mapping[str, Any], actor: Actor | None = None) -> dict[str, Any]:
+        frontier = self.rsi_frontier(params, actor=actor)
+        return {
+            "categories": frontier["categories"],
+            "stage_counts": frontier["stage_counts"],
+            "active_by_category": frontier["active_by_category"],
+            "genomes_count": len(frontier["genomes"]),
+            "frontier_count": len(frontier["frontier"]),
+            "negative_memory_count": len(frontier["negative_memory"]),
+            "proposals_count": len(self._ledger.proposals()),
+            "verdicts_count": len(self._ledger.meta_verdicts()),
+        }
+
+    def rsi_genomes(self, params: Mapping[str, Any], actor: Actor | None = None) -> dict[str, Any]:
+        del actor
+        cat = str(params["task_category"]) if params.get("task_category") else None
+        stage = str(params["stage"]) if params.get("stage") else None
+        rows = [g.to_row() for g in self._ledger.genomes(stage=stage, task_category=cat)]
+        return {"genomes": rows}
+
+    def rsi_verdicts(self, params: Mapping[str, Any], actor: Actor | None = None) -> dict[str, Any]:
+        gid = str(params["genome_id"]) if params.get("genome_id") else None
+        accepted_param = params.get("accepted")
+        accepted_filter = bool(accepted_param) if accepted_param is not None else None
+        rows = [
+            v.to_row()
+            for v in self._ledger.meta_verdicts(genome_id=gid)
+            if accepted_filter is None or bool(v.accepted) is accepted_filter
+        ]
+        actor_kind = actor.kind if actor is not None else ActorKind.USER
+        sanitized = redact_ledger_rows_for_actor(
+            "rsi_meta_verdicts",
+            rows,
+            actor_kind,
+            quarantined_run_ids=self._quarantined_run_ids(),
+        )
+        return {"verdicts": sanitized}
+
+    def rsi_rollback(self, params: Mapping[str, Any]) -> dict[str, Any]:
+        gid = str(params.get("genome_id") or "").strip()
+        if not gid:
+            msg = "rsi.rollback requires 'genome_id'"
+            raise ValueError(msg)
+        reason = str(params.get("reason") or "manual_user_rollback").strip()
+        with self._lock:
+            rolled, restored = self._lifecycle.rollback_default(gid, reason=reason)
+        return {
+            "rolled_back": rolled.to_row(),
+            "restored": restored.to_row() if restored is not None else None,
         }
 
 

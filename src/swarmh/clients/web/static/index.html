@@ -12,6 +12,7 @@
     <h1>Swarm Harness <span class="sub">web cockpit</span></h1>
     <span id="conn" class="pill pill-off">disconnected</span>
     <span id="actor" class="muted"></span>
+    <button id="rsi-toggle" type="button" class="mini" hidden>RSI Frontier</button>
     <button id="front-toggle" type="button" class="mini" hidden>Front Agent</button>
     <span id="toast" class="toast" role="status" hidden></span>
   </header>
@@ -45,6 +46,38 @@
 
     <section class="main">
       <nav id="run-tabs" class="run-tabs" aria-label="Open runs"></nav>
+
+      <!-- RSI Frontier & Genomes (M17): 5D Pareto frontier, active defaults/canaries & negative memory -->
+      <section id="rsi-view" hidden>
+        <div class="card">
+          <div class="side-head">
+            <h2>RSI 5D Pareto Frontier &amp; Genomes</h2>
+            <div class="row">
+              <select id="rsi-category" title="Task category">
+                <option value="">all categories</option>
+              </select>
+              <button id="rsi-refresh" type="button" class="mini">↻ Refresh</button>
+            </div>
+          </div>
+          <div id="rsi-summary" class="chips"></div>
+        </div>
+        <div class="card">
+          <h3>Active Defaults &amp; Canaries (with Environment Stamps)</h3>
+          <div id="rsi-active"></div>
+        </div>
+        <div class="card">
+          <h3>5D Pareto Frontier</h3>
+          <div id="rsi-frontier"></div>
+        </div>
+        <div class="card">
+          <h3>Registered Genomes</h3>
+          <div id="rsi-genomes"></div>
+        </div>
+        <div class="card">
+          <h3>Negative Memory &amp; Verdict History</h3>
+          <div id="rsi-negative"></div>
+        </div>
+      </section>
 
       <!-- Launch: define a run and start it (what `swarmh new` + `swarmh start` do) -->
       <section id="launch" hidden>

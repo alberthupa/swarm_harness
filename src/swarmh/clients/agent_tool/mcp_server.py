@@ -21,6 +21,7 @@ from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any, TextIO
 
+from swarmh.clients.agent_tool.rsi_mcp import RsiProposerMcpServer
 from swarmh.sdk import RpcError, SwarmClient
 from swarmh.sdk.client import ConnectionClosedError
 from swarmh.sdk.wire import INTERNAL_ERROR, METHOD_NOT_FOUND
@@ -341,6 +342,11 @@ def main(argv: list[str] | None = None) -> int:  # pragma: no cover - process en
     )
     parser.add_argument("--run-id", default=os.environ.get("SWARMH_RUN_ID", ""))
     parser.add_argument("--agent-id", default=os.environ.get("SWARMH_AGENT_ID", ""))
+    parser.add_argument(
+        "--rsi-proposer",
+        action="store_true",
+        help="run the read-only RSI Meta-Swarm Proposer MCP tool surface",
+    )
     args = parser.parse_args(argv)
 
     root = Path(args.state_dir).resolve()
@@ -350,7 +356,7 @@ def main(argv: list[str] | None = None) -> int:  # pragma: no cover - process en
             file=sys.stderr,
         )
         return 2
-    if not args.run_id:
+    if not args.rsi_proposer and not args.run_id:
         print("swarmh-mcp: missing SWARMH_RUN_ID", file=sys.stderr)
         return 2
     token_path = _resolve_token_path(root, args.token)
@@ -371,6 +377,14 @@ def main(argv: list[str] | None = None) -> int:  # pragma: no cover - process en
     except (OSError, RpcError) as exc:
         print(f"swarmh-mcp: cannot connect to {sock}: {exc}", file=sys.stderr)
         return 2
+
+    if args.rsi_proposer:
+        rsi_server = RsiProposerMcpServer(client, version=_package_version())
+        try:
+            rsi_server.serve(sys.stdin, sys.stdout)
+        finally:
+            rsi_server.client.close()
+        return 0
 
     agent_id = args.agent_id or str((client.actor or {}).get("id") or "")
     server = AgentMcpServer(

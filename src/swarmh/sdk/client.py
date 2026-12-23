@@ -290,6 +290,41 @@ class SwarmClient:
         """Read-only 3-tier Meta-Verifier portfolio (holdouts redacted for non-user actors)."""
         return dict(self.call("rsi.portfolio"))
 
+    def rsi_failure_clusters(self, **params: Any) -> dict[str, Any]:
+        """Aggregated failure/stall/high-cost clusters with phase marginals (holdouts redacted)."""
+        return dict(self.call("rsi.failure_clusters", params))
+
+    def rsi_memory_lookup(self, **params: Any) -> dict[str, Any]:
+        """Promoted winners + rejected/rolled-back negative memory (holdouts redacted)."""
+        return dict(self.call("rsi.memory_lookup", params))
+
+    def rsi_validate_genome(self, **params: Any) -> dict[str, Any]:
+        """Dry-run schema, compatibility, AST purity, and hash deduplication on a genome."""
+        return dict(self.call("rsi.validate_genome", params))
+
+    def rsi_status(self, **params: Any) -> dict[str, Any]:
+        """High-level RSI lifecycle status and active genomes per category."""
+        return dict(self.call("rsi.status", params))
+
+    def rsi_genomes(self, **params: Any) -> dict[str, Any]:
+        """List registered RSI genomes (optionally filtered by category or stage)."""
+        return dict(self.call("rsi.genomes", params))
+
+    def rsi_verdicts(self, **params: Any) -> dict[str, Any]:
+        """List RSI meta-verifier verdicts (holdouts redacted for non-user actors)."""
+        return dict(self.call("rsi.verdicts", params))
+
+    def rsi_frontier(self, **params: Any) -> dict[str, Any]:
+        """5D Pareto frontier, active defaults/canaries, and negative memory view."""
+        return dict(self.call("rsi.frontier", params))
+
+    def rsi_rollback(self, genome_id: str, *, reason: str | None = None) -> dict[str, Any]:
+        """Roll back a promoted default genome and restore the previous clean default."""
+        params: dict[str, Any] = {"genome_id": genome_id}
+        if reason is not None:
+            params["reason"] = reason
+        return dict(self.call("rsi.rollback", params))
+
     def front_ensure(self, **params: Any) -> dict[str, Any]:
         """Ensure the hc-hosted Front Agent session is running (user-only)."""
         return dict(self.call("front.ensure", params))

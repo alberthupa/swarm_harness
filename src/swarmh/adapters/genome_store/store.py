@@ -114,6 +114,26 @@ def _atomic_write_bytes(path: Path, data: bytes, *, mode: int = 0o600) -> None:
         raise
 
 
+def write_candidate_genome_files(
+    dest_dir: Path | str,
+    genome_payload: Mapping[str, Any],
+    overlay_sources: Mapping[str, str] | None = None,
+) -> Path:
+    """Write a candidate `genome.json` and optional overlay files into a workspace tree."""
+    root = Path(dest_dir).resolve()
+    root.mkdir(parents=True, exist_ok=True)
+    genome_path = root / "genome.json"
+    _atomic_write_bytes(
+        genome_path,
+        (json.dumps(dict(genome_payload), indent=2, sort_keys=True) + "\n").encode("utf-8"),
+        mode=0o644,
+    )
+    for rel_path, source in sorted((overlay_sources or {}).items()):
+        target = _safe_child_path(root, rel_path)
+        _atomic_write_bytes(target, source.encode("utf-8"), mode=0o644)
+    return genome_path
+
+
 class FileGenomeStoreAdapter:
     """Filesystem `GenomeStorePort` storing bundles under `<learning_home>/genomes/`."""
 

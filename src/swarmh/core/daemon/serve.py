@@ -575,6 +575,14 @@ class LocalSwarmd:
             "run.plan": ExtensionMethod(self._plan_run),
             "intake.advise": ExtensionMethod(self._intake_advise),
             "rsi.portfolio": ExtensionMethod(self._rsi_portfolio, pass_actor=True),
+            "rsi.failure_clusters": ExtensionMethod(self._rsi_failure_clusters, pass_actor=True),
+            "rsi.memory_lookup": ExtensionMethod(self._rsi_memory_lookup, pass_actor=True),
+            "rsi.validate_genome": ExtensionMethod(self._rsi_validate_genome),
+            "rsi.status": ExtensionMethod(self._rsi_status, pass_actor=True),
+            "rsi.genomes": ExtensionMethod(self._rsi_genomes, pass_actor=True),
+            "rsi.verdicts": ExtensionMethod(self._rsi_verdicts, pass_actor=True),
+            "rsi.frontier": ExtensionMethod(self._rsi_frontier, pass_actor=True),
+            "rsi.rollback": ExtensionMethod(self._rsi_rollback, user_only=True),
             "agent.brief": ExtensionMethod(self._agent_brief),
             "pack.list": ExtensionMethod(self._pack_list),
             "pack.add": ExtensionMethod(self._pack_add, user_only=True),
@@ -698,6 +706,45 @@ class LocalSwarmd:
         portfolio = load_meta_portfolio(self.paths.resolved_learning_home)
         actor_kind = actor.kind if actor is not None else ActorKind.USER
         return portfolio.to_dict(actor_kind=actor_kind)
+
+    def _require_learning(self) -> Any:
+        learning = self.daemon.learning
+        if learning is None:
+            msg = "learning service is not enabled on this daemon"
+            raise ValueError(msg)
+        return learning
+
+    def _rsi_failure_clusters(
+        self, params: Mapping[str, Any], actor: Actor | None = None
+    ) -> dict[str, Any]:
+        return dict(self._require_learning().failure_clusters(params, actor=actor))
+
+    def _rsi_memory_lookup(
+        self, params: Mapping[str, Any], actor: Actor | None = None
+    ) -> dict[str, Any]:
+        return dict(self._require_learning().memory_lookup(params, actor=actor))
+
+    def _rsi_validate_genome(self, params: Mapping[str, Any]) -> dict[str, Any]:
+        return dict(self._require_learning().validate_genome(params))
+
+    def _rsi_status(self, params: Mapping[str, Any], actor: Actor | None = None) -> dict[str, Any]:
+        return dict(self._require_learning().rsi_status(params, actor=actor))
+
+    def _rsi_genomes(self, params: Mapping[str, Any], actor: Actor | None = None) -> dict[str, Any]:
+        return dict(self._require_learning().rsi_genomes(params, actor=actor))
+
+    def _rsi_verdicts(
+        self, params: Mapping[str, Any], actor: Actor | None = None
+    ) -> dict[str, Any]:
+        return dict(self._require_learning().rsi_verdicts(params, actor=actor))
+
+    def _rsi_frontier(
+        self, params: Mapping[str, Any], actor: Actor | None = None
+    ) -> dict[str, Any]:
+        return dict(self._require_learning().rsi_frontier(params, actor=actor))
+
+    def _rsi_rollback(self, params: Mapping[str, Any]) -> dict[str, Any]:
+        return dict(self._require_learning().rsi_rollback(params))
 
     def _agent_brief(self, params: Mapping[str, Any]) -> dict[str, Any]:
         """Read-only pulled phase contract for an agent (`agent.brief`, BACKLOG-1 §C)."""

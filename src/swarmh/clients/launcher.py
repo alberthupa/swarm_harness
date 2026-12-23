@@ -97,6 +97,15 @@ def run_bench(argv: Sequence[str]) -> int:
     return subprocess.call(bench_command(argv))
 
 
+def rsi_command(argv: Sequence[str]) -> list[str]:
+    """`swarmh rsi propose|verify|cycle` runs the Meta-Verifier runner as its own process (M17)."""
+    return [sys.executable, "-m", "swarmh.core.daemon.meta_verifier", *argv]
+
+
+def run_rsi(argv: Sequence[str]) -> int:
+    return subprocess.call(rsi_command(argv))
+
+
 def run_attached(argv: Sequence[str]) -> int:
     """Run an interactive command on the current terminal (e.g. `hc attach <session>`)."""
     return subprocess.call(list(argv))
@@ -110,8 +119,10 @@ def open_browser(url: str) -> bool:
 __all__ = [
     "bench_command",
     "open_browser",
+    "rsi_command",
     "run_attached",
     "run_bench",
+    "run_rsi",
     "run_swarmd_foreground",
     "spawn_swarmd",
     "swarmd_command",

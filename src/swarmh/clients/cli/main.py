@@ -39,6 +39,7 @@ from swarmh.clients.launcher import (
     open_browser,
     run_attached,
     run_bench,
+    run_rsi,
     run_swarmd_foreground,
     spawn_swarmd,
 )
@@ -82,6 +83,7 @@ CONVENIENCE_COMMANDS = (
     "fork",
     "telemetry",
     "front",
+    "rsi",
 )
 
 
@@ -474,6 +476,49 @@ def build_parser(surface: RegistrySurface | None = None) -> argparse.ArgumentPar
         "--status", dest="front_status", action="store_true", help="show status only"
     )
     front.add_argument("--stop", dest="front_stop", action="store_true", help="stop Front Agent")
+    rsi = sub.add_parser("rsi", help="Meta-Swarm RSI proposer, verifier, frontier, and rollback")
+    rsi_sub = rsi.add_subparsers(dest="rsi_action", required=True)
+    rsi_prop = rsi_sub.add_parser("propose", help="run a bounded Meta-Swarm Proposer meta-run")
+    rsi_prop.add_argument("--category", default=None)
+    rsi_prop.add_argument("--session", choices=("fake", "hc"), default="fake")
+    rsi_prop.add_argument("--count", type=int, default=3)
+    rsi_prop.add_argument("--harness", default="agy")
+    rsi_prop.add_argument("--model", default="neon")
+    rsi_prop.add_argument("--effort", default="medium")
+    rsi_prop.add_argument("--max-wall-seconds", type=float, default=120.0)
+    rsi_prop.add_argument("--max-cost-usd", type=float, default=1.0)
+    rsi_ver = rsi_sub.add_parser("verify", help="verify a hypothesis genome across Tiers 1-3")
+    rsi_ver.add_argument("genome_id")
+    rsi_ver.add_argument("--session", choices=("fake", "hc"), default="fake")
+    rsi_ver.add_argument("--seeds", default="0")
+    rsi_ver.add_argument("--tasks", default=None)
+    rsi_ver.add_argument("--harness", default="agy")
+    rsi_ver.add_argument("--model", default="neon")
+    rsi_ver.add_argument("--effort", default="medium")
+    rsi_ver.add_argument("--max-wall-seconds", type=float, default=120.0)
+    rsi_ver.add_argument("--max-cost-usd", type=float, default=1.0)
+    rsi_cyc = rsi_sub.add_parser("cycle", help="run one budget-capped closed RSI loop")
+    rsi_cyc.add_argument("--category", default=None)
+    rsi_cyc.add_argument("--session", choices=("fake", "hc"), default="fake")
+    rsi_cyc.add_argument("--count", type=int, default=2)
+    rsi_cyc.add_argument("--seeds", default="0")
+    rsi_cyc.add_argument("--tasks", default=None)
+    rsi_cyc.add_argument("--harness", default="agy")
+    rsi_cyc.add_argument("--model", default="neon")
+    rsi_cyc.add_argument("--effort", default="medium")
+    rsi_cyc.add_argument("--max-wall-seconds", type=float, default=120.0)
+    rsi_cyc.add_argument("--max-cost-usd", type=float, default=1.0)
+    rsi_st = rsi_sub.add_parser("status", help="show active RSI genomes and lifecycle counts")
+    rsi_st.add_argument("--category", default=None)
+    rsi_gen = rsi_sub.add_parser("genomes", help="list registered RSI genomes")
+    rsi_gen.add_argument("--category", default=None)
+    rsi_gen.add_argument("--stage", default=None)
+    rsi_verd = rsi_sub.add_parser("verdicts", help="list 5D Pareto meta-verifier verdicts")
+    rsi_verd.add_argument("--genome", dest="genome_id", default=None)
+    rsi_verd.add_argument("--rejected-only", action="store_true")
+    rsi_rb = rsi_sub.add_parser("rollback", help="roll back a promoted default genome")
+    rsi_rb.add_argument("genome_id")
+    rsi_rb.add_argument("--reason", default="manual_cli_rollback")
     pack = sub.add_parser("pack", help="list or install data-driven agent tool packs")
     pack_sub = pack.add_subparsers(dest="pack_action", required=True)
     pack_sub.add_parser("list", help="list bundled and installed tool packs")
@@ -673,6 +718,8 @@ def run_command(args: argparse.Namespace, out: TextIO, surface: RegistrySurface)
         return _web(args, out)
     if cmd == "bench":
         return run_bench(bench_argv(args))
+    if cmd == "rsi" and args.rsi_action in {"propose", "verify", "cycle"}:
+        return run_rsi(rsi_argv(args))
     if cmd == "tui":
         from swarmh.clients.tui import run_cockpit
 
@@ -746,6 +793,8 @@ def run_command(args: argparse.Namespace, out: TextIO, surface: RegistrySurface)
             return _telemetry(client, args, out)
         if cmd == "front":
             return _front(client, args, out)
+        if cmd == "rsi":
+            return _rsi(client, args, out)
         if cmd == "pack":
             return _pack(client, args, out)
         if cmd == "doctor":
@@ -793,6 +842,102 @@ def bench_argv(args: argparse.Namespace) -> list[str]:
     if args.json:
         argv.append("--json")
     return argv
+
+
+def rsi_argv(args: argparse.Namespace) -> list[str]:
+    action = str(args.rsi_action)
+    argv = [action]
+    if action == "verify":
+        argv.append(str(args.genome_id))
+    if getattr(args, "category", None):
+        argv += ["--category", str(args.category)]
+    if getattr(args, "session", None):
+        argv += ["--session", str(args.session)]
+    if getattr(args, "count", None) is not None:
+        argv += ["--count", str(args.count)]
+    if getattr(args, "seeds", None):
+        argv += ["--seeds", str(args.seeds)]
+    if getattr(args, "tasks", None):
+        argv += ["--tasks", str(args.tasks)]
+    if getattr(args, "harness", None):
+        argv += ["--harness", str(args.harness)]
+    if getattr(args, "model", None):
+        argv += ["--model", str(args.model)]
+    if getattr(args, "effort", None):
+        argv += ["--effort", str(args.effort)]
+    if getattr(args, "max_wall_seconds", None) is not None:
+        argv += ["--max-wall-seconds", str(args.max_wall_seconds)]
+    if getattr(args, "max_cost_usd", None) is not None:
+        argv += ["--max-cost-usd", str(args.max_cost_usd)]
+    if getattr(args, "learning_home", None):
+        argv += ["--learning-home", str(args.learning_home)]
+    if args.json:
+        argv.append("--json")
+    return argv
+
+
+def _rsi(client: SwarmClient, args: argparse.Namespace, out: TextIO) -> int:
+    action = str(args.rsi_action)
+    if action == "status":
+        params: dict[str, Any] = {}
+        if args.category:
+            params["task_category"] = args.category
+        res = client.rsi_status(**params)
+        lines = [
+            f"rsi status: genomes={res.get('genomes_count', 0)}  "
+            f"frontier={res.get('frontier_count', 0)}  "
+            f"verdicts={res.get('verdicts_count', 0)}  "
+            f"negative_memory={res.get('negative_memory_count', 0)}",
+            f"  stages: {json.dumps(res.get('stage_counts', {}), sort_keys=True)}",
+        ]
+        for cat, active in sorted((res.get("active_by_category") or {}).items()):
+            pd = (active.get("promoted_default") or {}).get("genome_id") or "-"
+            cn = (active.get("canary") or {}).get("genome_id") or "-"
+            lines.append(f"  {cat:<16} default={pd:<26} canary={cn}")
+        _emit(out, args, res, "\n".join(lines))
+        return EXIT_OK
+    if action == "genomes":
+        params = {}
+        if args.category:
+            params["task_category"] = args.category
+        if args.stage:
+            params["stage"] = args.stage
+        res = client.rsi_genomes(**params)
+        cols = [
+            "genome_id",
+            "task_category",
+            "stage",
+            "environment_fingerprint",
+            "parent_genome_id",
+        ]
+        _emit(out, args, res, format_table(cols, list(res.get("genomes", []))))
+        return EXIT_OK
+    if action == "verdicts":
+        params = {}
+        if args.genome_id:
+            params["genome_id"] = args.genome_id
+        if args.rejected_only:
+            params["accepted"] = False
+        res = client.rsi_verdicts(**params)
+        cols = [
+            "verdict_id",
+            "genome_id",
+            "tier",
+            "accepted",
+            "failing_dimension",
+            "rejection_reason",
+        ]
+        _emit(out, args, res, format_table(cols, list(res.get("verdicts", []))))
+        return EXIT_OK
+    res = client.rsi_rollback(args.genome_id, reason=args.reason)
+    restored = (res.get("restored") or {}).get("genome_id") or "genome:builtin_default_v1"
+    _emit(
+        out,
+        args,
+        res,
+        f"rolled back {args.genome_id} -> restored {restored}",
+    )
+    return EXIT_OK
 
 
 def format_table(columns: list[str], rows: list[dict[str, Any]], *, width: int = 28) -> str:

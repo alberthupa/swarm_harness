@@ -1,0 +1,18 @@
+id: rsi_proposer
+version: "1"
+description: Read-only RSI Meta-Swarm Proposer MCP tools and protocol guidance (holdouts redacted).
+mcp_servers:
+  swarmh_rsi_proposer:
+    command: swarmh-mcp
+    args:
+      - "--rsi-proposer"
+    approval_mode: approve
+    env_vars:
+      - SWARMH_STATE_DIR
+      - SWARMH_AUTH_FILE
+      - SWARMH_TOKEN
+      - SWARMH_RUN_ID
+      - SWARMH_AGENT_ID
+      - PATH
+guidance:
+  - file: guidance/rsi_proposer.md

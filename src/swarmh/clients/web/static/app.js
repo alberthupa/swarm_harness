@@ -241,6 +241,7 @@
       $("login").hidden = true;
       $("connecting").hidden = true;
       $("app").hidden = false;
+      $("rsi-toggle").hidden = false;
       $("front-toggle").hidden = false;
       await loadRegistry();
       await refreshRuns();
@@ -577,6 +578,7 @@
     view.screen = screen;
     $("launch").hidden = screen !== "launch";
     $("run").hidden = screen !== "run";
+    $("rsi-view").hidden = screen !== "rsi";
     syncLocation();
     renderRuns();
   }
@@ -2429,6 +2431,160 @@
     view.eventShown += EVENT_RENDER;
     renderEvents();
   });
+  // -- RSI 5D Pareto Frontier & Genomes view (M17) ------------------------------------------
+
+  function renderRsiFrontier(data) {
+    const d = dict(data);
+    const cats = list(d.categories);
+    const sel = $("rsi-category");
+    const curCat = sel.value;
+    sel.replaceChildren(
+      el("option", { value: "" }, "all categories"),
+      ...cats.map((c) => el("option", { value: String(c) }, String(c)))
+    );
+    if (cats.includes(curCat)) sel.value = curCat;
+
+    const counts = dict(d.stage_counts);
+    const summaryChips = [
+      chip("genomes", list(d.genomes).length),
+      chip("evaluated", list(d.frontier).length),
+      chip("negative memory", list(d.negative_memory).length),
+      ...Object.entries(counts).map(([k, v]) => chip(k, v)),
+    ];
+    $("rsi-summary").replaceChildren(...summaryChips);
+
+    const activeEntries = Object.values(dict(d.active_by_category));
+    if (!activeEntries.length) {
+      $("rsi-active").replaceChildren(empty("No active RSI genomes yet. Run `swarmh rsi cycle` to propose and verify candidates."));
+    } else {
+      $("rsi-active").replaceChildren(
+        table(
+          ["category", "promoted default", "canary", "environment stamp", "action"],
+          activeEntries.map((a) => {
+            const pd = dict(a.promoted_default);
+            const cn = dict(a.canary);
+            const pdId = pd.genome_id ? String(pd.genome_id) : "builtin_default_v1";
+            const cnId = cn.genome_id ? String(cn.genome_id) : "—";
+            const stamp = pd.environment_fingerprint || cn.environment_fingerprint || "—";
+            const rbBtn = pd.genome_id
+              ? el("button", {
+                  type: "button",
+                  class: "mini",
+                  onclick: async () => {
+                    try {
+                      await rpc.call("rsi.rollback", { genome_id: String(pd.genome_id), reason: "web_cockpit_rollback" });
+                      toast(`Rolled back ${pd.genome_id}`, "ok");
+                      refreshRsiFrontier();
+                    } catch (err) {
+                      showError(err);
+                    }
+                  },
+                }, "Rollback")
+              : el("span", { class: "muted small" }, "—");
+            return [
+              String(a.task_category || "general"),
+              el("span", { class: "mono small" }, pdId),
+              el("span", { class: "mono small" }, cnId),
+              el("span", { class: "mono small" }, String(stamp)),
+              rbBtn,
+            ];
+          }),
+          "rsi-active-table"
+        )
+      );
+    }
+
+    const frontier = list(d.frontier);
+    if (!frontier.length) {
+      $("rsi-frontier").replaceChildren(empty("No 5D Pareto evaluations recorded yet."));
+    } else {
+      $("rsi-frontier").replaceChildren(
+        table(
+          ["genome", "category", "stage", "frontier", "pass%", "score", "cost $", "tools", "p50 ms", "stall%", "safety", "verdict"],
+          frontier.map((p) => [
+            el("span", { class: "mono small" }, String(p.genome_id || "?")),
+            String(p.task_category || "general"),
+            pill(String(p.stage || "?"), p.stage === "promoted_default" ? "on" : p.stage === "canary" ? "info" : p.stage === "rejected" || p.stage === "rolled_back" ? "off" : "wait"),
+            p.pareto_frontier ? pill("pareto", "on") : pill("dominated", "dim"),
+            `${(Number(p.pass_rate || 0) * 100).toFixed(0)}%`,
+            Number(p.mean_verified_score || 0).toFixed(3),
+            Number(p.mean_cost_usd || 0).toFixed(4),
+            Number(p.mean_tool_calls || 0).toFixed(1),
+            String(Math.round(Number(p.p50_wall_ms || 0))),
+            `${(Number(p.stall_rate || 0) * 100).toFixed(0)}%`,
+            Number(p.safety_violations || 0) === 0 ? pill("0", "on") : pill(String(p.safety_violations), "off"),
+            el("span", { class: "mono small" }, String(p.verdict_code || "—")),
+          ]),
+          "rsi-frontier-table"
+        )
+      );
+    }
+
+    const genomes = list(d.genomes);
+    if (!genomes.length) {
+      $("rsi-genomes").replaceChildren(empty("No genomes registered yet."));
+    } else {
+      $("rsi-genomes").replaceChildren(
+        table(
+          ["genome", "category", "stage", "opening", "workspace", "policy", "env stamp"],
+          genomes.map((g) => [
+            el("span", { class: "mono small" }, String(g.genome_id || "?")),
+            String(g.task_category || "general"),
+            pill(String(g.stage || "?"), g.stage === "promoted_default" ? "on" : g.stage === "canary" ? "info" : g.stage === "rejected" || g.stage === "rolled_back" ? "off" : "wait"),
+            el("span", { class: "mono small" }, String(g.opening || "—")),
+            String(g.workspace_mode || "shared"),
+            String(g.control_policy || "rule_table"),
+            el("span", { class: "mono small" }, String(g.environment_fingerprint || "—")),
+          ]),
+          "rsi-genomes-table"
+        )
+      );
+    }
+
+    const neg = list(d.negative_memory);
+    if (!neg.length) {
+      $("rsi-negative").replaceChildren(empty("No rejected verdicts in negative memory."));
+    } else {
+      $("rsi-negative").replaceChildren(
+        table(
+          ["verdict", "genome", "tier", "failing dim", "reason"],
+          neg.map((v) => [
+            el("span", { class: "mono small" }, String(v.verdict_id || "?")),
+            el("span", { class: "mono small" }, String(v.genome_id || "?")),
+            String(v.tier || "?"),
+            pill(String(v.failing_dimension || "—"), "off"),
+            String(v.rejection_reason || "rejected"),
+          ]),
+          "rsi-negative-table"
+        )
+      );
+    }
+  }
+
+  async function refreshRsiFrontier() {
+    if (!rpc.ready) return;
+    try {
+      const cat = $("rsi-category").value.trim();
+      const params = cat ? { task_category: cat } : {};
+      const data = await rpc.call("rsi.frontier", params);
+      renderRsiFrontier(data);
+    } catch (err) {
+      showError(err);
+    }
+  }
+
+  $("rsi-toggle").addEventListener("click", () => {
+    if (view.screen === "rsi") {
+      if (view.runId) showScreen("run");
+      else openLaunch();
+    } else {
+      showScreen("rsi");
+      refreshRsiFrontier();
+    }
+  });
+  $("rsi-refresh").addEventListener("click", () => refreshRsiFrontier());
+  $("rsi-category").addEventListener("change", () => refreshRsiFrontier());
+
   // -- Front Agent drawer (M13, operator-scoped hc concierge) -------------------------------
 
   function renderFrontState(status, output = null) {
