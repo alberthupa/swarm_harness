@@ -89,3 +89,25 @@ Proof: [`tests/integration/test_cwd_rebind.py`](../../tests/integration/test_cwd
   - crash resume.
 - Integration: `tests/integration/test_cwd_rebind.py`.
 - Architecture guards: `tests/arch/test_architecture_guards.py`, the two M7 guards.
+
+## Landmark Deduplicated Auto-Snapshots & XDG Bundle Cache (M15)
+
+When a run has an initialized git forest, `WorkspaceManager` automatically dispatches
+`workspace.bundle` (actor `policy:auto_snapshot`) on landmark events:
+
+- `phase.ended`
+- `diagnostic.raised`
+- `decision.completed` (`accepted=false`)
+- `escalation.raised` / `run.escalated`
+- `run.terminated`
+
+Before bundling, `forest_heads_digest` hashes `(base_sha, sorted((tree_id, head)))`. If forest
+HEADs have not moved since the previous covering bundle, the snapshot is skipped in 0 ms (no
+duplicate `.bundle` rewrites).
+
+Whenever a run terminates unaccepted, diagnosed, or escalated, `adapters/workspace_git/archive.py`
+copies the covering `repo.bundle` along with `events.jsonl` and `manifest.json` into
+`$SWARMH_LEARNING_HOME/bundles/<run_id>/`. Both live `ForkService` (via `SwarmDaemon` bundle
+resolution) and Tier-1 Meta-Verifier forks (`run_fork_bench`) transparently fall back to the XDG
+archive even if project-local `.swarmh/workspaces/` has been deleted. Covered by
+`tests/integration/test_auto_snapshot_dedup_and_xdg_fork.py`.

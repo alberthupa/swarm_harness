@@ -72,6 +72,16 @@ First public release. Full notes: [docs/releases/v0.1.0.md](docs/releases/v0.1.0
   and `PluginKind.EVALUATOR`), SHA-256 tamper detection, and isolated networkless `RLIMIT`
   subprocess certification running 2-pass `PluginConformanceKit` + `assert_plugin_effects_pure`
   before loading certified overlays into `PluginRegistry` (M14, ADR 0026).
+- Landmark deduplicated git auto-snapshots (`WorkspaceManager` on `phase.ended`,
+  `diagnostic.raised`, `decision.completed(accepted=false)`, `escalation.raised`,
+  `run.terminated`) with 0 ms HEAD-digest dedup and XDG bundle archiving
+  (`adapters/workspace_git/archive.py` -> `$SWARMH_LEARNING_HOME/bundles/<run_id>/`) plus
+  transparent XDG bundle fallback during `ForkService` restoration (M15).
+- 3-tier Frozen Meta-Verifier (`core/learning/meta_bench.py`, `core/daemon/bench.py`): Tier 1
+  historical forks (`run_fork_bench`), Tier 2 shipped `anchors_core_v1` (5 self-contained git
+  tasks with SHA-256-pinned `eval/` scripts under `protected_paths`), Tier 3 quarantined holdouts
+  with strict wire-level redaction for `swarm_agent` and `operator` actors (`rsi.portfolio`,
+  `ledger.query`, `runs.*`/`events.*`), and `swarmh bench --session fake|hc` real execution (M15).
 - Packaging: wheel + sdist with web cockpit and bundled packs as package data, install smoke
   test, Linux + macOS CI, and signed GitHub release workflow.
 

@@ -154,3 +154,26 @@ adapter `adapters/genome_store/` (`FileGenomeStoreAdapter`). Before saving or lo
 overlay must pass SHA-256 verification, the static AST whitelist (`core/learning/genome_ast.py`),
 and an isolated networkless `RLIMIT` subprocess running a 2-pass `PluginConformanceKit` +
 `assert_plugin_effects_pure` over deeply frozen synthetic contexts.
+
+## 3-Tier Frozen Meta-Verifier & `anchors_core_v1` (M15)
+
+`core/learning/meta_bench.py` (`MetaBenchPortfolio`) and `core/daemon/bench.py` organize
+offline verification into three explicit tiers:
+
+1. **Tier 1 (`forks`):** Archived failed/stalled/escalated runs under
+   `$SWARMH_LEARNING_HOME/bundles/<run_id>/`, restored via `ForkService` (`run_fork_bench`) to
+   compare incumbent vs. candidate genomes counterfactually.
+2. **Tier 2 (`anchors`):** Shipped in-repo `anchors_core_v1` (`src/swarmh/assets/anchors/anchors_core_v1/`)
+   plus any suites installed under `$SWARMH_LEARNING_HOME/suites/anchors/`. `anchors_core_v1`
+   contains 5 compact git-repo tasks (`anchor_bugfix_jsonl`, `anchor_feature_cli_filter`,
+   `anchor_refactor_cycle`, `anchor_perf_dedup`, `anchor_tabular_forecast`) with SHA-256-pinned
+   `eval/` verification scripts under `protected_paths: ["eval/**", "tests/**"]`.
+3. **Tier 3 (`holdouts`):** Quarantined suites under `$SWARMH_LEARNING_HOME/suites/holdouts/`
+   (`quarantined: true`). Holdout task aims, paths, verifier checks, and run details are strictly
+   redacted from `swarm_agent` and `operator` wire calls (`rsi.portfolio`, `ledger.query`,
+   `runs.list`, `run.snapshot`, `events.read`, `run.replay`).
+
+`swarmh bench anchors_core_v1 --session fake|hc --seeds 0` executes every task inside a fresh git
+repo scored strictly by `DeterministicVerifierAdapter` (`eval:deterministic`), supporting both
+fast deterministic fake execution (`--session fake`) and real `hc` agents (`--session hc`) with
+per-trial wall-clock and cost budgets.
