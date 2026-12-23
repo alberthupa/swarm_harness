@@ -32,10 +32,14 @@ from swarmh.core.kernel import CommandBus
 from swarmh.core.learning import (
     DistillationReport,
     DistillerConfig,
+    GenomeLifecycleManager,
+    LiveDriftConfig,
     PriorRetriever,
     RetrievalConfig,
     RunRegistry,
     TrajectoryDistiller,
+    check_environment_drift,
+    check_live_performance_drift,
     export_ledger,
     redact_ledger_rows_for_actor,
 )
@@ -45,6 +49,7 @@ from swarmh.core.learning import (
 class LearningConfig:
     distiller: DistillerConfig = field(default_factory=DistillerConfig)
     retrieval: RetrievalConfig = field(default_factory=RetrievalConfig)
+    live_drift: LiveDriftConfig = field(default_factory=LiveDriftConfig)
     auto_ingest: bool = True
 
 
@@ -78,6 +83,7 @@ class LearningService:
         )
         self._distiller = TrajectoryDistiller(ledger, self._config.distiller)
         self._retriever = PriorRetriever(ledger, self._config.retrieval)
+        self._lifecycle = GenomeLifecycleManager(ledger)
         self._lock = threading.Lock()
         self.last_error: str | None = None
         self.ingested: list[str] = []
@@ -101,6 +107,30 @@ class LearningService:
     def registry(self) -> RunRegistry:
         return self._registry
 
+    @property
+    def lifecycle(self) -> GenomeLifecycleManager:
+        return self._lifecycle
+
+    def check_environment_drift(
+        self,
+        *,
+        active_harnesses: Mapping[str, str],
+        active_models: Sequence[str] = (),
+        active_environment_fingerprint: str | None = None,
+        task_category: str | None = None,
+    ) -> int:
+        """Demote any `promoted_default` genome whose harness/model stamp drifted -> `canary`."""
+        with self._lock:
+            transitions = check_environment_drift(
+                self._ledger,
+                self._lifecycle,
+                active_harnesses=active_harnesses,
+                active_models=active_models,
+                active_environment_fingerprint=active_environment_fingerprint,
+                task_category=task_category,
+            )
+            return len(transitions)
+
     def close(self) -> None:
         if self._unsubscribe is not None:
             self._unsubscribe()
@@ -117,13 +147,22 @@ class LearningService:
             self.last_error = f"ingest {event.run_id}: {type(exc).__name__}: {exc}"
 
     def ingest(self, run_id: RunId) -> DistillationReport | None:
-        """Ingest one finished run and re-distill its category."""
+        """Ingest one finished run, re-distill its category, and check live genome drift."""
         with self._lock:
             entry = self._registry.ingest(run_id)
             if entry is None:
                 return None
             self.ingested.append(entry.run_id)
-            return self._distiller.distill(entry.run.task_category)
+            report = self._distiller.distill(entry.run.task_category)
+            if entry.run.genome_id:
+                check_live_performance_drift(
+                    self._ledger,
+                    self._lifecycle,
+                    genome_id=entry.run.genome_id,
+                    task_category=entry.run.task_category,
+                    config=self._config.live_drift,
+                )
+            return report
 
     def rebuild(self) -> dict[str, Any]:
         """Re-ingest every finished run from the event store, then distill every category."""

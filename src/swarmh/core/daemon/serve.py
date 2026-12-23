@@ -554,6 +554,8 @@ class LocalSwarmd:
             probe_preflight=(session != "fake"),
         )
         learning = self.daemon.learning
+        if learning is not None:
+            self._check_active_environment_drift()
         extensions = (
             {
                 name: ExtensionMethod(
@@ -634,8 +636,19 @@ class LocalSwarmd:
             return {"task_category": "general", "items": [], "explore": False}
         return learning.advise_preview(params)
 
+    def _check_active_environment_drift(self) -> int:
+        learning = self.daemon.learning
+        if learning is None:
+            return 0
+        harnesses: dict[str, str] = {}
+        for hid, drv in self._drivers.items():
+            desc = drv.capability_descriptor()
+            harnesses[hid] = desc.harness_version
+        return learning.check_environment_drift(active_harnesses=harnesses)
+
     def _plan_run(self, params: Mapping[str, Any]) -> dict[str, Any]:
         """Resolve a run launch and list what this daemon can launch (plugins, harnesses)."""
+        self._check_active_environment_drift()
         registry = self.daemon.plugin_registry
         intake_mode = str(params.get("intake_mode") or "fast").strip().lower()
         raw_run_id = str(params.get("run_id") or "<run-id>")

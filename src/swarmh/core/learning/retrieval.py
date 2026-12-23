@@ -27,6 +27,7 @@ from dataclasses import dataclass
 from swarmh.core.domain import (
     ADVICE_DEFAULT,
     ADVICE_PROPOSAL,
+    BUILTIN_DEFAULT_GENOME_ID,
     START_CONTEXT,
     AdviceItem,
     AdviceRequest,
@@ -36,12 +37,14 @@ from swarmh.core.domain import (
     PriorRow,
     parse_transition_signature,
 )
+from swarmh.core.learning.lifecycle import GenomeLifecycleManager
 from swarmh.core.learning.taxonomy import resolve_category
 
 
 @dataclass(frozen=True, slots=True)
 class RetrievalConfig:
     exploration_rate: float = 0.1
+    canary_rate: float = 0.15
     top_k_priors: int = 3
     top_k_lessons: int = 3
     min_support: int = 2
@@ -51,9 +54,23 @@ class RetrievalConfig:
         if not 0.0 <= self.exploration_rate <= 1.0:
             msg = "exploration_rate must be within [0, 1]"
             raise ValueError(msg)
+        if not 0.0 <= self.canary_rate <= 1.0:
+            msg = "canary_rate must be within [0, 1]"
+            raise ValueError(msg)
         if self.top_k_priors < 0 or self.top_k_lessons < 0:
             msg = "top_k values must be >= 0"
             raise ValueError(msg)
+
+
+@dataclass(frozen=True, slots=True)
+class GenomeRouteDecision:
+    """Deterministic intake routing decision (`canary` | `explore` | `default` | `fallback`)."""
+
+    mode: str
+    genome_id: str
+    stage: str
+    task_category: str
+    draw: float
 
 
 def exploration_draw(seed: int, run_id: str) -> float:
@@ -191,8 +208,54 @@ class PriorRetriever:
             ledger_runs=ledger_runs,
         )
 
+    def route_genome(self, request: AdviceRequest) -> GenomeRouteDecision:
+        """Route a live run deterministically to `canary`, `explore`, `default`, or baseline."""
+        cfg = self._config
+        category = resolve_category(explicit=request.task_category, aim=request.aim)
+        draw = exploration_draw(request.seed, str(request.run_id))
+        active = GenomeLifecycleManager(self._ledger).active_routing(category)
+
+        if active.canary is not None and draw < cfg.canary_rate:
+            return GenomeRouteDecision(
+                mode="canary",
+                genome_id=active.canary.genome_id,
+                stage=active.canary.stage,
+                task_category=category,
+                draw=round(draw, 12),
+            )
+        canary_band = cfg.canary_rate if active.canary is not None else 0.0
+        if draw < canary_band + cfg.exploration_rate:
+            fallback_id = (
+                active.promoted_default.genome_id
+                if active.promoted_default is not None
+                else BUILTIN_DEFAULT_GENOME_ID
+            )
+            return GenomeRouteDecision(
+                mode="explore",
+                genome_id=fallback_id,
+                stage="explore",
+                task_category=category,
+                draw=round(draw, 12),
+            )
+        if active.promoted_default is not None:
+            return GenomeRouteDecision(
+                mode="default",
+                genome_id=active.promoted_default.genome_id,
+                stage=active.promoted_default.stage,
+                task_category=category,
+                draw=round(draw, 12),
+            )
+        return GenomeRouteDecision(
+            mode="fallback",
+            genome_id=BUILTIN_DEFAULT_GENOME_ID,
+            stage="builtin_default",
+            task_category=category,
+            draw=round(draw, 12),
+        )
+
 
 __all__ = [
+    "GenomeRouteDecision",
     "PriorRetriever",
     "RetrievalConfig",
     "exploration_draw",
