@@ -130,5 +130,27 @@ A suite (JSON) contains:
 - `exploration_rate`;
 - `min_improvement`.
 
-See `src/swarm_harness/presets/bench_*.json`. Output: `bench.json` (suite, records,
+See `src/swarmh/presets/bench_*.json`. Output: `bench.json` (suite, records,
 comparison, promotions), `records.csv`, and the bench's own `store/` and `ledger.db`.
+
+## 6-Layer `SwarmGenome` & Option-B Sandboxed Overlays (M14, ADR 0026)
+
+Every RSI-evolvable aspect of a swarm run is encoded in one immutable, content-addressed
+`SwarmGenome` (`genome:<sha256[:16]>`, baseline `genome:builtin_default_v1` in
+`core/domain/genome.py`):
+
+| Layer | Key | Runtime Materialization |
+| --- | --- | --- |
+| **1. Trajectories** | `1_trajectories` | Opening `(topology, interaction, decision)` + context-conditioned transitions compiled into `PolicyRule`s in `RuleTableControlPolicy` / `HybridControlPolicy`. |
+| **2. Roster & Workspaces** | `2_roster` | Multi-slot roster (`role`, `harness`, `model`, `effort`, `permission_profile`, `fallbacks`) + `workspace_mode: "isolated_forest"` auto-initializing git forest and per-agent isolated worktrees in `ObjectiveManager`. |
+| **3. Reflexes** | `3_reflexes` | `control_policy`, `control_policy_config`, and per-run `diagnostic_configs` isolated by `run_id` in `DiagnosticEngine`. |
+| **4. Surface** | `4_surface` | `pack_ids` in `LocalSwarmd`, subtractive `tool_denylist` (`permitted - denylist`) in `McpMapping.tools_for`, and `brief_overrides` + `nudge_template` in `InteractionProtocolEngine.brief_for`. |
+| **5. Intake Routing** | `5_intake_routing` | Deterministic multi-signal category scoring (`core/learning/taxonomy.py`: keywords + genome `category_cues` + optional repo extension histogram) and bounded `exploration_rate`. |
+| **6. Early Pruning** | `6_early_pruning` | Pure `EarlyPruningPolicy` (`plugins/policy/pruning.py`) proposing `pairing.replace` or `escalate` on checkpoint cost-without-lift or phase-2 score floor breaches. |
+
+Optional **Option-B pure Python plugin overlays** (`code_overlays.plugins`, never
+`PluginKind.EVALUATOR`) are stored under `$SWARMH_LEARNING_HOME/genomes/<genome_id>/` by leaf
+adapter `adapters/genome_store/` (`FileGenomeStoreAdapter`). Before saving or loading, every
+overlay must pass SHA-256 verification, the static AST whitelist (`core/learning/genome_ast.py`),
+and an isolated networkless `RLIMIT` subprocess running a 2-pass `PluginConformanceKit` +
+`assert_plugin_effects_pure` over deeply frozen synthetic contexts.

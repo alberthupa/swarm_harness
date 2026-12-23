@@ -116,3 +116,16 @@ When `decision: agentic_subrun` is selected without a custom `decision_config`, 
 | **warning** | `argument_based_without_argumentation` | `argument_based` without `deliberation` / `adversarial_reasoning` | Allowed with reminder that agents must post `topic=argument` posts. |
 | **warning** | `weighted_missing_weights` | `weighted` without `decision_config.weights` | Allowed (all voters default to weight 1.0). |
 | **warning** | `none_decision_with_policy` | `decision: none` under `rule_table` | Allowed; preserves all candidates without selecting a winner. |
+
+---
+
+## Packaging Dimensions as a 6-Layer `SwarmGenome` (M14)
+
+Multi-phase trajectories, multi-slot rosters (`workspace_mode: shared | isolated_forest`),
+control policy + per-run diagnostic configs, surface packs/denylists/brief overrides, intake
+category cues, and Layer 6 early-pruning thresholds can be bundled into a single content-addressed
+`SwarmGenome` (`core/domain/genome.py`, ADR 0026). `SwarmGenome.validate_genome_compatibility`
+enforces the same dimension compatibility matrix above (including rejecting `isolated` paired with
+peer-dependent interactions, `blackboard_collaboration` on `isolated`/`singleton`, `singleton`
+with >1 slot, and any `PluginKind.EVALUATOR` code overlay) and compiles cleanly via
+`to_config_propose_params()` into schema-valid `config.propose` payloads.

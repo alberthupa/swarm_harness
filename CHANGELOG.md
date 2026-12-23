@@ -58,6 +58,20 @@ First public release. Full notes: [docs/releases/v0.1.0.md](docs/releases/v0.1.0
   `openrouter/~deepseek/deepseek-flash-latest` on preflight/spawn failure or provider limits,
   using the bundled `front_concierge` pack and `swarmh-front-mcp` operator stdio MCP server
   (M13, ADR 0025).
+- Content-addressed 6-layer `SwarmGenome` domain contract (`core/domain/genome.py`,
+  `genome:builtin_default_v1`) with full runtime materialization across all 6 layers: Layer 1
+  context-conditioned transitions (`compile_genome_transition_rules`), Layer 2
+  `workspace_mode: "isolated_forest"` auto-init/isolate + multi-slot roster, Layer 3 per-run
+  `run_id`-isolated `diagnostic_configs` in `DiagnosticEngine`, Layer 4 `brief_overrides`,
+  `nudge_template`, `pack_ids`, and strictly subtractive `tool_denylist` in `McpMapping`,
+  Layer 5 multi-signal deterministic taxonomy scoring (`score_task_categories`), and Layer 6
+  pure `EarlyPruningPolicy` (`plugins/policy/pruning.py`) (M14, ADR 0026).
+- Option-B sandboxed pure Python plugin overlays (`core/domain/genome_ast.py`,
+  `core/learning/genome_ast.py`, leaf adapter `adapters/genome_store/`): static AST whitelist
+  (forbidding non-whitelisted imports, dunder attribute escapes, unsafe builtins, AST bombs,
+  and `PluginKind.EVALUATOR`), SHA-256 tamper detection, and isolated networkless `RLIMIT`
+  subprocess certification running 2-pass `PluginConformanceKit` + `assert_plugin_effects_pure`
+  before loading certified overlays into `PluginRegistry` (M14, ADR 0026).
 - Packaging: wheel + sdist with web cockpit and bundled packs as package data, install smoke
   test, Linux + macOS CI, and signed GitHub release workflow.
 
