@@ -12,10 +12,10 @@ shared `SurfaceRenderer`, and the pulled `agent.brief` phase contract.
 | Role | Owner | Module(s) |
 | --- | --- | --- |
 | **Projection** (what an agent may call) | Kernel + API | `core/domain/registry.py` (`tool_name`), `core/kernel/bus.py` (`CommandBus.authorize_spec`), `core/api/mcp.py` (`McpMapping.tools_for`) |
-| **Selection** (which servers + guidance a run gets) | Surface adapter + Daemon | `adapters/surface/packs.py` (`PackStore`), `assets/packs/participant/`, `core/daemon/serve.py` (`_build_agent_surface`) |
+| **Selection** (which servers + guidance a run gets) | Surface adapter + Daemon | `adapters/surface/packs.py` (`PackStore`), `assets/packs/{participant,front_concierge}/`, `core/daemon/{serve,front}.py` (`_build_agent_surface`, `FrontAgentService`) |
 | **Rendering** (how a harness receives it) | Surface adapter + Harness drivers | `core/domain/surface.py`, `adapters/surface/renderer.py` (`SurfaceRenderer`), `adapters/harness_*/driver.py` |
 | **Phase contract** (what the protocol expects now) | Execution plane + Plugins | `plugins/interaction/*` (`brief_for`), `core/planes/execution/interaction_engine.py`, `core/daemon/serve.py` (`agent.brief`) |
-| **Agent transport** (stdio MCP bridge) | Client | `clients/agent_tool/mcp_server.py` (`swarmh-mcp`) |
+| **Agent & Front transport** (stdio MCP bridges) | Client | `clients/agent_tool/mcp_server.py` (`swarmh-mcp`), `clients/operator/mcp_server.py` (`swarmh-front-mcp`) |
 | **Verification** (live MCP probe) | Surface adapter + CLI | `adapters/surface/probe_mcp.py`, `adapters/surface/doctor.py`, `clients/cli/main.py` (`swarmh doctor --surface`) |
 
 ---
@@ -78,8 +78,15 @@ sequenceDiagram
   `SurfaceRenderer.render()` actually materialized MCP server configuration into `argv_extra`,
   `env_extra`, or `files`. Harnesses without MCP (`pi`) always record `mcp_enabled=False`.
 - **No repo or global config mutation:** `SurfaceRenderer` only writes inside
-  `$SWARMH_STATE_DIR/runs/<run_id>/agents/<agent_id>/surface/` (`0700` dir, `0600` files) and
-  `teardown_trust()` removes that directory on agent stop/kill.
+  `$SWARMH_STATE_DIR/runs/<run_id>/agents/<agent_id>/surface/` (or `$SWARMH_STATE_DIR/front/surface/`
+  for the `hc`-hosted Front Agent) with `0700` dir / `0600` files, and `teardown_trust()` /
+  `FrontAgentService.stop()` removes that directory on stop/kill.
+- **Front Agent surface isolation & `AgyHarnessDriver` Neon resolution (M13, ADR 0025):**
+  `FrontAgentService` builds an isolated surface from the bundled `front_concierge` pack
+  (`include_default_participant=False`) wiring `swarmh-front-mcp` strictly with
+  `SWARMH_AUTH_FILE=operator.token` (never `user.token`). `AgyHarnessDriver` maps
+  `model="neon"` + `effort` onto the live `agy` Neon model IDs (`gemini-4-neon-low`,
+  `gemini-4-neon-medium`, `gemini-4-neon-high`, `gemini-4-neon-xhigh`) and passes `--effort`.
 - **No secrets in logs or projections:** `McpServerSpec.to_metadata_dict()` and `PackRecord` emit
   only `env_keys`, `env_vars`, and `header_keys` — never secret values.
 - **Turn-gated delivery coalescing:** `HcSessionAdapter._drain_queued_sends()` merges queued

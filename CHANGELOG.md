@@ -47,6 +47,17 @@ First public release. Full notes: [docs/releases/v0.1.0.md](docs/releases/v0.1.0
   `swarmh telemetry status|enable|disable|flush`, `swarmhd --neon-sync on|off`) with durable
   outbox cursor replay, password redaction, and a hard zero-network guarantee when disabled
   (M12, ADR 0024).
+- Live dual-mode RSI intake (`--intake fast|agent|off`, default `fast`): automatic
+  `rsi.advice.recorded` on `run.create` (unless `metadata.rsi=false`), read-only
+  `intake.advise`, Mode-A promoted-default adoption strictly on unset fields with per-field
+  source attribution (`[user]`, `[rsi:default]`, `[rsi:canary]`, `[fallback]`) in `swarmh start`
+  and the Web Cockpit *New Run* preview (M13, ADR 0025).
+- `hc`-hosted Front Agent (`core/daemon/front.py`, `front.{ensure,status,send,read,stop}`,
+  `swarmh front`, Web Cockpit slide-over **Front Agent** chat drawer) running `agy` Neon
+  Medium by default with automatic fallback to `opencode`
+  `openrouter/~deepseek/deepseek-flash-latest` on preflight/spawn failure or provider limits,
+  using the bundled `front_concierge` pack and `swarmh-front-mcp` operator stdio MCP server
+  (M13, ADR 0025).
 - Packaging: wheel + sdist with web cockpit and bundled packs as package data, install smoke
   test, Linux + macOS CI, and signed GitHub release workflow.
 
@@ -57,6 +68,10 @@ First public release. Full notes: [docs/releases/v0.1.0.md](docs/releases/v0.1.0
   `clients/cli/config.py`) and is exposed read-only via `run.plan`.
 - After a daemon restart, `swarmhd` terminates (outcome `aborted`) runs none of whose agent
   sessions survived (`run.abandon`), instead of leaving them `running`.
+- `AgyHarnessDriver` resolves `model="neon"` according to requested effort tier
+  (`gemini-4-neon-{low,medium,high,xhigh}`) alongside `--effort`.
+- `AuthorityGuard` now rejects `lock.clear` by non-user actors whenever the target dimension
+  is locked (`dimension_locked`), preventing non-user lock-clearing bypasses.
 - `swarmh-mcp` hides `tree_*` and workspace-requiring `workspace_*` tools on runs without an
   initialized git-forest workspace.
 

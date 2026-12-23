@@ -3,7 +3,8 @@
 How the code realizes arch_summary §14 (clients and interfaces) and the approval half of §8.4.
 Decisions: [ADR 0016](../adr/0016-approval-gates-execution-timeout-and-per-run-overrides.md),
 [ADR 0017](../adr/0017-control-wire-protocol-and-client-boundary.md),
-[ADR 0021](../adr/0021-loopback-web-endpoint-and-web-cockpit.md) (web endpoint + web cockpit).
+[ADR 0021](../adr/0021-loopback-web-endpoint-and-web-cockpit.md) (web endpoint + web cockpit),
+[ADR 0025](../adr/0025-front-agent-and-dual-mode-rsi-intake.md) (dual-mode RSI intake + Front Agent).
 
 ```text
  swarm (CLI)   cockpit TUI   operator (CLI / MCP stdio)        web cockpit (browser SPA)
@@ -27,8 +28,8 @@ Decisions: [ADR 0016](../adr/0016-approval-gates-execution-timeout-and-per-run-o
 | Module | Role |
 | --- | --- |
 | `sdk/wire.py` | Frame codec (4-byte length + JSON), JSON-RPC helpers, error codes. |
-| `sdk/client.py` | `SwarmClient`: `hello`, `describe_registry`, `submit`, `validate`, `runs`, `plan_start`, `snapshot`, `replay`, `timeline`, `read_events`, `subscribe`, `unsubscribe`. |
-| `sdk/run_config.py` | Launch resolver shared by `swarm start` and `run.plan`: defaults → config file text → overrides; builds the `config.propose` parameters and agent prompts. |
+| `sdk/client.py` | `SwarmClient`: `hello`, `describe_registry`, `submit`, `validate`, `runs`, `plan_start`, `intake_advise`, `snapshot`, `replay`, `timeline`, `read_events`, `subscribe`, `unsubscribe`, `front_{ensure,status,send,read,stop}`, `telemetry_{status,configure,flush}`. |
+| `sdk/run_config.py` | Launch resolver shared by `swarm start` and `run.plan`: defaults → RSI promoted defaults/canary (Mode A `fast`, only on unset fields) → config file text → user overrides; emits `field_sources` attribution (`user`, `rsi:default`, `rsi:canary`, `fallback`), builds `config.propose` parameters (`rsi_adoptions`) and agent prompts. |
 | `sdk/surface.py` + `registry_surface.json` | Generated registry export; help text, value coercion. |
 | `core/api/gateway.py` | `ControlGateway`: methods, token -> actor binding, subscriptions. |
 | `core/api/mcp.py` | Registry -> MCP tools; `tools/call` -> `ControlGateway.submit`. |
@@ -37,11 +38,12 @@ Decisions: [ADR 0016](../adr/0016-approval-gates-execution-timeout-and-per-run-o
 | `sdk/ws_transport.py` | `WebSocketTransport`: `SwarmClient.connect_websocket` (same messages). |
 | `adapters/control_websocket/` | Loopback HTTP/WebSocket server: `/rpc` + the static web cockpit, Host/Origin checks, CSP, `web.json`. |
 | `clients/web/static/` | The web cockpit: `index.html`, `app.js`, `style.css` (static, no build). |
-| `core/daemon/serve.py` | `LocalSwarmd` composition + `python -m swarm_harness.core.daemon`. |
+| `core/daemon/serve.py` | `LocalSwarmd` composition + `python -m swarmh.core.daemon`. |
+| `core/daemon/front.py` | `FrontAgentService`: `hc`-hosted operator-scoped Front Agent (`agy` Neon Medium primary, automatic fallback to `opencode` DeepSeek Flash) with isolated `<state_dir>/front/surface/`. |
 | `core/kernel/approvals.py` | `ApprovalGate`: supervised auto-approve timers, resume after restart. |
-| `clients/cli/` | `swarm`: one subcommand per primitive + `new/start/runs/events/snapshot/approvals/help/tui/web/operator/replay/fork/ledger/bench/daemon`. `clients/cli/config.py` re-exports `sdk/run_config.py`. |
+| `clients/cli/` | `swarmh`: one subcommand per primitive + `new/start/front/telemetry/runs/events/snapshot/approvals/help/tui/web/operator/replay/fork/ledger/bench/pack/doctor/daemon`. `clients/cli/config.py` re-exports `sdk/run_config.py`. |
 | `clients/tui/` | `CockpitViewModel`, pure `render`, `palette`, `Cockpit` controller + curses loop. |
-| `clients/operator/` | `RuleTranslator`, `OperatorAgent` (preview/execute), `OperatorMcpServer`. |
+| `clients/operator/` | `RuleTranslator`, `OperatorAgent` (preview/execute), `OperatorMcpServer` (`swarmh-front-mcp` concierge + preview/confirm stdio MCP server). |
 | `clients/launcher.py` | The only client module that starts processes (swarmd, `hc attach`, the browser). |
 
 ## Methods
@@ -53,7 +55,13 @@ Decisions: [ADR 0016](../adr/0016-approval-gates-execution-timeout-and-per-run-o
 | `command.validate {envelope}` | yes | `{valid, envelope?, error?, message?}` — no state touched |
 | `command.submit {envelope}` | yes | bus reply `{status, command_id, events, reason, error_code, result, replayed}` |
 | `runs.list` | yes | `{runs: [{run_id, status, aim, working_dir, approval_mode, last_seq, pending_approvals}]}` |
-| `run.plan {run_id?, aim?, working_dir?, config_text?, overrides?}` | yes | `{run_id, statement, working_dir, permission_profile, config, choices}`: the launch `swarm start` would submit, resolved by `sdk/run_config.py` (defaults → `swarm.yaml`/`swarm.json` text → overrides named like the `swarm start` flags). `config` is the `config.propose` parameter set; `choices` lists this daemon's harnesses, plugins, evaluators and its default working directory. Read-only: no run is read or changed. Registered by the composition root as a gateway extension; the web cockpit's launch form uses it |
+| `run.plan {run_id?, aim?, working_dir?, config_text?, intake_mode?, overrides?}` | yes | `{run_id, statement, working_dir, permission_profile, intake_mode, field_sources, rsi_adoptions, rsi_advice, config, choices}`: the launch `swarmh start` would submit, resolved by `sdk/run_config.py` (defaults → Mode-A RSI defaults on unset fields when `intake_mode="fast"` → `swarm.yaml`/`swarm.json` text → overrides). Read-only: no run is read or changed. |
+| `intake.advise {aim, working_dir?, run_id?, task_category?}` | yes | Read-only RSI intake advice snapshot from the global ledger for the given aim/category (`{task_category, advice}`). |
+| `front.ensure {harness?, model?, effort?, run_id?, working_dir?, restart?}` | user | Ensures the `hc`-hosted Front Agent session is running (primary `agy` Neon Medium, automatic fallback to `opencode` DeepSeek Flash) and returns its status. |
+| `front.status` | yes | Current Front Agent session state, active pairing, fallback flag/reason, focus run, attach command, and recent chat history. |
+| `front.send {text, run_id?}` | user | Sends a prompt turn to the Front Agent (auto-starting or failing over on provider limit if needed). |
+| `front.read {lines?}` | yes | Returns recent session output tail, recorded messages, and current Front Agent status. |
+| `front.stop` | user | Stops the Front Agent session, tears down trust, and removes `<state_dir>/front/surface/`. |
 | `run.snapshot {run_id}` | yes | `{run_id, snapshot_seq, projections}` |
 | `events.read {run_id, after_seq, limit<=1000}` | yes | `{events, last_seq}` |
 | `run.replay {run_id, at_seq?}` | yes | `{run_id, at_seq, last_seq, event, changed, projections}`: the run folded from its log up to `at_seq` (M9, arch §13.4); read-only, no LLM |
@@ -108,9 +116,10 @@ Each opened run is a tab with seven views
 over the same snapshot (overview with approve/deny, results, control plane, blackboard, foldable
 event log, agents, and a palette generated from `registry.describe` with a `command.validate`
 preview) and a replay scrubber (`run.timeline` / `run.replay`) that moves all of them. Without a
-run it shows the **New run** form, which resolves the launch with `run.plan` and then submits the
-`swarm new` + `swarm start` sequence (`run.create`, `objective.propose`, `config.propose`, the
-two approvals) through `command.submit`. Pause / resume / stop are `run.pause`, `run.resume` and
+run it shows the **New run** form, which resolves the launch with `run.plan` (displaying per-field
+source attribution tags `[user]`, `[rsi:default]`, `[rsi:canary]`, `[fallback]`) and then submits the
+`swarmh new` + `swarmh start` sequence (`run.create`, `objective.propose`, `config.propose`, the
+two approvals) through `command.submit`. A slide-over **Front Agent** drawer (`front.{ensure,status,send,read,stop}`) lets the user chat with the `hc`-hosted operator concierge directly from the browser using pure DOM builders under the same strict CSP (zero `innerHTML`). Pause / resume / stop are `run.pause`, `run.resume` and
 `run.terminate` envelopes. The page names only those primitives, the two approval ones and
 `agent.heartbeat` (to hide health ticks); anything else goes through the palette. The arch guard
 `tests/arch/test_web_client.py` pins that list and the methods the page may call. It coalesces snapshot refreshes (at most one per 250 ms) and on a
