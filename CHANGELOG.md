@@ -116,6 +116,12 @@ First public release. Full notes: [docs/releases/v0.1.0.md](docs/releases/v0.1.0
   `Promoted Default` / `Canary` genomes per category with environment stamps and rollback
   action, 5D Pareto frontier table, registered genomes, and negative-memory verdict history
   (M17).
+- Interactive Architecture Explorer RSI parity (`docs/guides/swarm-explorer.html#architecture`)
+  with `RSI-evolvable` / `Frozen` / `Outside RSI` badges and up-to-date M12–M18 module & test
+  maps, enforced by executable documentation drift guard
+  `tests/arch/test_explorer_doc_paths_exist.py`, plus expanded fresh-venv wheel smoke testing
+  across `swarmh`, `swarmhd`, `swarmh-mcp`, `swarmh-front-mcp`, `swarmh telemetry status`,
+  `swarmh rsi cycle --session fake`, and Mode-A `swarmh start --intake fast` (M18).
 - Packaging: wheel + sdist with web cockpit and bundled packs as package data, install smoke
   test, Linux + macOS CI, and signed GitHub release workflow.
 

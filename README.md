@@ -30,16 +30,26 @@ Open source (Apache-2.0). Linux and macOS; Windows via WSL 2.
 - **Deterministic verifier & truth-wins firewall:** Clean-room, snapshot-pinned verification
   checks (`file`, `json`, `csv`, `markdown`, `text`, `script.run`) with mid-run progress
   checkpoints and authoritative decision gating.
-- **Replay, fork, and learn:** Scrub any run to any sequence number, fork counterfactual
-  branches from a past sequence, and benchmark policies reproducibly with `swarmh bench`.
+- **Replay, fork, and closed-loop RSI:** Scrub any run to any sequence number, auto-snapshot
+  landmark git bundles into the global XDG learning home (`~/.local/share/swarmh/`), evolve
+  6-layer `SwarmGenome` configurations (plus sandboxed pure Python Option-B overlays), verify
+  candidates across a 3-tier Frozen Meta-Verifier (`forks`, `anchors_core_v1`, quarantined
+  `holdouts`) with 5D Pareto + paired bootstrap gating, 4-stage promotion, and automatic version
+  / live performance drift expiration (`swarmh rsi`, `swarmh bench`).
+- **Live dual-mode RSI intake & `hc` Front Agent:** `swarmh start --intake fast|agent|off`
+  applies promoted defaults to unset fields with provenance tags or hands setup and monitoring
+  to an operator-scoped `hc`-hosted Front Agent (`swarmh front`, `swarmh-front-mcp`).
+- **Switchable zero-dependency Neon telemetry:** Off by default with zero outbound network
+  calls; opt in globally via `swarmh telemetry enable` with `~/.config/swarmh/.env`.
 - **Three sibling clients over one JSON-RPC API:** `swarmh` CLI, terminal cockpit (`swarmh tui`),
-  and loopback web cockpit (`swarmh web`).
+  and loopback web cockpit (`swarmh web`, including the **Front Agent** drawer and **RSI
+  Frontier** view).
 
 ---
 
 ## Quickstart
 
-Install `swarmh`, `swarmhd`, and `swarmh-mcp` using [`uv`](https://docs.astral.sh/uv/):
+Install `swarmh`, `swarmhd`, `swarmh-mcp`, and `swarmh-front-mcp` using [`uv`](https://docs.astral.sh/uv/):
 
 ```bash
 uv tool install "git+https://github.com/alberthupa/swarm_harness"
