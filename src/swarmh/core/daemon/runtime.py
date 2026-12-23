@@ -14,6 +14,7 @@ from swarmh.core.domain import (
     Clock,
     EffectDispatcher,
     EvaluatorPort,
+    Event,
     GenomeStorePort,
     HarnessDriverPort,
     HealthCheckerPort,
@@ -262,6 +263,9 @@ class SwarmDaemon:
         recover_runs: bool = True,
         abandon_orphaned_runs: bool = False,
         workspace: WorkspacePort | None = None,
+        bundle_archiver: Callable[[RunId, str, Sequence[Event], Mapping[str, Any]], Any]
+        | None = None,
+        bundle_resolver: Callable[[RunId, str], str] | None = None,
         diagnostic_configs: Mapping[str, Mapping[str, Any]] | None = None,
         ledger: LedgerPort | None = None,
         genome_store: GenomeStorePort | None = None,
@@ -273,6 +277,7 @@ class SwarmDaemon:
     ) -> None:
         self._storage = storage
         self._genome_store = genome_store
+        self._bundle_resolver = bundle_resolver
         # Preflight is on when the daemon is given health checkers, unless explicitly set.
         self._preflight = (
             bool(health_checkers) if require_preflight is None else bool(require_preflight)
@@ -335,6 +340,7 @@ class SwarmDaemon:
                 workspace,
                 scheduler=self._scheduler,
                 respawn_planner=self._agent_manager.plan_respawn,
+                bundle_archiver=bundle_archiver,
             )
             if workspace is not None
             else None
@@ -566,8 +572,13 @@ class SwarmDaemon:
         self, parent: RunId, child: RunId, at_seq: int, bundle_path: str
     ) -> list[dict[str, Any]]:
         assert self._workspace_manager is not None
+        effective_bundle = (
+            self._bundle_resolver(parent, bundle_path)
+            if self._bundle_resolver is not None
+            else bundle_path
+        )
         trees = self._workspace_manager.restore_forest(
-            parent, at_seq=at_seq, bundle_path=bundle_path, target_run_id=child
+            parent, at_seq=at_seq, bundle_path=effective_bundle, target_run_id=child
         )
         return [t.to_dict() for t in trees]
 

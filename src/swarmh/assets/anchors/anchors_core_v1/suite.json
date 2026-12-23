@@ -1,0 +1,13 @@
+{
+  "quarantined": false,
+  "suite_id": "anchors_core_v1",
+  "tasks": [
+    "anchor_bugfix_jsonl",
+    "anchor_feature_cli_filter",
+    "anchor_refactor_cycle",
+    "anchor_perf_dedup",
+    "anchor_tabular_forecast"
+  ],
+  "tier": "anchors",
+  "version": 1
+}

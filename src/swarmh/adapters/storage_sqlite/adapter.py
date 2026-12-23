@@ -734,4 +734,13 @@ class SqliteStorageAdapter:
             return self._row_to_outcome(row) if row is not None else None
 
 
-__all__ = ["SqliteStorageAdapter"]
+def seed_archived_run_events(
+    storage: SqliteStorageAdapter,
+    run_id: RunId,
+    events: Sequence[Event],
+) -> None:
+    """Seed an isolated bench/replay SQLite store from an archived XDG `events.jsonl` (M15)."""
+    storage.append_events(run_id, events)
+
+
+__all__ = ["SqliteStorageAdapter", "seed_archived_run_events"]

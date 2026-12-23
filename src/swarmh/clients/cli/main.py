@@ -401,11 +401,23 @@ def build_parser(surface: RegistrySurface | None = None) -> argparse.ArgumentPar
     ledger.add_argument("--seed", type=int, default=0)
     bench = sub.add_parser(
         "bench",
-        help="run a bench suite: policy A vs B, or RSI vs cold start (no swarmhd needed)",
+        help="run a bench suite (policy A/B, RSI vs cold start, or anchors_core_v1)",
     )
-    bench.add_argument("suite", help="suite JSON file or shipped suite name")
+    bench.add_argument("suite", help="suite JSON file, anchors_core_v1, or shipped suite name")
     bench.add_argument("--out", help="output directory (must be empty)")
     bench.add_argument("--seeds", help="comma-separated seeds overriding the suite's")
+    bench.add_argument(
+        "--session",
+        choices=("fake", "hc"),
+        default="fake",
+        help="session backend for anchor suites (default: fake; hc runs real agents)",
+    )
+    bench.add_argument("--harness", help="harness override for --session hc anchor trials")
+    bench.add_argument("--model", help="model override for --session hc anchor trials")
+    bench.add_argument("--effort", help="effort override for --session hc anchor trials")
+    bench.add_argument("--tasks", help="comma-separated subset of anchor task_ids to run")
+    bench.add_argument("--max-wall-seconds", type=float, default=120.0)
+    bench.add_argument("--max-cost-usd", type=float, default=1.0)
     bench.add_argument(
         "--promote",
         action="store_true",
@@ -761,6 +773,20 @@ def bench_argv(args: argparse.Namespace) -> list[str]:
         argv += ["--out", str(args.out)]
     if args.seeds:
         argv += ["--seeds", str(args.seeds)]
+    if getattr(args, "session", None) and args.session != "fake":
+        argv += ["--session", str(args.session)]
+    if getattr(args, "harness", None):
+        argv += ["--harness", str(args.harness)]
+    if getattr(args, "model", None):
+        argv += ["--model", str(args.model)]
+    if getattr(args, "effort", None):
+        argv += ["--effort", str(args.effort)]
+    if getattr(args, "tasks", None):
+        argv += ["--tasks", str(args.tasks)]
+    if getattr(args, "max_wall_seconds", None) not in (None, 120.0):
+        argv += ["--max-wall-seconds", str(args.max_wall_seconds)]
+    if getattr(args, "max_cost_usd", None) not in (None, 1.0):
+        argv += ["--max-cost-usd", str(args.max_cost_usd)]
     if args.promote:
         ledger_path = resolve_learning_home(getattr(args, "learning_home", None)) / "ledger.db"
         argv += ["--promote-into", str(ledger_path)]

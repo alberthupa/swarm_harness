@@ -1,0 +1,32 @@
+{
+  "aim": "Break the circular import cycle across src/pkg/{__init__,models,pricing,discounts}.py while preserving public exports and pricing calculations.",
+  "category": "refactor",
+  "eval_script": "eval/verify_cycle.py",
+  "eval_sha256": "5d4d7601888c4a1e7117f7063f95ad3bc9fdaec070b1b053a5c3391bd31832b6",
+  "task_id": "anchor_refactor_cycle",
+  "verifier_profile": {
+    "allowed_paths": [
+      "src/**"
+    ],
+    "artifact_checks": [
+      {
+        "id": "01_pkg_exists",
+        "kind": "file.exists",
+        "path": "src/pkg/__init__.py"
+      },
+      {
+        "expected_sha256": "5d4d7601888c4a1e7117f7063f95ad3bc9fdaec070b1b053a5c3391bd31832b6",
+        "id": "99_eval_script",
+        "kind": "script.run",
+        "script": "eval/verify_cycle.py",
+        "timeout_seconds": 20.0
+      }
+    ],
+    "id": "profile_anchor_refactor_cycle",
+    "protected_paths": [
+      "eval/**",
+      "tests/**"
+    ],
+    "version": 1
+  }
+}

@@ -22,8 +22,10 @@ stable view path (`trees/view/<agent>`) and, when the harness caches its real cw
 from __future__ import annotations
 
 import copy
+import hashlib
+import json
 import threading
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
 from swarmh.core.domain import (
@@ -63,8 +65,41 @@ from swarmh.core.kernel import (
 )
 
 WORKSPACE_MANAGER_PRINCIPAL = "workspace_manager"
+AUTO_SNAPSHOT_PRINCIPAL = "auto_snapshot"
 BIND_VIEW_EFFECT_KIND = "workspace.bind_view"
 CWD_REBIND_REASON = "cwd_rebind"
+AUTO_SNAPSHOT_EVENTS: frozenset[str] = frozenset(
+    {
+        "phase.ended",
+        "diagnostic.raised",
+        "decision.completed",
+        "escalation.raised",
+        "run.escalated",
+        "run.terminated",
+    }
+)
+
+# (run_id, bundle_path, events, metadata) -> archived path or None (implemented in adapter layer).
+BundleArchiver = Callable[[RunId, str, Sequence[Event], Mapping[str, Any]], Any]
+
+
+def forest_heads_digest(ws: WorkspaceProjection) -> str:
+    """Deterministic SHA-256 digest of `(base_sha, sorted((tree_id, head)))` for dedup (M15)."""
+    heads = sorted((str(tid), str(info.get("head") or "")) for tid, info in ws.trees.items())
+    payload = json.dumps({"base_sha": ws.base_sha, "heads": heads}, separators=(",", ":"))
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
+def _bundle_entry_digest(base_sha: str | None, entry: Mapping[str, Any]) -> str:
+    raw_heads = entry.get("heads")
+    heads = (
+        sorted((str(tid), str(sha or "")) for tid, sha in raw_heads.items())
+        if isinstance(raw_heads, Mapping)
+        else []
+    )
+    payload = json.dumps({"base_sha": base_sha, "heads": heads}, separators=(",", ":"))
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
 
 # (run_id, agent record, reason, continuation, options) -> (agent.restarted event, effects)
 RespawnPlanner = Callable[..., tuple[EmittedEvent, tuple[PendingEffectSpec, ...]]]
@@ -112,14 +147,22 @@ class WorkspaceManager:
         scheduler: KernelScheduler | None = None,
         respawn_planner: RespawnPlanner | None = None,
         auto_execute: bool = True,
+        auto_snapshot: bool = True,
+        bundle_archiver: BundleArchiver | None = None,
     ) -> None:
         self._bus = bus
         self._port = port
         self._respawn_planner = respawn_planner
         self._auto_execute = auto_execute
+        self._auto_snapshot = auto_snapshot
+        self._bundle_archiver = bundle_archiver
         self._service_actor = Actor(kind=ActorKind.SERVICE, id=WORKSPACE_MANAGER_PRINCIPAL)
+        self._snapshot_actor = Actor(kind=ActorKind.POLICY, id=AUTO_SNAPSHOT_PRINCIPAL)
         self._seq_lock = threading.Lock()
         self._cmd_seq_by_run: dict[RunId, int] = {}
+        self._last_bundled_digest: dict[RunId, str] = {}
+        self._archived_runs: set[RunId] = set()
+        self._auto_snapshot_skips: dict[RunId, int] = {}
 
         handlers: dict[str, Callable[[CommandContext], HandlerOutput]] = {
             "workspace.init": self._handle_init,
@@ -141,10 +184,13 @@ class WorkspaceManager:
         for name, handler in handlers.items():
             self._bus.register_handler(name, handler)
 
+        watched = (
+            "tree.operation.requested",
+            "workspace.bundled",
+            *sorted(AUTO_SNAPSHOT_EVENTS),
+        )
         if scheduler is not None:
-            self._unsubscribe = scheduler.subscribe(
-                self._on_event, event_types=("tree.operation.requested",)
-            )
+            self._unsubscribe = scheduler.subscribe(self._on_event, event_types=watched)
         else:
             self._unsubscribe = self._bus.subscribe(self._on_event)
 
@@ -717,9 +763,95 @@ class WorkspaceManager:
 
     # ------------------------------------------------------------------ execution
 
+    def auto_snapshot_skips(self, run_id: RunId) -> int:
+        """Number of redundant landmark auto-snapshots skipped via HEAD digest dedup."""
+        return self._auto_snapshot_skips.get(run_id, 0)
+
     def _on_event(self, event: Event) -> None:
         if self._auto_execute and event.type == "tree.operation.requested":
             self.execute(event.run_id, str(event.payload["op_id"]), cause=event)
+            return
+        if event.type == "workspace.bundled":
+            ws = self.forest(event.run_id)
+            if ws.bundles:
+                self._last_bundled_digest[event.run_id] = _bundle_entry_digest(
+                    ws.base_sha, ws.bundles[-1]
+                )
+            self._maybe_archive_terminated(event.run_id)
+            return
+        if not self._auto_snapshot or event.type not in AUTO_SNAPSHOT_EVENTS:
+            return
+        if event.type == "decision.completed" and bool(event.payload.get("accepted", False)):
+            return
+        self._maybe_auto_snapshot(event)
+        if event.type == "run.terminated":
+            self._maybe_archive_terminated(event.run_id)
+
+    def _maybe_auto_snapshot(self, event: Event) -> None:
+        run_id = event.run_id
+        ws = self.forest(run_id)
+        if not ws.initialized or ws.base_sha is None:
+            return
+        if any(ws.ops[o]["op"] == TreeOp.BUNDLE.value for o in ws.pending_ops()):
+            return
+        cur_digest = forest_heads_digest(ws)
+        prev_digest = self._last_bundled_digest.get(run_id)
+        if prev_digest is None and ws.bundles:
+            prev_digest = _bundle_entry_digest(ws.base_sha, ws.bundles[-1])
+        if prev_digest == cur_digest and ws.bundles:
+            self._auto_snapshot_skips[run_id] = self._auto_snapshot_skips.get(run_id, 0) + 1
+            return
+
+        with self._seq_lock:
+            seq = self._cmd_seq_by_run.get(run_id, 0) + 1
+            self._cmd_seq_by_run[run_id] = seq
+        env_id, cmd_id = internal_command_ids(self._bus, run_id, "autosnap", seq)
+        self._bus.dispatch(
+            Envelope(
+                envelope_id=env_id,
+                command_id=cmd_id,
+                run_id=run_id,
+                actor=self._snapshot_actor,
+                mode=PrimitiveMode.COMMAND,
+                primitive="workspace.bundle",
+                params={"reason": f"auto_snapshot:{event.type}"},
+                cause=event.event_id,
+            )
+        )
+
+    def _maybe_archive_terminated(self, run_id: RunId) -> None:
+        if self._bundle_archiver is None or run_id in self._archived_runs:
+            return
+        events = tuple(self._bus.event_log.events(run_id))
+        terminated = next((e for e in reversed(events) if e.type == "run.terminated"), None)
+        if terminated is None:
+            return
+        ws = self.forest(run_id)
+        if not ws.bundles:
+            return
+        outcome = str(terminated.payload.get("outcome") or "")
+        had_diagnostic = any(e.type == "diagnostic.raised" for e in events)
+        had_escalation = any(e.type in {"escalation.raised", "run.escalated"} for e in events)
+        if outcome == "accepted" and not had_diagnostic and not had_escalation:
+            return
+        bundle_entry = ws.bundles[-1]
+        bundle_path = str(bundle_entry.get("path") or "")
+        if not bundle_path:
+            return
+        proj = self._bus.state_store.projections(run_id)
+        meta = {
+            "aim": proj.run_state.aim,
+            "outcome": outcome,
+            "had_diagnostic": had_diagnostic,
+            "had_escalation": had_escalation,
+            "base_sha": ws.base_sha,
+            "bundle_seq": int(bundle_entry.get("seq", 0)),
+        }
+        try:
+            self._bundle_archiver(run_id, bundle_path, events, meta)
+            self._archived_runs.add(run_id)
+        except Exception:
+            return
 
     def _next_cmd_ids(self, run_id: RunId) -> tuple[Any, Any]:
         with self._seq_lock:

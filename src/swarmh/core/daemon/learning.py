@@ -21,6 +21,8 @@ from swarmh.adapters.export_tabular import table_writer
 from swarmh.core.domain import (
     LEDGER_SCHEMA_VERSION,
     LEDGER_TABLES,
+    Actor,
+    ActorKind,
     AdviceRequest,
     Event,
     LedgerPort,
@@ -35,6 +37,7 @@ from swarmh.core.learning import (
     RunRegistry,
     TrajectoryDistiller,
     export_ledger,
+    redact_ledger_rows_for_actor,
 )
 
 
@@ -155,7 +158,7 @@ class LearningService:
             "exploration_rate": self._config.retrieval.exploration_rate,
         }
 
-    def query(self, params: Mapping[str, Any]) -> dict[str, Any]:
+    def query(self, params: Mapping[str, Any], actor: Actor | None = None) -> dict[str, Any]:
         table = str(params.get("table", "runs"))
         if table not in LEDGER_TABLES:
             msg = f"unknown ledger table '{table}' (one of {', '.join(LEDGER_TABLES)})"
@@ -167,11 +170,30 @@ class LearningService:
         limit = params.get("limit")
         if limit is not None:
             rows = rows[: max(0, int(limit))]
+        actor_kind = actor.kind if actor is not None else ActorKind.USER
+        quarantined_ids = self._quarantined_run_ids()
+        sanitized = redact_ledger_rows_for_actor(
+            table,
+            rows,
+            actor_kind,
+            quarantined_run_ids=quarantined_ids,
+        )
         return {
             "table": table,
             "columns": [c.name for c in LEDGER_TABLES[table]],
-            "rows": [dict(r) for r in rows],
+            "rows": sanitized,
         }
+
+    def _quarantined_run_ids(self) -> frozenset[str]:
+        found: set[str] = set()
+        for run_id in self._bus.event_log.run_ids():
+            for ev in self._bus.event_log.events(run_id):
+                if ev.type == "run.created":
+                    raw_meta = ev.payload.get("metadata")
+                    if isinstance(raw_meta, Mapping) and bool(raw_meta.get("quarantined", False)):
+                        found.add(str(run_id))
+                    break
+        return frozenset(found)
 
     def export(self, params: Mapping[str, Any]) -> dict[str, Any]:
         out_dir = params.get("out_dir")

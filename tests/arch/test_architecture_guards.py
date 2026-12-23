@@ -272,7 +272,7 @@ def test_only_adapters_import_subprocess_pty_or_fcntl() -> None:
     violations: list[str] = []
     for py_file in sorted(src_root.rglob("*.py")):
         rel = py_file.relative_to(src_root).as_posix()
-        if rel.startswith("adapters/") or rel in allowed:
+        if rel.startswith(("adapters/", "assets/anchors/")) or rel in allowed:
             continue
         tree = ast.parse(py_file.read_text(encoding="utf-8"), filename=str(py_file))
         for node in ast.walk(tree):

@@ -286,6 +286,10 @@ class SwarmClient:
         """Read-only RSI intake advice for a run or aim."""
         return dict(self.call("intake.advise", params))
 
+    def rsi_portfolio(self) -> dict[str, Any]:
+        """Read-only 3-tier Meta-Verifier portfolio (holdouts redacted for non-user actors)."""
+        return dict(self.call("rsi.portfolio"))
+
     def front_ensure(self, **params: Any) -> dict[str, Any]:
         """Ensure the hc-hosted Front Agent session is running (user-only)."""
         return dict(self.call("front.ensure", params))

@@ -45,6 +45,7 @@ def gateway_methods() -> frozenset[str]:
     assert extensions == [
         "run.plan",
         "intake.advise",
+        "rsi.portfolio",
         "agent.brief",
         "pack.list",
         "pack.add",

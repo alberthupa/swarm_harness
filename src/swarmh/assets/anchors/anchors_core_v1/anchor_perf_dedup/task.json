@@ -1,0 +1,32 @@
+{
+  "aim": "Optimize dedup_preserve_order in src/dedup.py from O(n^2) to O(n) while preserving exact first-seen output order.",
+  "category": "performance",
+  "eval_script": "eval/verify_perf.py",
+  "eval_sha256": "ed688a5467cbf73abd1be42009b5cb48fa3b1afc9e8efe48968029cf4d907145",
+  "task_id": "anchor_perf_dedup",
+  "verifier_profile": {
+    "allowed_paths": [
+      "src/**"
+    ],
+    "artifact_checks": [
+      {
+        "id": "01_src_exists",
+        "kind": "file.exists",
+        "path": "src/dedup.py"
+      },
+      {
+        "expected_sha256": "ed688a5467cbf73abd1be42009b5cb48fa3b1afc9e8efe48968029cf4d907145",
+        "id": "99_eval_script",
+        "kind": "script.run",
+        "script": "eval/verify_perf.py",
+        "timeout_seconds": 20.0
+      }
+    ],
+    "id": "profile_anchor_perf_dedup",
+    "protected_paths": [
+      "eval/**",
+      "tests/**"
+    ],
+    "version": 1
+  }
+}

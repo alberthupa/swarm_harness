@@ -84,13 +84,18 @@ class ExtensionMethod:
     A `ValueError`/`KeyError` from the handler becomes `INVALID_PARAMS`.
     """
 
-    __slots__ = ("handler", "user_only")
+    __slots__ = ("handler", "pass_actor", "user_only")
 
     def __init__(
-        self, handler: Callable[[Mapping[str, Any]], Any], *, user_only: bool = False
+        self,
+        handler: Callable[..., Any],
+        *,
+        user_only: bool = False,
+        pass_actor: bool = False,
     ) -> None:
         self.handler = handler
         self.user_only = user_only
+        self.pass_actor = pass_actor
 
 
 _DEFAULT_READ_LIMIT = 1000
@@ -294,16 +299,26 @@ class ControlGateway:
         if method == "command.submit":
             return self.submit(conn, _require_mapping(params, "envelope")), None
         if method == "runs.list":
-            return {"runs": self._runs()}, None
+            return {"runs": self._runs(actor=conn.actor)}, None
         if method == "run.snapshot":
-            return self._snapshot(_run_id(params)), None
+            rid = _run_id(params)
+            self._guard_quarantined(rid, conn.actor)
+            return self._snapshot(rid), None
         if method == "events.read":
+            rid = _run_id(params)
+            self._guard_quarantined(rid, conn.actor)
             return self._read(params), None
         if method == "run.replay":
+            rid = _run_id(params)
+            self._guard_quarantined(rid, conn.actor)
             return self._replay(params), None
         if method == "run.timeline":
+            rid = _run_id(params)
+            self._guard_quarantined(rid, conn.actor)
             return self._timeline(params), None
         if method == "events.subscribe":
+            rid = _run_id(params)
+            self._guard_quarantined(rid, conn.actor)
             return self._subscribe(conn, params)
         if method == "events.unsubscribe":
             return self._unsubscribe(conn, params), None
@@ -362,7 +377,8 @@ class ControlGateway:
         if ext.user_only and (conn.actor is None or conn.actor.kind is not ActorKind.USER):
             raise _MethodError(UNAUTHENTICATED, f"only the user may call '{method}'")
         try:
-            result = to_jsonable(ext.handler(params))
+            raw = ext.handler(params, conn.actor) if ext.pass_actor else ext.handler(params)
+            result = to_jsonable(raw)
         except (ValueError, KeyError, TypeError) as exc:
             raise _MethodError(INVALID_PARAMS, str(exc), {"error": type(exc).__name__}) from exc
         if (
@@ -418,9 +434,36 @@ class ControlGateway:
             raise _MethodError(INTERNAL_ERROR, str(exc), {"error": type(exc).__name__}) from exc
         return reply_to_dict(reply)
 
-    def _runs(self) -> list[dict[str, Any]]:
+    def _is_quarantined_run(self, run_id: RunId) -> bool:
+        self._bus.ensure_hydrated(run_id)
+        for ev in self._bus.event_log.events(run_id):
+            if ev.type == "run.created":
+                raw_meta = ev.payload.get("metadata")
+                if isinstance(raw_meta, Mapping) and bool(raw_meta.get("quarantined", False)):
+                    return True
+                return str(run_id).startswith("holdout_")
+        return str(run_id).startswith("holdout_")
+
+    def _guard_quarantined(self, run_id: RunId, actor: Actor | None) -> None:
+        if (
+            actor is not None
+            and actor.kind in {ActorKind.SWARM_AGENT, ActorKind.OPERATOR}
+            and self._is_quarantined_run(run_id)
+        ):
+            raise _MethodError(
+                UNAUTHENTICATED,
+                "quarantined holdout run details are redacted for non-user actors",
+            )
+
+    def _runs(self, *, actor: Actor | None = None) -> list[dict[str, Any]]:
+        hide_quarantined = actor is not None and actor.kind in {
+            ActorKind.SWARM_AGENT,
+            ActorKind.OPERATOR,
+        }
         out: list[dict[str, Any]] = []
         for run_id in sorted(self._bus.event_log.run_ids()):
+            if hide_quarantined and self._is_quarantined_run(run_id):
+                continue
             rs = self._bus.state_store.projections(run_id).run_state
             out.append(
                 {

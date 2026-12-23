@@ -1,0 +1,32 @@
+{
+  "aim": "Add repeatable --where field=value and field!=value predicate filtering to src/cli_filter.py without breaking --limit or --fields.",
+  "category": "feature",
+  "eval_script": "eval/verify_cli_filter.py",
+  "eval_sha256": "fd3cffb7a34bd76506af8567ea0ea42bb3dae88354516122872d0664862416e9",
+  "task_id": "anchor_feature_cli_filter",
+  "verifier_profile": {
+    "allowed_paths": [
+      "src/**"
+    ],
+    "artifact_checks": [
+      {
+        "id": "01_src_exists",
+        "kind": "file.exists",
+        "path": "src/cli_filter.py"
+      },
+      {
+        "expected_sha256": "fd3cffb7a34bd76506af8567ea0ea42bb3dae88354516122872d0664862416e9",
+        "id": "99_eval_script",
+        "kind": "script.run",
+        "script": "eval/verify_cli_filter.py",
+        "timeout_seconds": 20.0
+      }
+    ],
+    "id": "profile_anchor_feature_cli_filter",
+    "protected_paths": [
+      "eval/**",
+      "tests/**"
+    ],
+    "version": 1
+  }
+}

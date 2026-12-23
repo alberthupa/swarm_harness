@@ -104,6 +104,7 @@ indent-style = "space"
 python_version = "3.11"
 strict = true
 mypy_path = "src"
+exclude = ["^src/swarmh/assets/anchors/"]
 warn_unreachable = true
 warn_unused_ignores = true
 

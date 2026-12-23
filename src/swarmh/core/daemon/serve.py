@@ -48,7 +48,11 @@ from swarmh.adapters.storage_sqlite import SqliteLedgerAdapter, SqliteStorageAda
 from swarmh.adapters.surface import PackError, PackStore, diagnose_surface
 from swarmh.adapters.user_config import DotEnvUserEnvAdapter, JsonUserConfigAdapter
 from swarmh.adapters.workspace_fake import FakeWorkspaceAdapter
-from swarmh.adapters.workspace_git import GitWorkspaceAdapter
+from swarmh.adapters.workspace_git import (
+    GitWorkspaceAdapter,
+    archive_run_bundle,
+    resolve_archived_bundle,
+)
 from swarmh.core.api import ControlGateway, ExtensionMethod, default_principals
 from swarmh.core.daemon.front import FrontAgentService
 from swarmh.core.daemon.runtime import SwarmDaemon
@@ -477,6 +481,26 @@ class LocalSwarmd:
         self._session_pump: _SessionEventPump | None = None
         self._pending_agent_principals: dict[str, Actor] = {}
 
+        def _archive_bundle(
+            run_id: RunId,
+            bundle_path: str,
+            events: Any,
+            metadata: Mapping[str, Any],
+        ) -> Any:
+            return archive_run_bundle(
+                self.paths.bundles,
+                run_id,
+                bundle_path=bundle_path,
+                events=events,
+                metadata=metadata,
+            )
+
+        def _resolve_bundle(parent: RunId, bundle_path: str) -> str:
+            if Path(bundle_path).is_file():
+                return bundle_path
+            archived = resolve_archived_bundle(self.paths.bundles, parent)
+            return str(archived) if archived is not None else bundle_path
+
         self.daemon = SwarmDaemon(
             storage=self.storage,
             session_port=effective_session,
@@ -484,6 +508,8 @@ class LocalSwarmd:
             evaluators=effective_evaluators,
             default_evaluator_id=("eval:fake" if session == "fake" else None),
             workspace=effective_workspace,
+            bundle_archiver=_archive_bundle,
+            bundle_resolver=_resolve_bundle,
             health_checkers=effective_health,
             require_preflight=require_preflight,
             ledger=self.ledger,
@@ -530,7 +556,11 @@ class LocalSwarmd:
         learning = self.daemon.learning
         extensions = (
             {
-                name: ExtensionMethod(handler, user_only=name in _USER_ONLY_LEDGER_METHODS)
+                name: ExtensionMethod(
+                    handler,
+                    user_only=name in _USER_ONLY_LEDGER_METHODS,
+                    pass_actor=(name == "ledger.query"),
+                )
                 for name, handler in learning.wire_methods().items()
             }
             if learning is not None
@@ -542,6 +572,7 @@ class LocalSwarmd:
             **extensions,
             "run.plan": ExtensionMethod(self._plan_run),
             "intake.advise": ExtensionMethod(self._intake_advise),
+            "rsi.portfolio": ExtensionMethod(self._rsi_portfolio, pass_actor=True),
             "agent.brief": ExtensionMethod(self._agent_brief),
             "pack.list": ExtensionMethod(self._pack_list),
             "pack.add": ExtensionMethod(self._pack_add, user_only=True),
@@ -643,6 +674,17 @@ class LocalSwarmd:
             "default_working_dir": str(self.paths.state_dir.parent),
         }
         return plan
+
+    def _rsi_portfolio(
+        self, params: Mapping[str, Any], actor: Actor | None = None
+    ) -> dict[str, Any]:
+        """Read-only 3-tier MetaBenchPortfolio view with holdout quarantine redaction (M15)."""
+        del params
+        from swarmh.core.daemon.bench import load_meta_portfolio
+
+        portfolio = load_meta_portfolio(self.paths.resolved_learning_home)
+        actor_kind = actor.kind if actor is not None else ActorKind.USER
+        return portfolio.to_dict(actor_kind=actor_kind)
 
     def _agent_brief(self, params: Mapping[str, Any]) -> dict[str, Any]:
         """Read-only pulled phase contract for an agent (`agent.brief`, BACKLOG-1 §C)."""

@@ -1,0 +1,32 @@
+{
+  "aim": "Fix escaped-newline splitting and off-by-one line numbering in src/jsonl_parser.py so all JSONL edge-case tests pass.",
+  "category": "bugfix",
+  "eval_script": "eval/verify_jsonl.py",
+  "eval_sha256": "e6374d28fc1aad3e924d4e91cd0853d903d0200d56ebc37261b03f2145fc82e6",
+  "task_id": "anchor_bugfix_jsonl",
+  "verifier_profile": {
+    "allowed_paths": [
+      "src/**"
+    ],
+    "artifact_checks": [
+      {
+        "id": "01_src_exists",
+        "kind": "file.exists",
+        "path": "src/jsonl_parser.py"
+      },
+      {
+        "expected_sha256": "e6374d28fc1aad3e924d4e91cd0853d903d0200d56ebc37261b03f2145fc82e6",
+        "id": "99_eval_script",
+        "kind": "script.run",
+        "script": "eval/verify_jsonl.py",
+        "timeout_seconds": 20.0
+      }
+    ],
+    "id": "profile_anchor_bugfix_jsonl",
+    "protected_paths": [
+      "eval/**",
+      "tests/**"
+    ],
+    "version": 1
+  }
+}

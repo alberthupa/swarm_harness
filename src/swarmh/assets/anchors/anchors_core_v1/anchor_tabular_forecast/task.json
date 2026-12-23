@@ -1,0 +1,52 @@
+{
+  "aim": "Train a regression model in src/forecast.py on data/train.csv and write accurate predictions for data/test_features.csv to predictions.csv (headers id,y_pred, no nulls, RMSE <= 0.5).",
+  "category": "research",
+  "eval_script": "eval/verify_forecast.py",
+  "eval_sha256": "d8ea3e2262c3b3160a1facb0e744cd183ceb1d5f44f8d252017c12fff82f8485",
+  "task_id": "anchor_tabular_forecast",
+  "verifier_profile": {
+    "allowed_paths": [
+      "src/**",
+      "predictions.csv"
+    ],
+    "artifact_checks": [
+      {
+        "headers": [
+          "id",
+          "y_pred"
+        ],
+        "id": "01_headers",
+        "kind": "csv.headers",
+        "path": "predictions.csv"
+      },
+      {
+        "exact": 10,
+        "id": "02_rows",
+        "kind": "csv.row_count",
+        "path": "predictions.csv"
+      },
+      {
+        "columns": [
+          "id",
+          "y_pred"
+        ],
+        "id": "03_no_nulls",
+        "kind": "csv.no_nulls",
+        "path": "predictions.csv"
+      },
+      {
+        "expected_sha256": "d8ea3e2262c3b3160a1facb0e744cd183ceb1d5f44f8d252017c12fff82f8485",
+        "id": "99_eval_script",
+        "kind": "script.run",
+        "script": "eval/verify_forecast.py",
+        "timeout_seconds": 20.0
+      }
+    ],
+    "id": "profile_anchor_tabular_forecast",
+    "protected_paths": [
+      "eval/**",
+      "tests/**"
+    ],
+    "version": 1
+  }
+}
