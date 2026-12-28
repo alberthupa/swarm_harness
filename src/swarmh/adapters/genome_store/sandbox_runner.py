@@ -415,6 +415,24 @@ def run_plugin_conformance_kit(
     }
 
 
+def _set_rlimit_capped(resource_mod: Any, limit_const: int, target: int) -> bool:
+    """Apply an upper rlimit without exceeding the existing hard limit (macOS-safe)."""
+    try:
+        _soft, hard = resource_mod.getrlimit(limit_const)
+    except (OSError, ValueError):
+        return False
+    inf = getattr(resource_mod, "RLIM_INFINITY", -1)
+    effective_hard = target if (hard == inf or target < hard) else hard
+    effective_soft = (
+        target if (effective_hard == inf or target <= effective_hard) else effective_hard
+    )
+    try:
+        resource_mod.setrlimit(limit_const, (effective_soft, effective_hard))
+        return True
+    except (OSError, ValueError):
+        return False
+
+
 def _apply_os_sandbox(*, cpu_limit_s: int, memory_limit_bytes: int) -> None:
     # Block network sockets inside the child process (defense-in-depth).
     def _blocked_socket(*_args: Any, **_kwargs: Any) -> Any:
@@ -426,12 +444,12 @@ def _apply_os_sandbox(*, cpu_limit_s: int, memory_limit_bytes: int) -> None:
     try:
         import resource
 
-        resource.setrlimit(resource.RLIMIT_CPU, (cpu_limit_s, cpu_limit_s))
-        if memory_limit_bytes > 0:
-            try:
-                resource.setrlimit(resource.RLIMIT_AS, (memory_limit_bytes, memory_limit_bytes))
-            except (OSError, ValueError):
-                resource.setrlimit(resource.RLIMIT_DATA, (memory_limit_bytes, memory_limit_bytes))
+        if cpu_limit_s > 0:
+            _set_rlimit_capped(resource, resource.RLIMIT_CPU, cpu_limit_s)
+        if memory_limit_bytes > 0 and not _set_rlimit_capped(
+            resource, resource.RLIMIT_AS, memory_limit_bytes
+        ):
+            _set_rlimit_capped(resource, resource.RLIMIT_DATA, memory_limit_bytes)
     except ImportError:
         pass
 
