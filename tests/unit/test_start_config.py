@@ -301,6 +301,27 @@ def test_bypass_permissions_overrides_each_profile_for_a_mixed_roster() -> None:
 
 
 @pytest.mark.unit
+def test_consensus_alias_resolves_to_unanimity_and_adversarial_loops_back_to_consensus() -> None:
+    from swarmh.sdk.run_config import plan_start
+
+    plan = plan_start(
+        run_id="run_adv",
+        overrides={
+            "interaction": "adversarial_reasoning",
+            "decision": "consensus",
+            "agents": ["neon:agy", "astra:codex"],
+        },
+    )
+    assert plan["config"]["decision"] == "unanimity"
+    rules = plan["config"]["control_policy_config"]["rules"]
+    by_name = {r["name"]: r for r in rules}
+    assert "decision_failed_to_synthesis" in by_name
+    assert by_name["decision_failed_to_synthesis"]["when"]["phase_count_lte"] == 2
+    assert "synthesis_to_peer_review" in by_name
+    assert by_name["decision_failed_to_escalate"]["when"]["phase_count_gte"] == 3
+
+
+@pytest.mark.unit
 def test_plan_start_accepts_verifier_and_checkpoint_trigger_overrides() -> None:
     from swarmh.sdk.run_config import plan_start
 
