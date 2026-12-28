@@ -218,5 +218,12 @@ def test_front_agent_interactive_keys_unblock_and_send(tmp_path: Path) -> None:
             # Interrupt also works cleanly on the active session.
             ires = uclient.front_interrupt()
             assert ires["interrupted"] is True
+
+            # Reset via ensure(restart=True, clear_messages=True) clears transcript & respawns.
+            assert len(uclient.front_status()["messages"]) == 1
+            r_st = uclient.front_ensure(restart=True, clear_messages=True)
+            assert r_st["running"] is True
+            assert r_st["session_id"] != initial_sid
+            assert r_st["messages"] == []
     finally:
         srv.close()

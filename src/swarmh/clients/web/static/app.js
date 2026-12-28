@@ -2753,6 +2753,30 @@
       showError(err);
     }
   });
+  $("front-reset").addEventListener("click", async () => {
+    const btn = $("front-reset");
+    btn.disabled = true;
+    btn.textContent = "Resetting…";
+    try {
+      const params = {
+        restart: true,
+        clear_messages: true,
+        ...(view.runId ? { run_id: view.runId } : {}),
+      };
+      $("front-output").textContent = "(restarting Front Agent…)";
+      const st = await rpc.call("front.ensure", params);
+      renderFrontState(st);
+      toast(`Front Agent reset (${st.harness}/${st.model})`, "ok");
+      startFrontPolling();
+      refreshFront();
+      scheduleFrontBurstRefresh();
+    } catch (err) {
+      showError(err);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "Reset";
+    }
+  });
   $("front-stop").addEventListener("click", async () => {
     try {
       const res = await rpc.call("front.stop", {});
