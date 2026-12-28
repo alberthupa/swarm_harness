@@ -123,6 +123,9 @@ def test_front_agent_uses_agy_neon_medium_when_healthy_and_cleans_surface_on_sto
         assert st["fallback_used"] is False
         assert st["focus_run_id"] == "run_1"
         assert st["attach_command"] == ["hc", "attach", st["session_id"]]
+        rec = sessions._sessions[st["session_id"]]
+        assert "--mode" in rec.argv
+        assert rec.argv[rec.argv.index("--mode") + 1] == "auto"
         # Isolated front surface materialized strictly inside <state>/front/surface.
         surface_dir = state / "front" / "surface"
         assert surface_dir.is_dir()

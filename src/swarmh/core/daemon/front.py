@@ -245,7 +245,7 @@ class FrontAgentService:
                 effort=pairing.effort,
                 cwd=cwd,
                 env=env,
-                permission_profile="read_only",
+                permission_profile="auto_workspace",
                 task_prompt=task_prompt,
                 surface=surface,
                 labels=labels,
