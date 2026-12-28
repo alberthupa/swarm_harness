@@ -439,7 +439,10 @@ class SharedStateService:
                 )
 
         # Hand-off by ref (M7-T3, arch §10.5.1): a published tree is recorded by its head commit.
-        tree_id = str(params["tree_id"]) if params.get("tree_id") is not None else None
+        raw_tree_id = params.get("tree_id")
+        tree_id = str(raw_tree_id).strip() if raw_tree_id is not None else None
+        if tree_id == "":
+            tree_id = None
         if tree_id is not None:
             tree = proj.workspace.trees.get(tree_id)
             if tree is None:

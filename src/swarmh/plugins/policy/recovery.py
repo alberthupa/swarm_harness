@@ -141,13 +141,35 @@ class RecoveryLadder:
         if agent_id in run.exhausted or not ladder:
             return ()
         run.exhausted.add(agent_id)
+        decision_proto = str(ctx.state.get("decision_protocol") or "")
+        decision_cfg = ctx.state.get("decision_config")
+        delegate_id = (
+            str(decision_cfg.get("delegate") or "").strip()
+            if isinstance(decision_cfg, Mapping)
+            else ""
+        )
+        if decision_proto == "delegated" and delegate_id == agent_id:
+            payload: dict[str, Any] = {
+                "reason": (
+                    f"delegated decision lead '{agent_id}' is {new_state} and recovery "
+                    "ladder exhausted; human intervention required"
+                ),
+                "severity": "critical",
+                "options": [
+                    f"restart delegate '{agent_id}'",
+                    "switch decision protocol (e.g. majority or best_of_n)",
+                    "approve a candidate manually and terminate",
+                ],
+            }
+        else:
+            payload = {
+                "reason": f"recovery ladder exhausted for '{agent_id}' ({new_state})",
+                "severity": "critical",
+            }
         return (
             self._propose(
                 "escalate",
-                {
-                    "reason": f"recovery ladder exhausted for '{agent_id}' ({new_state})",
-                    "severity": "critical",
-                },
+                payload,
                 event,
                 "ladder exhausted",
             ),

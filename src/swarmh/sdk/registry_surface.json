@@ -57,7 +57,7 @@
         "operator": "allow",
         "policy": "by_mode",
         "service": "deny",
-        "swarm_agent": "by_mode",
+        "swarm_agent": "deny",
         "user": "allow"
       },
       "description": "Pause an active run and quiesce agent sessions.",
@@ -80,7 +80,7 @@
         "operator": "allow",
         "policy": "by_mode",
         "service": "deny",
-        "swarm_agent": "by_mode",
+        "swarm_agent": "deny",
         "user": "allow"
       },
       "description": "Resume a paused run.",
@@ -103,7 +103,7 @@
         "operator": "allow",
         "policy": "by_mode",
         "service": "deny",
-        "swarm_agent": "by_mode",
+        "swarm_agent": "deny",
         "user": "allow"
       },
       "description": "Terminate the run and stop all sessions with a recorded outcome.",
@@ -142,7 +142,7 @@
         "operator": "allow",
         "policy": "by_mode",
         "service": "deny",
-        "swarm_agent": "by_mode",
+        "swarm_agent": "deny",
         "user": "allow"
       },
       "description": "Fork a run or spawn a scoped child sub-run at a sequence point.",

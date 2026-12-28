@@ -48,7 +48,10 @@ from swarmh.core.domain import (
 _HC_STATUS_TO_STATE: Mapping[str, SessionState] = {
     "idle": SessionState.IDLE,
     "working": SessionState.WORKING,
-    "done": SessionState.DONE,
+    # In `hc`, a live terminal reports status="done" when an interactive agent (e.g. `agy`)
+    # finishes a turn and is waiting for the next message — NOT when the process exited.
+    # Mapping it to IDLE keeps the agent active in the roster for subsequent turns/phases.
+    "done": SessionState.IDLE,
     "blocked": SessionState.BLOCKED,
     "error": SessionState.ERROR,
 }

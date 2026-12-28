@@ -662,7 +662,12 @@ class AgentManager:
                 PendingEffectSpec(
                     kind="session.stop",
                     target_id=agent_id,
-                    payload={"agent_id": agent_id, "session_id": old_session_id, "remove": True},
+                    payload={
+                        "agent_id": agent_id,
+                        "session_id": old_session_id,
+                        "remove": True,
+                        "preserve_surface": True,
+                    },
                     supports_dedup=True,
                 )
             )
@@ -945,7 +950,12 @@ class AgentManager:
                 PendingEffectSpec(
                     kind="session.stop",
                     target_id=agent_id,
-                    payload={"agent_id": agent_id, "session_id": old_session_id, "remove": True},
+                    payload={
+                        "agent_id": agent_id,
+                        "session_id": old_session_id,
+                        "remove": True,
+                        "preserve_surface": True,
+                    },
                     supports_dedup=True,
                 )
             )
