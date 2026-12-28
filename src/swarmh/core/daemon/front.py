@@ -227,8 +227,11 @@ class FrontAgentService:
         focus_note = f" Current focus run: {focus_run_id}." if focus_run_id else ""
         task_prompt = (
             "You are the Swarm Harness Front Agent (operator-scoped). "
-            "Use your swarmh-front-mcp tools to advise, plan, preview, and monitor runs; "
-            f"always preview before calling confirm_preview.{focus_note}"
+            "Your MCP tools are provided by the 'swarmh_swarmh_front' (swarmh-front-mcp) server; "
+            "they may be lazy-loaded/deferred in your harness, so load or call them directly "
+            "(e.g. runs_list, ledger_advise, run_plan, run_create_preview, confirm_preview) "
+            "instead of assuming they are unavailable. "
+            f"Always preview before calling confirm_preview.{focus_note}"
         )
         surface = self._build_surface(driver, cwd, task_prompt)
         env = self._front_env()
@@ -310,8 +313,11 @@ class FrontAgentService:
         req_model = str(p["model"]).strip() if p.get("model") not in (None, "") else None
         req_effort = str(p["effort"]).strip() if p.get("effort") not in (None, "") else None
         restart = bool(p.get("restart", False))
+        clear_messages = bool(p.get("clear_messages", False))
 
         with self._lock:
+            if clear_messages:
+                self._messages.clear()
             if focus_run is not None:
                 self._focus_run_id = focus_run
             alive, _state, _reason, _blocked = self._session_alive_locked()

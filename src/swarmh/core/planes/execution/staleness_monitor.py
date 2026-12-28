@@ -59,12 +59,16 @@ class _Track:
     state: str
     liveness_at: float
     progress_at: float
+    spawned_at: float = 0.0
     health: str = "healthy"
     tokens_since_progress: int = 0
     markers: deque[str] = field(default_factory=lambda: deque(maxlen=16))
     repeats: int = 0
     last_alert_at: float | None = None
     gone: bool = False
+    pending_blocked_at: float | None = None
+    pending_blocked_summary: str = ""
+    pending_blocked_cause: EventId | None = None
 
 
 @dataclass
@@ -156,7 +160,7 @@ class StalenessMonitor:
             if parse_agent_state(rec.status) not in ACTIVE_AGENT_STATES:
                 continue
             last = proj.health.agents.get(aid, {})
-            track = _Track(state=rec.status, liveness_at=now, progress_at=now)
+            track = _Track(state=rec.status, liveness_at=now, progress_at=now, spawned_at=now)
             track.health = str(last.get("state", "healthy"))
             if track.health != "healthy":
                 track.last_alert_at = now
@@ -279,7 +283,7 @@ class StalenessMonitor:
         if etype == "agent.spawned":
             spawn_run = self._runs.setdefault(run_id, _RunTrack(phase_started_at=now))
             spawn_run.agents[str(payload["agent_id"])] = _Track(
-                state="starting", liveness_at=now, progress_at=now
+                state="starting", liveness_at=now, progress_at=now, spawned_at=now
             )
             self._arm(run_id)
             return
@@ -294,6 +298,10 @@ class StalenessMonitor:
                 if not agent_track.gone:
                     agent_track.liveness_at = now
                     agent_track.progress_at = now
+                    agent_track.spawned_at = now
+                    agent_track.pending_blocked_at = None
+                    agent_track.pending_blocked_summary = ""
+                    agent_track.pending_blocked_cause = None
             return
         if etype == "phase.exit_condition_met":
             run.phase_exit_met = True
@@ -310,10 +318,14 @@ class StalenessMonitor:
             if track is not None:
                 track.liveness_at = now
                 track.progress_at = now
+                track.spawned_at = now
                 track.tokens_since_progress = 0
                 track.repeats = 0
                 track.markers.clear()
                 track.gone = False
+                track.pending_blocked_at = None
+                track.pending_blocked_summary = ""
+                track.pending_blocked_cause = None
             return
         if etype == "limit.detected":
             # The limit fallback ladder owns this agent until it is restarted or replaced
@@ -381,6 +393,26 @@ class StalenessMonitor:
         track.liveness_at = now
         summary = str(event.payload.get("summary", ""))
         if state == "blocked" and track.health != "blocked":
+            proj = self._bus.state_store.projections(run_id)
+            raw_staleness = proj.control.control_policy_config.get("staleness")
+            th = (
+                self._thresholds.with_overrides(raw_staleness)
+                if isinstance(raw_staleness, Mapping)
+                else self._thresholds
+            )
+            if (
+                summary.lower().startswith("blocked:auth")
+                and th.blocked_auth_startup_grace_s > 0
+                and (now - track.spawned_at) < th.blocked_auth_startup_grace_s
+            ):
+                track.pending_blocked_at = now
+                track.pending_blocked_summary = summary
+                track.pending_blocked_cause = event.event_id
+                self._arm(run_id)
+                return
+            track.pending_blocked_at = None
+            track.pending_blocked_summary = ""
+            track.pending_blocked_cause = None
             self._emit(
                 run_id,
                 agent_id,
@@ -391,17 +423,21 @@ class StalenessMonitor:
                 evidence={"state": state, "summary": summary},
                 cause=event.event_id,
             )
-        elif state in {"working", "idle"} and track.health == "blocked":
-            self._emit(
-                run_id,
-                agent_id,
-                track,
-                "healthy",
-                reason="unblocked",
-                detector="blocked",
-                evidence={"state": state},
-                cause=event.event_id,
-            )
+        elif state in {"working", "idle"}:
+            track.pending_blocked_at = None
+            track.pending_blocked_summary = ""
+            track.pending_blocked_cause = None
+            if track.health == "blocked":
+                self._emit(
+                    run_id,
+                    agent_id,
+                    track,
+                    "healthy",
+                    reason="unblocked",
+                    detector="blocked",
+                    evidence={"state": state},
+                    cause=event.event_id,
+                )
         elif state in _TERMINAL_SESSION_STATES and not track.gone:
             track.gone = True
             detector = "session_lost" if state == "lost" else "session_exited"
@@ -550,6 +586,32 @@ class StalenessMonitor:
             else self._thresholds
         )
         th = base_th.for_protocol(protocol)
+        # Promote any deferred startup blocked:auth that persisted past the grace window
+        # (even if still inside the broader phase_grace_s window).
+        for agent_id in sorted(run.agents):
+            track = run.agents[agent_id]
+            if (
+                not track.gone
+                and track.pending_blocked_at is not None
+                and track.state == "blocked"
+                and track.health != "blocked"
+                and (now - track.spawned_at) >= th.blocked_auth_startup_grace_s
+            ):
+                pending_summary = track.pending_blocked_summary
+                pending_cause = track.pending_blocked_cause or event.event_id
+                track.pending_blocked_at = None
+                track.pending_blocked_summary = ""
+                track.pending_blocked_cause = None
+                self._emit(
+                    run_id,
+                    agent_id,
+                    track,
+                    "blocked",
+                    reason=pending_summary or "session blocked waiting for input",
+                    detector="blocked",
+                    evidence={"state": track.state, "summary": pending_summary},
+                    cause=pending_cause,
+                )
         if now - run.phase_started_at < th.phase_grace_s:
             return
         for agent_id in sorted(run.agents):

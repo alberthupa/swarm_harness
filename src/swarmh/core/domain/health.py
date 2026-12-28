@@ -166,6 +166,7 @@ class StalenessThresholds:
     token_burn_without_progress: int = 200_000
     repeated_output_count: int = 3
     phase_grace_s: float = 60.0
+    blocked_auth_startup_grace_s: float = 15.0
     by_protocol: Mapping[str, Mapping[str, float]] = field(
         default_factory=lambda: MappingProxyType({})
     )
@@ -181,12 +182,16 @@ class StalenessThresholds:
             "no_liveness_s",
             "phase_grace_s",
         }
+        nonneg_float_fields = {"blocked_auth_startup_grace_s"}
         int_fields = {"token_burn_without_progress", "repeated_output_count"}
         values: dict[str, Any] = {}
         for key, raw in overrides.items():
             if raw is None or isinstance(raw, bool):
                 continue
-            if key in float_fields and isinstance(raw, (int, float)) and float(raw) > 0:
+            if isinstance(raw, (int, float)) and (
+                (key in float_fields and float(raw) > 0)
+                or (key in nonneg_float_fields and float(raw) >= 0)
+            ):
                 values[key] = float(raw)
             elif key in int_fields and isinstance(raw, int) and raw > 0:
                 values[key] = int(raw)
@@ -202,6 +207,9 @@ class StalenessThresholds:
             ),
             repeated_output_count=values.get("repeated_output_count", self.repeated_output_count),
             phase_grace_s=values.get("phase_grace_s", self.phase_grace_s),
+            blocked_auth_startup_grace_s=values.get(
+                "blocked_auth_startup_grace_s", self.blocked_auth_startup_grace_s
+            ),
             by_protocol=self.by_protocol,
         )
 

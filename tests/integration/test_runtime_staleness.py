@@ -256,6 +256,41 @@ def test_blocked_escalates_immediately_and_recovers_on_unblock(run: _Run) -> Non
 
 
 @pytest.mark.integration
+def test_transient_startup_blocked_auth_is_absorbed_within_grace(run: _Run) -> None:
+    # A transient `blocked:auth` flash right after spawn (e.g. agy loading cached OAuth)
+    # must NOT immediately escalate or pause the run if the agent becomes idle/working.
+    run.session_state("bo", SessionState.BLOCKED, reason="blocked:auth; Sign in required")
+    assert run.health("bo") == []
+    assert run.events("run.escalated") == []
+    assert run.proj().run_state.status != "paused"
+
+    # Session finishes booting within the startup grace window -> flash cleanly absorbed.
+    run.advance(2.0)
+    run.session_state("bo", SessionState.IDLE)
+    run.advance(20.0)
+    assert run.health("bo") == []
+    assert run.events("run.escalated") == []
+    assert run.proj().run_state.status != "paused"
+
+
+@pytest.mark.integration
+def test_persistent_blocked_auth_escalates_after_startup_grace(run: _Run) -> None:
+    # If `blocked:auth` persists past blocked_auth_startup_grace_s (default 15s),
+    # it escalates critical and pauses the run as a genuine sign-in failure.
+    run.session_state("bo", SessionState.BLOCKED, reason="blocked:auth; Sign in required")
+    assert run.health("bo") == []
+    assert run.events("run.escalated") == []
+
+    # Advance past the 15s startup grace (watch interval fires and promotes the pending block).
+    run.advance(20.0)
+    assert run.health("bo") == [("blocked", "blocked")]
+    (esc,) = run.events("run.escalated")
+    assert "bo" in esc.payload["reason"]
+    assert esc.payload["severity"] == "critical"
+    assert run.proj().run_state.status == "paused"
+
+
+@pytest.mark.integration
 def test_working_without_progress_and_token_burn_are_stalls(run: _Run) -> None:
     run.session_state("ada", SessionState.WORKING)
     run.session_state("bo", SessionState.WORKING)
