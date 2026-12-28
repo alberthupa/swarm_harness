@@ -9,6 +9,7 @@ import time
 from collections import deque
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
+from typing import Any
 
 from swarmh.core.domain import (
     LABEL_SWARM_AGENT,
@@ -127,6 +128,7 @@ class _FakeSessionRecord:
     step_index: int = 0
     output_lines: list[str] = field(default_factory=list)
     received_messages: list[str] = field(default_factory=list)
+    received_keys: list[tuple[str, ...]] = field(default_factory=list)
     queued_messages: deque[str] = field(default_factory=deque)
     # cwd behaviour (M7-T4): a `respawn_with_handoff` harness resolves its cwd once at startup;
     # a `symlink_live` harness re-resolves the (symlinked) cwd on every turn.
@@ -524,6 +526,46 @@ class FakeSessionAdapter:
             self._flush_queue_locked(rec)
             self._cond.notify_all()
             return InterruptResult(session_id=session_id, outcome="stopped", key="esc")
+
+    def send_keys(
+        self,
+        session_id: str,
+        keys: Sequence[str],
+    ) -> dict[str, Any]:
+        key_list = [str(k) for k in keys if str(k)]
+        if not key_list:
+            raise ValueError("send_keys requires at least one key")
+        with self._cond:
+            rec = self._require_session_locked(session_id)
+            if rec.state.is_terminal():
+                msg = (
+                    f"Cannot send keys to terminal session '{session_id}' (state={rec.state.value})"
+                )
+                raise SessionError(msg)
+            rec.received_keys.append(tuple(key_list))
+            if rec.script.echo_input:
+                rec.output_lines.append(f"[keys] {' '.join(key_list)}")
+            unblock_keys = {"enter", "y", "n", "esc", "space", "1", "2", "3", "ctrl+c"}
+            if rec.state is SessionState.BLOCKED and any(
+                k.lower() in unblock_keys for k in key_list
+            ):
+                rec.state = SessionState.IDLE
+                rec.blocked_kind = None
+                rec.reason = None
+                self._emit_locked(
+                    run_id=rec.run_id,
+                    session_id=session_id,
+                    kind=SessionEventKind.STATUS,
+                    state=rec.state,
+                    turn=rec.turn,
+                )
+                self._flush_queue_locked(rec)
+                self._cond.notify_all()
+            return {"sent": True, "keys": key_list}
+
+    def received_keys(self, session_id: str) -> tuple[tuple[str, ...], ...]:
+        with self._cond:
+            return tuple(self._require_session_locked(session_id).received_keys)
 
     def stop(self, session_id: str, *, remove: bool = True) -> SessionStatus:
         with self._cond:

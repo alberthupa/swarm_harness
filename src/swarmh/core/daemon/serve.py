@@ -595,6 +595,8 @@ class LocalSwarmd:
             "front.ensure": ExtensionMethod(self._front_ensure, user_only=True),
             "front.status": ExtensionMethod(self._front_status),
             "front.send": ExtensionMethod(self._front_send, user_only=True),
+            "front.keys": ExtensionMethod(self._front_keys, user_only=True),
+            "front.interrupt": ExtensionMethod(self._front_interrupt, user_only=True),
             "front.read": ExtensionMethod(self._front_read),
             "front.stop": ExtensionMethod(self._front_stop, user_only=True),
         }
@@ -809,6 +811,15 @@ class LocalSwarmd:
     def _front_send(self, params: Mapping[str, Any]) -> dict[str, Any]:
         """User-only message delivery to Front Agent (`front.send`, M13)."""
         return self.front.send(params)
+
+    def _front_keys(self, params: Mapping[str, Any]) -> dict[str, Any]:
+        """User-only raw terminal key delivery to Front Agent (`front.keys`)."""
+        return self.front.keys(params)
+
+    def _front_interrupt(self, params: Mapping[str, Any]) -> dict[str, Any]:
+        """User-only interrupt signal to Front Agent (`front.interrupt`)."""
+        del params
+        return self.front.interrupt()
 
     def _front_read(self, params: Mapping[str, Any]) -> dict[str, Any]:
         """Read-only Front Agent terminal & transcript read (`front.read`, M13)."""

@@ -402,21 +402,36 @@
   <aside id="front-drawer" class="front-drawer" hidden aria-label="Front Agent">
     <div class="front-head">
       <div>
-        <h2>Front Agent</h2>
+        <div class="front-title-row">
+          <h2>Front Agent</h2>
+          <span id="front-state" class="pill dim">stopped</span>
+        </div>
         <div id="front-meta" class="muted small">operator-scoped concierge</div>
       </div>
       <div class="row">
         <button id="front-start" type="button" class="mini">Start</button>
-        <button id="front-refresh" type="button" class="mini">↻</button>
+        <button id="front-refresh" type="button" class="mini" title="Refresh terminal">↻</button>
         <button id="front-stop" type="button" class="mini">Stop</button>
-        <button id="front-close" type="button" class="mini">×</button>
+        <button id="front-close" type="button" class="mini" title="Close">×</button>
       </div>
     </div>
+    <div id="front-banner" class="front-banner" hidden></div>
     <div id="front-transcript" class="front-transcript"></div>
-    <pre id="front-output" class="front-output"></pre>
+    <pre id="front-output" class="front-output" tabindex="0" aria-label="Front Agent live terminal"></pre>
+    <div id="front-keys" class="front-keys">
+      <button type="button" class="mini" data-key="enter">Enter ↵</button>
+      <button type="button" class="mini" data-key="up" title="Arrow Up">↑</button>
+      <button type="button" class="mini" data-key="down" title="Arrow Down">↓</button>
+      <button type="button" class="mini" data-key="tab">Tab</button>
+      <button type="button" class="mini" data-key="y">y</button>
+      <button type="button" class="mini" data-key="n">n</button>
+      <button type="button" class="mini" data-key="esc">Esc</button>
+      <button id="front-interrupt" type="button" class="mini" title="Interrupt (Ctrl+C / Esc)">Interrupt</button>
+      <span id="front-kbd-hint" class="muted small">Click terminal to type keys</span>
+    </div>
     <form id="front-form" class="front-form">
       <input id="front-input" autocomplete="off" placeholder="Ask Front Agent to plan or explain a run…">
-      <button type="submit" class="primary">Send</button>
+      <button id="front-send" type="submit" class="primary">Send</button>
     </form>
   </aside>
 

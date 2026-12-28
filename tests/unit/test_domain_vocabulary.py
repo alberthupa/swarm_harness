@@ -210,6 +210,13 @@ def test_port_and_plugin_protocols_are_structurally_implementable() -> None:
         ) -> InterruptResult:
             return InterruptResult(session_id=session_id, outcome="stopped")
 
+        def send_keys(
+            self,
+            session_id: str,
+            keys: Sequence[str],
+        ) -> Mapping[str, Any]:
+            return {"sent": True, "keys": list(keys)}
+
         def stop(self, session_id: str, *, remove: bool = True) -> SessionStatus:
             return SessionStatus(session_id=session_id, state=SessionState.EXITED)
 
