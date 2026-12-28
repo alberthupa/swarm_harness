@@ -472,13 +472,25 @@ def main(argv: list[str] | None = None) -> int:
     cpu_s = int(args[3]) if len(args) > 3 else _DEFAULT_CPU_LIMIT_S
     mem_mb = int(args[4]) if len(args) > 4 else (_DEFAULT_MEMORY_LIMIT_BYTES // (1024 * 1024))
 
-    _apply_os_sandbox(cpu_limit_s=cpu_s, memory_limit_bytes=mem_mb * 1024 * 1024)
+    memory_limit_bytes = mem_mb * 1024 * 1024
+    _apply_os_sandbox(cpu_limit_s=cpu_s, memory_limit_bytes=memory_limit_bytes)
+    import tracemalloc
+
+    if memory_limit_bytes > 0:
+        tracemalloc.start()
     try:
         result = run_plugin_conformance_kit(
             file_path,
             expected_sha256=expected_sha,
             expected_kind=expected_kind,
         )
+        if memory_limit_bytes > 0 and tracemalloc.is_tracing():
+            _current, peak_bytes = tracemalloc.get_traced_memory()
+            if peak_bytes > memory_limit_bytes:
+                raise MemoryError(
+                    f"overlay peak allocation {peak_bytes} bytes exceeded "
+                    f"sandbox limit {memory_limit_bytes} bytes"
+                )
     except BaseException as exc:
         sys.stdout.write(
             json.dumps(
@@ -490,6 +502,9 @@ def main(argv: list[str] | None = None) -> int:
             )
         )
         return 1
+    finally:
+        if tracemalloc.is_tracing():
+            tracemalloc.stop()
     sys.stdout.write(json.dumps(result, sort_keys=True))
     return 0
 
