@@ -5,12 +5,13 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import UTC
-from typing import Any
+from typing import Any, Protocol
 
 from swarmh.core.domain import (
     ACTIVE_AGENT_STATES,
     TERMINAL_RUN_STATES,
     TRUTH_BASED_DECISION_PROTOCOLS,
+    AgentRecord,
     CommandStatus,
     Event,
     FinalRunReport,
@@ -32,6 +33,7 @@ from swarmh.core.kernel import (
 )
 
 FINAL_REPORT_BLOB_KEY = "final_report.json"
+PAUSED_EXIT_REASON = "run_paused"
 BUDGET_WALL_CLOCK_TIMER_KIND = "budget_wall_clock"
 _BUDGET_WALL_CLOCK_TIMER_ID = "budget_wall_clock"
 _WALL_CLOCK_ACTIVE_STATES: frozenset[RunLifecycleState] = frozenset(
@@ -41,6 +43,76 @@ _WALL_CLOCK_ACTIVE_STATES: frozenset[RunLifecycleState] = frozenset(
         RunLifecycleState.DECIDING,
     }
 )
+_PAUSABLE_STATES: frozenset[RunLifecycleState] = frozenset(
+    {
+        RunLifecycleState.INTAKE,
+        RunLifecycleState.AWAITING_APPROVAL,
+        RunLifecycleState.RUNNING,
+        RunLifecycleState.EVALUATING,
+        RunLifecycleState.DECIDING,
+    }
+)
+
+
+class PauseRespawnPlanner(Protocol):
+    """Cross-plane callback to respawn paused agents on `run.resume` without importing execution."""
+
+    def __call__(
+        self,
+        run_id: RunId,
+        existing: AgentRecord,
+        *,
+        reason: str,
+        continuation: str | None = None,
+        options: Mapping[str, Any] | None = None,
+    ) -> tuple[EmittedEvent, tuple[PendingEffectSpec, ...]]: ...
+
+
+def _build_resume_brief(
+    proj: RunProjectionSet,
+    *,
+    agent_id: str,
+    reason: str | None,
+) -> str:
+    """Deterministic handoff brief given to each respawned agent when a paused run resumes."""
+    rs = proj.run_state
+    lines = [
+        f"[RUN RESUMED AFTER PAUSE] You are agent '{agent_id}' resuming run '{proj.run_id}'.",
+    ]
+    if reason:
+        lines.append(f"Operator resume note: {reason}")
+    if rs.aim:
+        lines.append(f"Run aim: {rs.aim}")
+    lines.append(
+        f"Current state: phase={rs.current_phase_id or 'active'}, "
+        f"topology={proj.topology.graph or 'default'}, "
+        f"interaction={rs.interaction_protocol or 'default'}, "
+        f"decision={rs.decision_protocol or 'default'}."
+    )
+    cand_count = len(proj.candidates.candidates)
+    eval_count = len(proj.evaluation.results)
+    cp_count = len(proj.evaluation.checkpoints)
+    best_line = ""
+    latest_cp_id = proj.evaluation.latest_checkpoint_id
+    if latest_cp_id and latest_cp_id in proj.evaluation.checkpoints:
+        cp_rec = proj.evaluation.checkpoints[latest_cp_id]
+        prog = (cp_rec.get("checkpoint") or {}).get("progress") or {}
+        if prog.get("best_candidate_id") is not None:
+            best_line = (
+                f" Latest checkpoint best: {prog.get('best_candidate_id')} "
+                f"(metric={prog.get('best_metric_value')})."
+            )
+    lines.append(
+        f"Progress before pause: {cand_count} candidate(s), {cp_count} checkpoint(s), "
+        f"{eval_count} authoritative evaluation(s).{best_line}"
+    )
+    lines.append(
+        "Your git worktree and all prior commits/files are preserved. "
+        "Before repeating any work, immediately call run_snapshot, blackboard_read, "
+        "candidate_list, and evaluation_show, check git status in your worktree, "
+        "and continue collaborating toward the objective from where the swarm left off."
+    )
+    return "\n".join(lines)
 
 
 @dataclass
@@ -91,9 +163,11 @@ class LifecycleManager:
         bus: CommandBus,
         *,
         scheduler: KernelScheduler | None = None,
+        respawn_planner: PauseRespawnPlanner | None = None,
     ) -> None:
         self._bus = bus
         self._scheduler = scheduler
+        self._respawn_planner = respawn_planner
         self._wall_tracks: dict[RunId, _WallClockTrack] = {}
         self._unsubscribe: Callable[[], None] | None = None
         self._bus.register_handler("run.pause", self._handle_pause)
@@ -202,16 +276,76 @@ class LifecycleManager:
         ts = self._bus.clock.now().astimezone(UTC).replace(microsecond=0).isoformat()
         return ts.replace("+00:00", "Z")
 
+    def _stop_active_agents_for_pause(
+        self,
+        proj: RunProjectionSet,
+    ) -> tuple[list[str], list[EmittedEvent], list[PendingEffectSpec]]:
+        """Stop all currently active agent sessions cleanly when entering PAUSED state."""
+        if self._respawn_planner is None:
+            return [], [], []
+        active_agents = [
+            (aid, rec)
+            for aid, rec in sorted(proj.roster.agents.items())
+            if parse_agent_state(rec.status) in ACTIVE_AGENT_STATES
+        ]
+        stopped_ids: list[str] = []
+        events: list[EmittedEvent] = []
+        effects: list[PendingEffectSpec] = []
+        for aid, rec in active_agents:
+            stopped_ids.append(aid)
+            exit_payload: dict[str, Any] = {
+                "agent_id": aid,
+                "reason": PAUSED_EXIT_REASON,
+            }
+            if rec.session_id is not None:
+                exit_payload["session_id"] = rec.session_id
+            events.append(EmittedEvent(event_type="agent.exited", payload=exit_payload))
+            effects.append(
+                PendingEffectSpec(
+                    kind="session.stop",
+                    target_id=aid,
+                    payload={
+                        "agent_id": aid,
+                        "session_id": rec.session_id,
+                        "remove": True,
+                    },
+                    supports_dedup=True,
+                )
+            )
+        return stopped_ids, events, effects
+
+    def _paused_agent_ids_from_log(self, run_id: RunId, proj: RunProjectionSet) -> list[str]:
+        """Recover the exact ordered list of agents stopped by the latest pause boundary."""
+        events = self._bus.event_log.events(run_id)
+        pause_idx: int | None = None
+        for idx in range(len(events) - 1, -1, -1):
+            ev = events[idx]
+            if ev.type == "run.paused" or (
+                ev.type == "run.escalated" and ev.payload.get("severity") == "critical"
+            ):
+                pause_idx = idx
+                break
+            if ev.type == "run.resumed":
+                break
+        if pause_idx is None:
+            return []
+        paused_ids: list[str] = []
+        seen: set[str] = set()
+        for ev in events[pause_idx + 1 :]:
+            if ev.type == "agent.exited" and ev.payload.get("reason") == PAUSED_EXIT_REASON:
+                aid = str(ev.payload["agent_id"])
+                if aid in seen:
+                    continue
+                rec = proj.roster.agents.get(aid)
+                if rec is not None and parse_agent_state(rec.status) is parse_agent_state("exited"):
+                    seen.add(aid)
+                    paused_ids.append(aid)
+        return sorted(paused_ids)
+
     def _handle_pause(self, ctx: CommandContext) -> HandlerOutput:
         proj = self._projections(ctx)
         current = parse_run_state(proj.run_state.status)
-        if current not in {
-            RunLifecycleState.INTAKE,
-            RunLifecycleState.AWAITING_APPROVAL,
-            RunLifecycleState.RUNNING,
-            RunLifecycleState.EVALUATING,
-            RunLifecycleState.DECIDING,
-        }:
+        if current not in _PAUSABLE_STATES:
             return _reject(
                 ctx,
                 reason=f"Cannot pause run in state '{current.value}'",
@@ -220,9 +354,14 @@ class LifecycleManager:
         payload: dict[str, Any] = {}
         if ctx.envelope.params.get("reason") is not None:
             payload["reason"] = str(ctx.envelope.params["reason"])
+        stopped_ids, stop_events, stop_effects = self._stop_active_agents_for_pause(proj)
+        result: dict[str, Any] = {"status": RunLifecycleState.PAUSED.value, **payload}
+        if stopped_ids:
+            result["stopped_agents"] = stopped_ids
         return HandlerOutput(
-            events=(EmittedEvent(event_type="run.paused", payload=payload),),
-            result={"status": RunLifecycleState.PAUSED.value, **payload},
+            events=(EmittedEvent(event_type="run.paused", payload=payload), *stop_events),
+            pending_effects=tuple(stop_effects),
+            result=result,
         )
 
     def _handle_resume(self, ctx: CommandContext) -> HandlerOutput:
@@ -235,11 +374,38 @@ class LifecycleManager:
                 error_code="invalid_run_state",
             )
         payload: dict[str, Any] = {}
+        reason: str | None = None
         if ctx.envelope.params.get("reason") is not None:
-            payload["reason"] = str(ctx.envelope.params["reason"])
+            reason = str(ctx.envelope.params["reason"])
+            payload["reason"] = reason
+
+        events: list[EmittedEvent] = [EmittedEvent(event_type="run.resumed", payload=payload)]
+        effects: list[PendingEffectSpec] = []
+        resumed_ids: list[str] = []
+
+        if self._respawn_planner is not None:
+            for aid in self._paused_agent_ids_from_log(ctx.envelope.run_id, proj):
+                rec = proj.roster.agents.get(aid)
+                if rec is None:
+                    continue
+                brief = _build_resume_brief(proj, agent_id=aid, reason=reason)
+                restarted, respawn_effects = self._respawn_planner(
+                    ctx.envelope.run_id,
+                    rec,
+                    reason="run_resumed",
+                    continuation=brief,
+                )
+                events.append(restarted)
+                effects.extend(respawn_effects)
+                resumed_ids.append(aid)
+
+        result: dict[str, Any] = {"status": RunLifecycleState.RUNNING.value, **payload}
+        if resumed_ids:
+            result["resumed_agents"] = resumed_ids
         return HandlerOutput(
-            events=(EmittedEvent(event_type="run.resumed", payload=payload),),
-            result={"status": RunLifecycleState.RUNNING.value, **payload},
+            events=tuple(events),
+            pending_effects=tuple(effects),
+            result=result,
         )
 
     def _handle_budget_set(self, ctx: CommandContext) -> HandlerOutput:
@@ -280,9 +446,19 @@ class LifecycleManager:
         }
         if "options" in params:
             payload["options"] = [str(o) for o in params["options"]]
+        events: list[EmittedEvent] = [EmittedEvent(event_type="run.escalated", payload=payload)]
+        effects: list[PendingEffectSpec] = []
+        result = dict(payload)
+        if payload["severity"] == "critical" and current in _WALL_CLOCK_ACTIVE_STATES:
+            stopped_ids, stop_events, stop_effects = self._stop_active_agents_for_pause(proj)
+            events.extend(stop_events)
+            effects.extend(stop_effects)
+            if stopped_ids:
+                result["stopped_agents"] = stopped_ids
         return HandlerOutput(
-            events=(EmittedEvent(event_type="run.escalated", payload=payload),),
-            result=dict(payload),
+            events=tuple(events),
+            pending_effects=tuple(effects),
+            result=result,
         )
 
     def _handle_status(self, ctx: CommandContext) -> HandlerOutput:
@@ -358,6 +534,15 @@ class LifecycleManager:
             latest_dec = proj.control.latest_decision
             if latest_dec is not None and latest_dec.accepted:
                 selected = latest_dec.selected_candidate_id
+        elif selected is None and outcome == "budget_exhausted":
+            latest_cp_id = proj.evaluation.latest_checkpoint_id
+            if latest_cp_id and latest_cp_id in proj.evaluation.checkpoints:
+                prog = (proj.evaluation.checkpoints[latest_cp_id].get("checkpoint") or {}).get(
+                    "progress"
+                ) or {}
+                best_cid = prog.get("best_candidate_id")
+                if isinstance(best_cid, str) and best_cid in proj.candidates.candidates:
+                    selected = best_cid
 
         # Hard invariant (arch_summary.md §9): truth-based runs cannot unlock
         # run.terminate(accepted) without independent artifact evaluation where
@@ -519,4 +704,10 @@ class LifecycleManager:
         )
 
 
-__all__ = ["BUDGET_WALL_CLOCK_TIMER_KIND", "FINAL_REPORT_BLOB_KEY", "LifecycleManager"]
+__all__ = [
+    "BUDGET_WALL_CLOCK_TIMER_KIND",
+    "FINAL_REPORT_BLOB_KEY",
+    "PAUSED_EXIT_REASON",
+    "LifecycleManager",
+    "PauseRespawnPlanner",
+]

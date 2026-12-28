@@ -251,12 +251,27 @@ def test_rate_limit_ladder_retry_with_hint_then_reroute_then_reduce(
 def test_exhausted_ladder_escalates_and_pauses_once(tmp_path: Path) -> None:
     r = _Run(tmp_path, limits={"ladders": {"model_unavailable": ["reroute"]}, "alternates": {}})
     try:
+        sid_before = r.sid("bo")
         r.limit("bo", LimitKind.MODEL_UNAVAILABLE)
         (esc,) = r.events("run.escalated")
         assert esc.payload["severity"] == "critical"
         assert "limit.model_unavailable on claude/opus for 'bo'" in esc.payload["reason"]
         assert r.proj().run_state.status == "paused"
-        r.limit("bo", LimitKind.MODEL_UNAVAILABLE)
+        # Hard pause stops the session; even if an in-flight limit arrives for the old sid,
+        # no second escalation is emitted while paused.
+        assert r.sessions.list_sessions(run_id=r.run) == ()
+        r.daemon.agent_manager.ingest_session_event(
+            SessionEvent(
+                seq=99,
+                session_id=sid_before,
+                kind=SessionEventKind.LIMIT,
+                run_id=r.run,
+                state=SessionState.ERROR,
+                limit=LimitKind.MODEL_UNAVAILABLE,
+                reason="provider says model_unavailable",
+            ),
+            agent_id="bo",
+        )
         assert len(r.events("run.escalated")) == 1
     finally:
         r.close()

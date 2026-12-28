@@ -363,11 +363,13 @@ class SessionSpawnEffectDispatcher:
     def _dispatch_stop(self, effect: PendingEffect) -> None:
         agent_id = str(effect.payload.get("agent_id", effect.target_id))
         key = (effect.run_id, agent_id)
-        session_id = (
+        live_sid = self.session_id_for(effect.run_id, agent_id)
+        payload_sid = (
             str(effect.payload["session_id"])
             if effect.payload.get("session_id") is not None
-            else self.session_id_for(effect.run_id, agent_id)
+            else None
         )
+        session_id = live_sid if live_sid is not None else payload_sid
         remove = bool(effect.payload.get("remove", True))
         try:
             if session_id is not None:

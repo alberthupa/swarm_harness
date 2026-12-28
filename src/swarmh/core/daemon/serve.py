@@ -72,6 +72,7 @@ from swarmh.core.domain import (
     SessionEvent,
     SessionEventKind,
     SessionPort,
+    SessionState,
     SessionStatus,
     SnapshotReader,
     StoragePort,
@@ -317,7 +318,8 @@ class _SessionEventPump:
 
     def ensure_run(self, run_id: RunId) -> None:
         with self._lock:
-            if self._closed.is_set() or run_id in self._threads:
+            existing = self._threads.get(run_id)
+            if self._closed.is_set() or (existing is not None and existing.is_alive()):
                 return
             thread = threading.Thread(
                 target=self._pump_run,
@@ -845,8 +847,16 @@ class LocalSwarmd:
         pack_ids = (
             [str(p) for p in raw_pack_ids] if isinstance(raw_pack_ids, (list, tuple)) else None
         )
-        task = proj.run_state.aim or (
-            str(options["task_prompt"]) if options.get("task_prompt") is not None else None
+        raw_continuation = params.get("continuation")
+        raw_task_prompt = options.get("task_prompt")
+        task = (
+            str(raw_continuation)
+            if raw_continuation is not None
+            else (
+                str(raw_task_prompt)
+                if raw_task_prompt is not None and str(raw_task_prompt).strip()
+                else proj.run_state.aim
+            )
         )
         surface, _warnings = self.pack_store.build_surface(
             run_id=str(run_id),
@@ -886,7 +896,17 @@ class LocalSwarmd:
         }
 
     def _on_session_spawned(self, run_id: RunId, agent_id: str, session_id: str) -> None:
-        del agent_id, session_id
+        with self.gateway.runtime_lock, contextlib.suppress(Exception):
+            self.daemon.agent_manager.ingest_session_event(
+                SessionEvent(
+                    seq=0,
+                    session_id=session_id,
+                    kind=SessionEventKind.CREATED,
+                    run_id=run_id,
+                    state=SessionState.STARTING,
+                ),
+                agent_id=agent_id,
+            )
         if self._session_pump is not None:
             self._session_pump.ensure_run(run_id)
 

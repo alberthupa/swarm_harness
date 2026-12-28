@@ -280,6 +280,17 @@ class RunRecovery:
                 abandoned=True,
             )
         proj = self._bus.state_store.projections(run_id)
+        if proj.run_state.status == "paused":
+            return RunRecoveryReport(
+                run_id=run_id,
+                epoch=epoch,
+                rebound_sessions=MappingProxyType(dict(plan.rebound)),
+                lost_agents=tuple(plan.lost),
+                orphan_sessions=tuple(plan.orphans),
+                rearmed_timers=tuple(sorted(timers)),
+                restored_plugins=MappingProxyType(restored),
+                resumed=tuple(resumed),
+            )
         for aid in plan.lost:
             rec = proj.roster.agents.get(aid)
             self._agents.ingest_session_event(
@@ -334,7 +345,7 @@ class RunRecovery:
         state = proj.run_state
         if not self._abandon_orphaned or not plan.had_agents or plan.rebound:
             return False
-        if state.status == "terminated":
+        if state.status in {"terminated", "paused"}:
             return False
         # A session bound since the plan was made (a spawn the reconciler re-dispatched) is live.
         if any(

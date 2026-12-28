@@ -427,6 +427,26 @@ def _rule_matches(rule: PolicyRule, state: Mapping[str, Any], event: Event) -> b
             if event.payload.get(key) != expected:
                 return False
 
+    if "checkpoint_metric_gte" in when and isinstance(when["checkpoint_metric_gte"], Mapping):
+        cp = event.payload.get("checkpoint")
+        metrics_by_cid = cp.get("metrics") if isinstance(cp, Mapping) else None
+        if not isinstance(metrics_by_cid, Mapping):
+            return False
+        for metric_key, threshold in when["checkpoint_metric_gte"].items():
+            matched = False
+            for cand_metrics in metrics_by_cid.values():
+                if isinstance(cand_metrics, Mapping):
+                    raw_val = cand_metrics.get(metric_key)
+                    if (
+                        isinstance(raw_val, (int, float))
+                        and not isinstance(raw_val, bool)
+                        and float(raw_val) >= float(threshold)
+                    ):
+                        matched = True
+                        break
+            if not matched:
+                return False
+
     return True
 
 

@@ -646,6 +646,8 @@ class AgentManager:
             "effort": existing.effort,
             "options": new_options,
         }
+        if continuation is not None:
+            relaunch_params["continuation"] = continuation
         req = build_launch_request(run_id, relaunch_params)
         if self._surface_provider is not None and req.surface is None:
             surface = self._surface_provider(run_id, agent_id, relaunch_params)
@@ -672,7 +674,9 @@ class AgentManager:
                 supports_dedup=True,
             )
         )
-        if continuation is not None:
+        # Real harness surfaces already receive `continuation` as their initial launch task;
+        # non-surface (e.g. fake) drivers receive it via post-spawn `session.send`.
+        if continuation is not None and req.surface is None:
             effects.append(_continuation_effect(agent_id, continuation))
         restarted_payload: dict[str, Any] = {
             "agent_id": agent_id,

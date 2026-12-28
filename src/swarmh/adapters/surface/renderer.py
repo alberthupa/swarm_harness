@@ -292,7 +292,21 @@ class SurfaceRenderer:
                 files.append(rules_md)
             allow_rules = [f"mcp(swarmh_{name}/*)" for name in sorted(surface.servers.keys())]
             allow_rules.extend(f"mcp({name}/*)" for name in sorted(surface.servers.keys()))
-            settings_payload = {"permissions": {"allow": allow_rules}}
+            trusted_dirs: list[str] = []
+            ident_cwd = surface.identity.cwd if surface.identity is not None else None
+            for raw_dir in (ident_cwd, str(surface_root)):
+                if not raw_dir:
+                    continue
+                for candidate in (
+                    str(Path(raw_dir).expanduser()),
+                    str(Path(raw_dir).expanduser().resolve()),
+                ):
+                    if candidate not in trusted_dirs:
+                        trusted_dirs.append(candidate)
+            settings_payload: dict[str, Any] = {
+                "permissions": {"allow": allow_rules},
+                "trustedWorkspaces": trusted_dirs,
+            }
             settings_json = _write_secure_file(
                 surface_root / "agy_settings.json",
                 json.dumps(settings_payload, indent=2, sort_keys=True) + "\n",

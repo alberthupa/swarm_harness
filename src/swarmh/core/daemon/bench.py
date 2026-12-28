@@ -698,13 +698,12 @@ def _run_single_anchor_trial(
             _send("tree.commit", {"tree_id": "cand_tree", "message": "candidate patch"})
         else:
             # Real `hc` session: wait for session readiness in isolated worktree, then prompt.
-            ready_deadline = min(t0 + max_wall_seconds, time.monotonic() + 20.0)
+            ready_deadline = min(t0 + max_wall_seconds, time.monotonic() + 30.0)
             while time.monotonic() < ready_deadline:
-                cur_proj = daemon.bus.state_store.projections(run_id)
-                rec = cur_proj.roster.agents.get("worker_1")
-                if rec is None or rec.session_id is None:
+                sid = daemon.agent_manager.session_id_for(run_id, "worker_1")
+                if sid is None:
                     break
-                st = session_port.status(rec.session_id)
+                st = session_port.status(sid)
                 if st.state.is_ready_for_turn_send() or st.state.is_terminal():
                     break
                 time.sleep(0.25)
@@ -716,11 +715,10 @@ def _run_single_anchor_trial(
             _send("agent.send", {"agent_id": "worker_1", "text": prompt})
             deadline = t0 + max_wall_seconds
             while time.monotonic() < deadline:
-                cur_proj = daemon.bus.state_store.projections(run_id)
-                rec = cur_proj.roster.agents.get("worker_1")
-                if rec is None or rec.session_id is None:
+                sid = daemon.agent_manager.session_id_for(run_id, "worker_1")
+                if sid is None:
                     break
-                st = session_port.status(rec.session_id)
+                st = session_port.status(sid)
                 if st.state.is_terminal() or (st.turn > 0 and st.state.is_ready_for_turn_send()):
                     break
                 time.sleep(0.5)

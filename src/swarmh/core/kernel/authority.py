@@ -21,6 +21,8 @@ _USER_BUDGET_BYPASS_PRIMITIVES: frozenset[str] = frozenset(
     {
         "budget.set",
         "budget.show",
+        "run.pause",
+        "run.resume",
         "run.status",
         "run.terminate",
     }

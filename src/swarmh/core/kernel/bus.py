@@ -996,6 +996,37 @@ class CommandBus:
             )
             return reply, False
 
+        # 4b. Hard pause gate: while a run is paused, swarm agents cannot mutate state or act.
+        if (
+            envelope.actor.kind is ActorKind.SWARM_AGENT
+            and not spec.read_only
+            and self._state.projections(envelope.run_id).run_state.status == "paused"
+        ):
+            reason = (
+                f"Run '{envelope.run_id}' is paused; swarm agent actions ('{envelope.primitive}') "
+                "are suspended until the run is resumed"
+            )
+            reply, _ = self._commit_unit(
+                envelope,
+                emitted=(
+                    EmittedEvent(
+                        event_type="primitive.rejected",
+                        payload={
+                            "command_id": str(envelope.command_id),
+                            "envelope_id": str(envelope.envelope_id),
+                            "primitive": envelope.primitive,
+                            "reason": reason,
+                            "error_code": "run_paused",
+                        },
+                    ),
+                ),
+                status=CommandStatus.REJECTED,
+                default_phase_id=current_phase_id,
+                reason=reason,
+                error_code="run_paused",
+            )
+            return reply, False
+
         # 5. Resolve the typed handler and commit its events and effects.
         reply, pending_effects = self._apply_locked(envelope, spec, current_phase_id)
         return reply, bool(pending_effects)

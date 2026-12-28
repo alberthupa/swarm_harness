@@ -889,13 +889,18 @@
         type: "button", class: `mini ${cls || ""}`,
         onclick: () => submit(envelope(primitive, {})).catch(showError),
       }, label);
+      const pausable = new Set(["running", "evaluating", "deciding", "intake", "awaiting_approval"]);
       return [
-        canCheck && rs.status !== "draft" ? el("button", {
+        canCheck && rs.status !== "draft" && rs.status !== "paused" ? el("button", {
           type: "button", class: "mini ok", disabled: pendingCps > 0,
           title: "Run a non-authoritative mid-run verification checkpoint",
           onclick: () => submit(envelope(CHECKPOINT, {})).catch(showError),
         }, pendingCps > 0 ? "Check running…" : "Run Check") : null,
-        rs.status === "paused" ? act("Resume", RESUME) : rs.status === "running" ? act("Pause", PAUSE) : null,
+        rs.status === "paused"
+          ? act("Resume", RESUME, "ok")
+          : pausable.has(rs.status)
+            ? act("Pause", PAUSE)
+            : null,
         el("button", { type: "button", class: "mini bad", onclick: () => openStop() }, "Stop run…"),
       ];
     });
@@ -935,6 +940,14 @@
       if (ids.length && !terminated) {
         note("wait", `${ids.length} proposal${ids.length > 1 ? "s" : ""} await your approval: ` +
           ids.map((id) => pending[id].primitive ?? "?").join(", "), "overview", "Review");
+      }
+      if (rs.status === "paused") {
+        note(
+          "wait",
+          "Run is paused — active agent sessions are stopped, git worktrees and history are preserved, and timers are held.",
+          isLive() ? () => submit(envelope(RESUME, {})).catch(showError) : null,
+          "Resume",
+        );
       }
       if (terminated) {
         const selected = rs.selected_candidate_id;

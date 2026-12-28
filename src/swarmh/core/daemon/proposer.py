@@ -530,13 +530,12 @@ class MetaSwarmProposer:
                     # Real `hc` proposer session: wait for readiness in isolated worktree, prompt.
                     tpath = hc_tree_path if hc_tree_path is not None else seed_repo
                     t_start = time.monotonic()
-                    ready_deadline = min(t_start + max_wall_seconds, t_start + 20.0)
+                    ready_deadline = min(t_start + max_wall_seconds, t_start + 30.0)
                     while time.monotonic() < ready_deadline:
-                        cur = daemon.bus.state_store.projections(run_id)
-                        rec = cur.roster.agents.get("proposer_1")
-                        if rec is None or rec.session_id is None:
+                        sid = daemon.agent_manager.session_id_for(run_id, "proposer_1")
+                        if sid is None:
                             break
-                        st = session_port.status(rec.session_id)
+                        st = session_port.status(sid)
                         if st.state.is_ready_for_turn_send() or st.state.is_terminal():
                             break
                         time.sleep(0.25)
@@ -544,20 +543,21 @@ class MetaSwarmProposer:
                         f"You are an RSI Meta-Swarm Proposer for category '{category}'.\n"
                         f"Work strictly inside {tpath} and write a valid 6-layer SwarmGenome "
                         "manifest to `genome.json`.\n"
+                        "IMPORTANT: You MUST change `genome_id` to a new unique ID (e.g. "
+                        f"`genome:mut_{uuid.uuid4().hex[:8]}`), set `parent_genome_id` to "
+                        f"`{base_genome.genome_id}`, and modify at least one layer to address "
+                        "the failure clusters before ending your turn.\n"
                         f"Known genome IDs to NOT repeat: {sorted(known_ids)[:15]}\n"
                         f"Failure clusters summary: {json.dumps(clusters[:3])}\n"
                         f"Baseline genome template:\n{base_genome.to_json()}\n"
-                        "Modify at least one layer to address the failure clusters and write "
-                        "valid JSON to `genome.json` before ending your turn."
                     )
                     _send("agent.send", {"agent_id": "proposer_1", "text": prompt})
                     deadline = t_start + max_wall_seconds
                     while time.monotonic() < deadline:
-                        cur = daemon.bus.state_store.projections(run_id)
-                        rec = cur.roster.agents.get("proposer_1")
-                        if rec is None or rec.session_id is None:
+                        sid = daemon.agent_manager.session_id_for(run_id, "proposer_1")
+                        if sid is None:
                             break
-                        st = session_port.status(rec.session_id)
+                        st = session_port.status(sid)
                         if st.state.is_terminal() or (
                             st.turn > 0 and st.state.is_ready_for_turn_send()
                         ):
@@ -565,6 +565,15 @@ class MetaSwarmProposer:
                         time.sleep(0.5)
                     _send("tree.commit", {"tree_id": "proposer_tree_0", "message": "hc proposal"})
                     parsed_hc, overlays_hc, err_hc = _read_candidate_from_tree(tpath)
+                    if (
+                        parsed_hc is not None
+                        and str(parsed_hc.get("genome_id") or "") == base_genome.genome_id
+                    ):
+                        err_hc = (
+                            f"Proposer left genome_id unchanged ('{base_genome.genome_id}'); "
+                            "must emit a novel mutated genome"
+                        )
+                        parsed_hc = None
                     if parsed_hc is None:
                         pid = f"prop_{uuid.uuid4().hex[:10]}"
                         self._ledger.record_proposal(

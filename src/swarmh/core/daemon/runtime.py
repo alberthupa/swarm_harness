@@ -391,7 +391,11 @@ class SwarmDaemon:
             self._plugin_registry,
             scheduler=self._scheduler,
         )
-        self._lifecycle_manager = LifecycleManager(self._bus, scheduler=self._scheduler)
+        self._lifecycle_manager = LifecycleManager(
+            self._bus,
+            scheduler=self._scheduler,
+            respawn_planner=self._agent_manager.plan_respawn,
+        )
         self._policy_engine = ControlPolicyEngine(
             self._bus,
             self._plugin_registry,

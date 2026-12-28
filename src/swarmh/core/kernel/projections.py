@@ -500,11 +500,7 @@ def _fold_roster(roster: RosterProjection, event: Event) -> RosterProjection:
         aid = str(payload["agent_id"])
         existing = agents.get(aid)
         if existing is not None:
-            new_sess = (
-                str(payload["session_id"])
-                if payload.get("session_id") is not None
-                else existing.session_id
-            )
+            new_sess = str(payload["session_id"]) if payload.get("session_id") is not None else None
             agents[aid] = replace(
                 existing,
                 status=str(payload.get("status", "starting")),

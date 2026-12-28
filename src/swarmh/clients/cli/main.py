@@ -66,6 +66,8 @@ WEB_INFO_NAME = "web.json"
 CONVENIENCE_COMMANDS = (
     "new",
     "start",
+    "pause",
+    "resume",
     "ledger",
     "bench",
     "runs",
@@ -360,6 +362,16 @@ def build_parser(surface: RegistrySurface | None = None) -> argparse.ArgumentPar
     )
     approvals = sub.add_parser("approvals", help="list pending approvals of a run")
     approvals.add_argument("run")
+    pause_cmd = sub.add_parser(
+        "pause", help="pause a run (stops active agent sessions and holds timers)"
+    )
+    pause_cmd.add_argument("run")
+    pause_cmd.add_argument("--reason", help="optional reason recorded on run.paused")
+    resume_cmd = sub.add_parser(
+        "resume", help="resume a paused run (respawns paused agents in their worktrees)"
+    )
+    resume_cmd.add_argument("run")
+    resume_cmd.add_argument("--reason", help="optional reason passed to resumed agents")
     help_cmd = sub.add_parser("help", help="describe primitives")
     help_cmd.add_argument("primitive", nargs="?")
     tui = sub.add_parser("tui", help="open the cockpit for a run")
@@ -754,6 +766,24 @@ def run_command(args: argparse.Namespace, out: TextIO, surface: RegistrySurface)
             return code
         if cmd == "start":
             return start_run(client, args, out)
+        if cmd == "pause":
+            params = {"reason": args.reason} if args.reason else {}
+            reply = client.submit(args.run, "run.pause", params)
+            text, code = format_reply(reply)
+            stopped = (reply.get("result") or {}).get("stopped_agents") or []
+            if code == EXIT_OK and stopped:
+                text += f"  stopped_agents={','.join(stopped)}"
+            _emit(out, args, reply, text)
+            return code
+        if cmd == "resume":
+            params = {"reason": args.reason} if args.reason else {}
+            reply = client.submit(args.run, "run.resume", params)
+            text, code = format_reply(reply)
+            resumed = (reply.get("result") or {}).get("resumed_agents") or []
+            if code == EXIT_OK and resumed:
+                text += f"  resumed_agents={','.join(resumed)}"
+            _emit(out, args, reply, text)
+            return code
         if cmd == "runs":
             runs = client.runs()
             lines = [
