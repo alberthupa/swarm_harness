@@ -156,10 +156,67 @@ def test_front_agent_concierge_tools_and_strict_authority_firewall(tmp_path: Pat
                 ("telemetry.configure", {"enabled": True}),
                 ("telemetry.flush", {}),
                 ("front.ensure", {}),
+                ("front.keys", {"keys": ["enter"]}),
+                ("front.interrupt", {}),
                 ("front.stop", {}),
             )
             for method, ext_params in user_only_calls:
                 with pytest.raises(RpcError, match="only the user"):
                     op_client.call(method, ext_params)
+    finally:
+        srv.close()
+
+
+@pytest.mark.integration
+def test_front_agent_interactive_keys_unblock_and_send(tmp_path: Path) -> None:
+    from swarmh.adapters.session_fake import FakeSessionAdapter, FakeSessionScript, FakeTurnStep
+    from swarmh.core.domain import SessionState
+
+    srv = LocalSwarmd(tmp_path / "state", session="fake").start()
+    try:
+        sessions = srv.front._session_port
+        assert isinstance(sessions, FakeSessionAdapter)
+        sessions.register_script(
+            "front",
+            FakeSessionScript(
+                initial_state=SessionState.BLOCKED,
+                initial_blocked_kind="permission",
+                initial_output=("Approve workspace permission? [Enter]",),
+                steps=(FakeTurnStep(response_lines=("Front Agent working: plan ready.",)),),
+            ),
+        )
+        user_token = (srv.paths.tokens / "user.token").read_text(encoding="utf-8").strip()
+        with SwarmClient.connect_unix(str(srv.paths.socket), token=user_token) as uclient:
+            st = uclient.front_ensure()
+            assert st["running"] is True
+            assert st["state"] == "blocked"
+            assert st["blocked_kind"] == "permission"
+            initial_sid = st["session_id"]
+
+            # Sending text while blocked refuses cleanly without killing the session.
+            with pytest.raises(RpcError, match="blocked"):
+                uclient.front_send("plan a benchmark run")
+            st_still = uclient.front_status()
+            assert st_still["session_id"] == initial_sid
+            assert st_still["state"] == "blocked"
+
+            # Pressing Enter via front.keys unblocks the interactive permission prompt.
+            kres = uclient.front_keys(["enter"])
+            assert kres["sent"] is True
+            assert kres["keys"] == ["enter"]
+            assert kres["status"]["state"] == "idle"
+            assert kres["status"]["blocked_kind"] is None
+
+            # Now front.send delivers cleanly and produces terminal output.
+            sres = uclient.front_send("plan a benchmark run")
+            assert sres["sent"] is True
+            assert sres["receipt"]["delivered"] is True
+
+            read_res = uclient.front_read(lines=80)
+            assert "Front Agent working: plan ready." in read_res["output"]
+
+            # Interrupt also works cleanly on the active session.
+            ires = uclient.front_interrupt()
+            assert ires["interrupted"] is True
     finally:
         srv.close()

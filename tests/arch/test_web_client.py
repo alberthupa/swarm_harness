@@ -64,6 +64,8 @@ def gateway_methods() -> frozenset[str]:
         "front.ensure",
         "front.status",
         "front.send",
+        "front.keys",
+        "front.interrupt",
         "front.read",
         "front.stop",
     ], extensions

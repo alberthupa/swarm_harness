@@ -576,6 +576,20 @@ class HcSessionAdapter:
             key=str(res["key"]) if res.get("key") is not None else None,
         )
 
+    def send_keys(
+        self,
+        session_id: str,
+        keys: Sequence[str],
+    ) -> dict[str, Any]:
+        key_list = [str(k) for k in keys if str(k)]
+        if not key_list:
+            raise ValueError("send_keys requires at least one key")
+        return self._call(
+            "terminal.keys",
+            {"terminal": session_id, "keys": key_list},
+            session_id=session_id,
+        )
+
     def stop(self, session_id: str, *, remove: bool = True) -> SessionStatus:
         with self._queue_lock:
             self._queued_sends.pop(session_id, None)

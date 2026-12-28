@@ -2600,12 +2600,35 @@
 
   // -- Front Agent drawer (M13, operator-scoped hc concierge) -------------------------------
 
+  const FRONT_POLL_MS = 750;
+  let frontPollTimer = null;
+  let frontReading = false;
+  let frontRunning = false;
+
   function renderFrontState(status, output = null) {
     const st = dict(status);
+    frontRunning = Boolean(st.running);
+    const stateStr = String(st.state || (st.running ? "idle" : "stopped"));
+    const statePill = $("front-state");
+    statePill.textContent = stateStr;
+    statePill.className = `pill ${
+      stateStr === "blocked" ? "warn" : stateStr === "working" ? "on" : st.running ? "ok" : "dim"
+    }`;
+
     const pairing = st.harness ? `${st.harness}/${st.model || "?"}${st.effort ? ` (${st.effort})` : ""}` : "stopped";
     const fb = st.fallback_used ? " · fallback" : "";
     const focus = st.focus_run_id ? ` · run ${st.focus_run_id}` : "";
-    $("front-meta").textContent = `${st.running ? "running" : "stopped"} · ${pairing}${fb}${focus}`;
+    $("front-meta").textContent = `${pairing}${fb}${focus}`;
+
+    const banner = $("front-banner");
+    if (stateStr === "blocked") {
+      const kind = st.blocked_kind ? ` (${st.blocked_kind})` : "";
+      banner.textContent = `Waiting on interactive prompt${kind} — click the terminal and press Enter, or use the keys below.`;
+      banner.hidden = false;
+    } else {
+      banner.hidden = true;
+    }
+
     const msgs = list(st.messages);
     const box = $("front-transcript");
     if (!msgs.length) {
@@ -2616,28 +2639,106 @@
           el("strong", {}, `${m.role || "user"}: `),
           String(m.text || "")))
       );
+      box.scrollTop = box.scrollHeight;
     }
     if (output !== null) {
-      $("front-output").textContent = output || "(no terminal output yet)";
+      const outEl = $("front-output");
+      const nearBottom = outEl.scrollHeight - outEl.scrollTop - outEl.clientHeight <= 36;
+      const nextText = output || "(no terminal output yet)";
+      if (outEl.textContent !== nextText) {
+        outEl.textContent = nextText;
+        if (nearBottom) outEl.scrollTop = outEl.scrollHeight;
+      }
+    }
+    const keysDisabled = !frontRunning;
+    for (const btn of $("front-keys").querySelectorAll("button")) {
+      btn.disabled = keysDisabled;
     }
   }
 
-  async function refreshFront() {
-    if (!rpc.ready) return;
+  async function refreshFront({ silent = false } = {}) {
+    if (!rpc.ready || frontReading) return;
+    frontReading = true;
     try {
-      const res = await rpc.call("front.read", { lines: 120 });
+      const res = await rpc.call("front.read", { lines: 160 });
       renderFrontState(res.status, res.output || "");
+    } catch (err) {
+      if (!silent) showError(err);
+    } finally {
+      frontReading = false;
+    }
+  }
+
+  function startFrontPolling() {
+    if (frontPollTimer !== null) return;
+    frontPollTimer = setInterval(() => {
+      const drawer = $("front-drawer");
+      if (!drawer.hidden && rpc.ready && !document.hidden) {
+        refreshFront({ silent: true });
+      }
+    }, FRONT_POLL_MS);
+  }
+
+  function stopFrontPolling() {
+    if (frontPollTimer !== null) {
+      clearInterval(frontPollTimer);
+      frontPollTimer = null;
+    }
+  }
+
+  function scheduleFrontBurstRefresh() {
+    setTimeout(() => { if (!$("front-drawer").hidden) refreshFront({ silent: true }); }, 150);
+    setTimeout(() => { if (!$("front-drawer").hidden) refreshFront({ silent: true }); }, 600);
+  }
+
+  async function sendFrontKeys(keys) {
+    if (!rpc.ready || !keys.length) return;
+    try {
+      const res = await rpc.call("front.keys", { keys });
+      renderFrontState(res.status);
+      scheduleFrontBurstRefresh();
     } catch (err) {
       showError(err);
     }
   }
 
+  function keyEventToHcKey(e) {
+    if (e.metaKey) return null;
+    if (e.ctrlKey) {
+      const k = e.key.toLowerCase();
+      if (k === "c" || k === "d" || k === "l" || k === "u" || k === "z") return `ctrl+${k}`;
+      return null;
+    }
+    const map = {
+      Enter: "enter",
+      Escape: "esc",
+      Tab: "tab",
+      Backspace: "backspace",
+      ArrowUp: "up",
+      ArrowDown: "down",
+      ArrowLeft: "left",
+      ArrowRight: "right",
+      " ": "space",
+    };
+    if (Object.prototype.hasOwnProperty.call(map, e.key)) return map[e.key];
+    if (e.key.length === 1 && !e.altKey) return e.key;
+    return null;
+  }
+
   $("front-toggle").addEventListener("click", () => {
     const drawer = $("front-drawer");
     drawer.hidden = !drawer.hidden;
-    if (!drawer.hidden) refreshFront();
+    if (!drawer.hidden) {
+      refreshFront();
+      startFrontPolling();
+    } else {
+      stopFrontPolling();
+    }
   });
-  $("front-close").addEventListener("click", () => { $("front-drawer").hidden = true; });
+  $("front-close").addEventListener("click", () => {
+    $("front-drawer").hidden = true;
+    stopFrontPolling();
+  });
   $("front-refresh").addEventListener("click", () => refreshFront());
   $("front-start").addEventListener("click", async () => {
     try {
@@ -2645,7 +2746,9 @@
       const st = await rpc.call("front.ensure", params);
       renderFrontState(st);
       toast(`Front Agent started (${st.harness}/${st.model})`, "ok");
+      startFrontPolling();
       refreshFront();
+      scheduleFrontBurstRefresh();
     } catch (err) {
       showError(err);
     }
@@ -2659,19 +2762,63 @@
       showError(err);
     }
   });
+  $("front-keys").addEventListener("click", (e) => {
+    const btn = e.target.closest("button[data-key]");
+    if (!btn) return;
+    sendFrontKeys([btn.dataset.key]);
+  });
+  $("front-interrupt").addEventListener("click", async () => {
+    if (!rpc.ready) return;
+    try {
+      const res = await rpc.call("front.interrupt", {});
+      renderFrontState(res.status);
+      toast("Interrupt sent to Front Agent", "ok");
+      scheduleFrontBurstRefresh();
+    } catch (err) {
+      showError(err);
+    }
+  });
+  $("front-output").addEventListener("focus", () => {
+    $("front-kbd-hint").textContent = "Terminal focused — keys go live to session";
+  });
+  $("front-output").addEventListener("blur", () => {
+    $("front-kbd-hint").textContent = "Click terminal to type keys";
+  });
+  $("front-output").addEventListener("keydown", (e) => {
+    if (!frontRunning) return;
+    const hcKey = keyEventToHcKey(e);
+    if (!hcKey) return;
+    e.preventDefault();
+    sendFrontKeys([hcKey]);
+  });
   $("front-form").addEventListener("submit", async (e) => {
     e.preventDefault();
     const input = $("front-input");
+    const sendBtn = $("front-send");
     const text = input.value.trim();
     if (!text) return;
     input.value = "";
+    sendBtn.disabled = true;
+    sendBtn.textContent = "Sending…";
     try {
       const params = view.runId ? { text, run_id: view.runId } : { text };
       const res = await rpc.call("front.send", params);
       renderFrontState(res.status);
+      startFrontPolling();
+      if (res.receipt && res.receipt.queued) {
+        toast("Message queued — Front Agent will process it next", "ok");
+      }
       refreshFront();
+      scheduleFrontBurstRefresh();
     } catch (err) {
+      input.value = text;
       showError(err);
+      if (String(err && err.message || "").toLowerCase().includes("blocked")) {
+        $("front-output").focus();
+      }
+    } finally {
+      sendBtn.disabled = false;
+      sendBtn.textContent = "Send";
     }
   });
 

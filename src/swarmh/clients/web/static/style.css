@@ -360,21 +360,32 @@ dialog h2 { font-size: 16px; margin-bottom: 6px; }
 
 /* -- Front Agent drawer (M13) -------------------------------------------------------------- */
 .front-drawer {
-  position: fixed; top: 46px; right: 0; bottom: 0; width: min(440px, 95vw);
+  position: fixed; top: 46px; right: 0; bottom: 0; width: min(560px, 95vw);
   background: var(--panel); border-left: 1px solid var(--line); z-index: 20;
   display: flex; flex-direction: column; gap: 8px; padding: 12px;
   box-shadow: -6px 0 24px rgba(0, 0, 0, .35);
 }
 .front-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.front-title-row { display: flex; align-items: center; gap: 8px; }
+.front-banner {
+  font-size: 12px; padding: 6px 8px; border-radius: 6px;
+  border: 1px solid var(--warn, #d97706); background: rgba(217, 119, 6, .14);
+}
 .front-transcript {
-  display: flex; flex-direction: column; gap: 6px; overflow: auto; max-height: 36vh;
+  display: flex; flex-direction: column; gap: 6px; overflow: auto; max-height: 24vh;
   padding: 6px; border: 1px solid var(--line); border-radius: 6px; background: var(--raised);
 }
 .front-msg { font-size: 12px; padding: 6px 8px; border-radius: 6px; background: var(--panel); border: 1px solid var(--line); }
 .front-output {
   flex: 1; margin: 0; overflow: auto; padding: 8px; border-radius: 6px;
   border: 1px solid var(--line); background: var(--bg); font-family: var(--mono);
-  font-size: 12px; white-space: pre-wrap;
+  font-size: 12px; white-space: pre-wrap; outline: none; cursor: text;
 }
+.front-output:focus {
+  border-color: var(--accent, #60a5fa);
+  box-shadow: 0 0 0 2px rgba(96, 165, 250, .25);
+}
+.front-keys { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.front-keys #front-kbd-hint { margin-left: auto; }
 .front-form { display: flex; gap: 6px; }
 .front-form input { flex: 1; }

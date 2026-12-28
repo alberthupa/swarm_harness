@@ -13,7 +13,7 @@ import queue
 import socket
 import threading
 import uuid
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
@@ -333,12 +333,31 @@ class SwarmClient:
         """Current Front Agent session status and transcript (read-only)."""
         return dict(self.call("front.status"))
 
-    def front_send(self, text: str, *, run_id: str | None = None) -> dict[str, Any]:
+    def front_send(
+        self,
+        text: str,
+        *,
+        run_id: str | None = None,
+        force: bool = False,
+        wait_until_idle: bool = False,
+    ) -> dict[str, Any]:
         """Send a user message to the Front Agent session (user-only)."""
         params: dict[str, Any] = {"text": text}
         if run_id is not None:
             params["run_id"] = run_id
+        if force:
+            params["force"] = True
+        if wait_until_idle:
+            params["wait_until_idle"] = True
         return dict(self.call("front.send", params))
+
+    def front_keys(self, keys: Sequence[str]) -> dict[str, Any]:
+        """Send raw terminal keys (e.g. 'enter', 'esc', 'up', 'ctrl+c') to Front Agent."""
+        return dict(self.call("front.keys", {"keys": list(keys)}))
+
+    def front_interrupt(self) -> dict[str, Any]:
+        """Send an interrupt signal to the Front Agent terminal session (user-only)."""
+        return dict(self.call("front.interrupt"))
 
     def front_read(self, *, lines: int = 120) -> dict[str, Any]:
         """Read recent terminal output and messages from the Front Agent (read-only)."""

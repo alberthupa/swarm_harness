@@ -38,6 +38,7 @@ from swarmh.core.domain import (
     HealthVerdict,
     PreflightRequest,
     RunId,
+    SessionBlockedError,
     SessionError,
     SessionPort,
     SessionState,
@@ -244,7 +245,7 @@ class FrontAgentService:
                 effort=pairing.effort,
                 cwd=cwd,
                 env=env,
-                permission_profile="read_only",
+                permission_profile="auto_workspace",
                 task_prompt=task_prompt,
                 surface=surface,
                 labels=labels,
@@ -274,15 +275,17 @@ class FrontAgentService:
         self._trust_driver = driver
         return session_id
 
-    def _session_alive_locked(self) -> tuple[bool, SessionState | None, str | None]:
+    def _session_alive_locked(
+        self,
+    ) -> tuple[bool, SessionState | None, str | None, str | None]:
         if self._session_id is None:
-            return False, None, None
+            return False, None, None, None
         try:
             st = self._session_port.status(self._session_id)
         except Exception:
-            return False, None, None
+            return False, None, None, None
         alive = st.state not in _INACTIVE_SESSION_STATES
-        return alive, st.state, st.reason or st.message
+        return alive, st.state, st.reason or st.message, st.blocked_kind
 
     def _append_message_locked(self, role: str, text: str) -> None:
         self._messages.append(
@@ -311,7 +314,7 @@ class FrontAgentService:
         with self._lock:
             if focus_run is not None:
                 self._focus_run_id = focus_run
-            alive, _state, _reason = self._session_alive_locked()
+            alive, _state, _reason, _blocked = self._session_alive_locked()
             if alive and not restart and req_harness is None and req_model is None:
                 return self.status()
             if alive:
@@ -367,10 +370,12 @@ class FrontAgentService:
         if not text:
             raise ValueError("front.send requires non-empty 'text'")
         run_id = params.get("run_id")
+        force = bool(params.get("force", False))
+        wait_until_idle = bool(params.get("wait_until_idle", False))
         with self._lock:
             if run_id not in (None, ""):
                 self._focus_run_id = str(run_id).strip()
-            alive, _state, reason = self._session_alive_locked()
+            alive, _state, reason, _blocked = self._session_alive_locked()
             if not alive:
                 self.ensure({"run_id": self._focus_run_id})
             elif (
@@ -383,7 +388,17 @@ class FrontAgentService:
 
             assert self._session_id is not None
             try:
-                receipt = self._session_port.send(self._session_id, text)
+                receipt = self._session_port.send(
+                    self._session_id,
+                    text,
+                    wait_until_idle=wait_until_idle,
+                    force=force,
+                )
+            except SessionBlockedError as exc:
+                raise ValueError(
+                    "Front Agent is waiting on an interactive prompt (blocked); "
+                    "press Enter or use the terminal keys to respond."
+                ) from exc
             except (SessionError, OSError) as exc:
                 err_text = str(exc)
                 if (
@@ -393,12 +408,17 @@ class FrontAgentService:
                 ):
                     self._switch_to_fallback_locked(err_text)
                     assert self._session_id is not None
-                    receipt = self._session_port.send(self._session_id, text)
+                    receipt = self._session_port.send(
+                        self._session_id,
+                        text,
+                        wait_until_idle=wait_until_idle,
+                        force=force,
+                    )
                 else:
                     raise ValueError(f"front.send failed: {exc}") from exc
 
             # Check if session immediately transitioned to an error/limit state.
-            _alive_after, _state_after, reason_after = self._session_alive_locked()
+            _alive_after, _state_after, reason_after, _blocked_after = self._session_alive_locked()
             if (
                 reason_after
                 and _is_limit_error(reason_after)
@@ -407,12 +427,58 @@ class FrontAgentService:
             ):
                 self._switch_to_fallback_locked(reason_after)
                 assert self._session_id is not None
-                receipt = self._session_port.send(self._session_id, text)
+                receipt = self._session_port.send(
+                    self._session_id,
+                    text,
+                    wait_until_idle=wait_until_idle,
+                    force=force,
+                )
 
             self._append_message_locked("user", text)
             return {
                 "sent": True,
                 "receipt": receipt.to_dict(),
+                "status": self.status(),
+            }
+
+    def keys(self, params: Mapping[str, Any]) -> dict[str, Any]:
+        raw_keys = params.get("keys")
+        if raw_keys is None and params.get("key") is not None:
+            raw_keys = [params["key"]]
+        if isinstance(raw_keys, str):
+            raw_keys = [raw_keys]
+        if not isinstance(raw_keys, (list, tuple)):
+            raise ValueError("front.keys requires non-empty 'keys' list")
+        key_list = [str(k) for k in raw_keys if str(k)]
+        if not key_list:
+            raise ValueError("front.keys requires non-empty 'keys' list")
+        with self._lock:
+            alive, _state, _reason, _blocked = self._session_alive_locked()
+            if not alive or self._session_id is None:
+                raise ValueError("Front Agent is not running")
+            try:
+                res = self._session_port.send_keys(self._session_id, key_list)
+            except (SessionError, OSError) as exc:
+                raise ValueError(f"front.keys failed: {exc}") from exc
+            return {
+                "sent": True,
+                "keys": key_list,
+                "result": dict(res),
+                "status": self.status(),
+            }
+
+    def interrupt(self) -> dict[str, Any]:
+        with self._lock:
+            alive, _state, _reason, _blocked = self._session_alive_locked()
+            if not alive or self._session_id is None:
+                raise ValueError("Front Agent is not running")
+            try:
+                res = self._session_port.interrupt(self._session_id)
+            except (SessionError, OSError) as exc:
+                raise ValueError(f"front.interrupt failed: {exc}") from exc
+            return {
+                "interrupted": True,
+                "result": res.to_dict(),
                 "status": self.status(),
             }
 
@@ -442,13 +508,14 @@ class FrontAgentService:
 
     def status(self) -> dict[str, Any]:
         with self._lock:
-            alive, state, reason = self._session_alive_locked()
+            alive, state, reason, blocked_kind = self._session_alive_locked()
             sid = self._session_id if alive else None
             return {
                 "running": alive,
                 "session_id": sid,
                 "state": state.value if state is not None else "stopped",
                 "reason": reason,
+                "blocked_kind": blocked_kind,
                 "actor": {"kind": "operator", "id": "operator"},
                 "harness": self._active_pairing.harness if self._active_pairing else None,
                 "model": self._resolved_model
