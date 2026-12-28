@@ -160,7 +160,8 @@ class DecisionEngine:
 
     def _handle_switch(self, ctx: CommandContext) -> HandlerOutput:
         params = ctx.envelope.params
-        protocol = str(params["protocol"])
+        raw_protocol = str(params["protocol"]).strip()
+        protocol = "unanimity" if raw_protocol == "consensus" else raw_protocol
         plugin = self._registry.get(PluginKind.DECISION, protocol)
         if plugin is None:
             known = sorted(self._registry.ids_by_kind(PluginKind.DECISION))

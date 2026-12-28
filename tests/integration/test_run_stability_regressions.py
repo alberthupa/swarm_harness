@@ -262,6 +262,13 @@ def test_swarm_agent_denied_run_lifecycle_and_empty_tree_id_normalized(tmp_path:
         )
         assert pub.status is CommandStatus.ACCEPTED, pub.reason
 
+        # decision.switch("consensus") aliases cleanly to "unanimity" (never falls back to "none").
+        sw = daemon.bus.dispatch(
+            _env(run_id, 11, user, "decision.switch", {"protocol": "consensus"})
+        )
+        assert sw.status is CommandStatus.ACCEPTED, sw.reason
+        assert daemon.bus.state_store.projections(run_id).run_state.decision_protocol == "unanimity"
+
         # Hierarchy brief for non-root worker includes hierarchy rules guidance.
         brief = daemon.interaction_engine.brief_for(run_id, "qwen-1")
         assert "Hierarchy rules:" in brief["text"]

@@ -39,6 +39,7 @@ _EVALUATOR_DECISIONS: frozenset[str] = frozenset(
     {"best_of_n", "truth_wins", "pareto", "satisficing"}
 )
 _VOTE_DECISIONS: frozenset[str] = frozenset({"majority", "unanimity", "weighted"})
+_DECISION_ALIASES: Mapping[str, str] = {"consensus": "unanimity"}
 _ISOLATED_SAFE_INTERACTIONS: frozenset[str] = frozenset({"independent_exploration", "competition"})
 
 
@@ -556,14 +557,65 @@ def _default_rules_for(
                         "once": False,
                         "justification": "Peer review completed; run decision protocol",
                     },
+                    {
+                        "name": "decision_failed_to_synthesis",
+                        "event_type": "decision.completed",
+                        "when": {"decision_accepted": False, "phase_count_lte": 2},
+                        "actions": [
+                            {
+                                "primitive": "topology.reconfigure",
+                                "params": {"graph": "blackboard"},
+                            },
+                            {
+                                "primitive": "interaction.switch",
+                                "params": {"protocol": "synthesis"},
+                            },
+                        ],
+                        "once": True,
+                        "justification": (
+                            "Peer review decision did not reach consensus; switch to synthesis "
+                            "to converge on one candidate"
+                        ),
+                    },
+                    {
+                        "name": "synthesis_to_peer_review",
+                        "event_type": "phase.exit_condition_met",
+                        "when": {"interaction_protocol": "synthesis"},
+                        "actions": [
+                            {"primitive": "decision.switch", "params": {"protocol": "unanimity"}},
+                            {
+                                "primitive": "interaction.switch",
+                                "params": {
+                                    "protocol": "peer_review",
+                                    "config": {
+                                        "candidate_ids": ["$candidate_id"],
+                                        "count_author_approval": True,
+                                    },
+                                },
+                            },
+                        ],
+                        "once": True,
+                        "justification": (
+                            "Synthesis candidate published; return to unanimous peer review "
+                            "for final consensus"
+                        ),
+                    },
                 ]
             )
+        escalate_when: dict[str, Any] = (
+            {"decision_accepted": False}
+            if (
+                (has_evaluators and decision in _EVALUATOR_DECISIONS)
+                or decision in {"argument_based", "delegated", "agentic_subrun", "none"}
+            )
+            else {"decision_accepted": False, "phase_count_gte": 3}
+        )
         rules.extend(
             [
                 {
                     "name": "decision_failed_to_escalate",
                     "event_type": "decision.completed",
-                    "when": {"decision_accepted": False},
+                    "when": escalate_when,
                     "actions": [
                         {
                             "primitive": "escalate",
@@ -1798,7 +1850,8 @@ def resolve_start_config(
         else ("delegated" if interaction == "delegation" else DEFAULT_DECISION)
     )
     if cli_decision or cfg.get("decision"):
-        decision = str(cli_decision or cfg.get("decision")).strip()
+        raw_decision = str(cli_decision or cfg.get("decision")).strip()
+        decision = _DECISION_ALIASES.get(raw_decision, raw_decision)
         field_sources["decision"] = "user"
     elif "decision" in rsi_dims and rsi_source is not None:
         # Don't adopt an evaluator-requiring decision (e.g. truth_wins) when no decision
