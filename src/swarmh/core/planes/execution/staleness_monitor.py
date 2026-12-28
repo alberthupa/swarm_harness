@@ -510,6 +510,32 @@ class StalenessMonitor:
                 stances = resolve_revision_stances(rec.to_dict())
                 if agent_id in stances.approvers and agent_id not in stances.objectors:
                     return True
+        if protocol == "synthesis":
+            synthesizers: set[str] = set()
+            for aid, role in proj.topology.roles.items():
+                if role in {"root", "lead", "orchestrator", "hub"}:
+                    synthesizers.add(str(aid))
+            parents = proj.topology.spec.get("parents")
+            if isinstance(parents, Mapping):
+                child_ids = {str(k) for k in parents}
+                for p in parents.values():
+                    if isinstance(p, str) and p.strip() and p not in child_ids:
+                        synthesizers.add(p.strip())
+            for spec_key in ("root", "hub", "lead"):
+                val = proj.topology.spec.get(spec_key)
+                if isinstance(val, str) and val.strip():
+                    synthesizers.add(val.strip())
+            cfg = proj.control.latest_config
+            if cfg is not None:
+                for key in ("synthesizer", "delegator", "lead"):
+                    val = cfg.interaction_config.get(key)
+                    if isinstance(val, str) and val.strip():
+                        synthesizers.add(val.strip())
+                delegate = cfg.decision_config.get("delegate")
+                if isinstance(delegate, str) and delegate.strip():
+                    synthesizers.add(delegate.strip())
+            if synthesizers and agent_id not in synthesizers:
+                return True
         return False
 
     def _evaluate(self, run_id: RunId, run: _RunTrack, event: Event, now: float) -> None:

@@ -346,9 +346,12 @@ class SessionSpawnEffectDispatcher:
                 driver.teardown_trust(new_lease)
             raise
 
-        # Release any superseded lease for this agent (e.g. restart / pairing replace).
+        # Release any superseded lease for this agent only if harness or workspace changed;
+        # restarting on the same harness/workspace reuses the freshly materialized surface dir.
         old_lease = self._active_leases.pop(key, None)
-        if old_lease is not None:
+        if old_lease is not None and (
+            old_lease.harness != spec.harness or old_lease.workspace_path != spec.cwd
+        ):
             old_driver = self._drivers.get(old_lease.harness)
             if old_driver is not None:
                 old_driver.teardown_trust(old_lease)
@@ -371,13 +374,15 @@ class SessionSpawnEffectDispatcher:
         )
         session_id = live_sid if live_sid is not None else payload_sid
         remove = bool(effect.payload.get("remove", True))
+        preserve_surface = bool(effect.payload.get("preserve_surface", False))
         try:
             if session_id is not None:
                 with contextlib.suppress(SessionNotFoundError):
                     self._session_port.stop(session_id, remove=remove)
         finally:
             self._sessions_by_agent.pop(key, None)
-            self._teardown_lease_for(effect.run_id, agent_id)
+            if not preserve_surface:
+                self._teardown_lease_for(effect.run_id, agent_id)
 
     def _dispatch_send(self, effect: PendingEffect) -> None:
         agent_id = str(effect.payload.get("agent_id", effect.target_id))

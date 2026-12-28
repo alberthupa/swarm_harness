@@ -212,6 +212,25 @@ class InteractionProtocolEngine:
             ]
         )
         text = str(brief_payload.get("text") or default_text).strip()
+        if topology == "hierarchy":
+            roots = {
+                str(aid)
+                for aid, role in proj.topology.roles.items()
+                if role in {"root", "lead", "orchestrator", "hub"}
+            }
+            parents = proj.topology.spec.get("parents")
+            if isinstance(parents, Mapping):
+                child_ids = {str(k) for k in parents}
+                for p in parents.values():
+                    if isinstance(p, str) and p.strip() and p not in child_ids:
+                        roots.add(p.strip())
+            if agent_id not in roots:
+                text = (
+                    f"{text}\n"
+                    "Hierarchy rules: post/claim work on topic 'task' only (do not invent custom "
+                    "topics or review sibling candidates); omit tree_id when publishing without "
+                    "a workspace tree."
+                )
 
         # Layer 4 (SwarmGenome surface): apply per-interaction `brief_overrides` & `nudge_template`
         # from the active interaction config or latest approved/proposed config.

@@ -43,7 +43,7 @@ primitives:
     default_permissions:
       user: allow
       operator: allow
-      swarm_agent: by_mode
+      swarm_agent: deny
       policy: by_mode
       service: deny
     params:
@@ -58,7 +58,7 @@ primitives:
     default_permissions:
       user: allow
       operator: allow
-      swarm_agent: by_mode
+      swarm_agent: deny
       policy: by_mode
       service: deny
     params:
@@ -74,7 +74,7 @@ primitives:
     default_permissions:
       user: allow
       operator: allow
-      swarm_agent: by_mode
+      swarm_agent: deny
       policy: by_mode
       service: deny
     params:
@@ -97,7 +97,7 @@ primitives:
     default_permissions:
       user: allow
       operator: allow
-      swarm_agent: by_mode
+      swarm_agent: deny
       policy: by_mode
       service: deny
     params:
