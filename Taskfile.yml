@@ -110,3 +110,8 @@ tasks:
     cmds:
       - uv run --no-sync python scripts/generate_primitive_types.py
       - uv run --no-sync python scripts/generate_surfaces.py
+
+  site:serve:
+    desc: Serve the static swarmharness.dev site locally on http://127.0.0.1:8080
+    cmds:
+      - python3 -m http.server -d site 8080 --bind 127.0.0.1

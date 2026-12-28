@@ -118,6 +118,7 @@ flowchart LR
 - [Dimensions & Hierarchies](docs/guides/dimensions-and-hierarchies.md) — orchestrators/leads, hierarchical delegation, compatibility matrix
 - [Termination & Control Policies](docs/guides/termination.md) — stopping runs, acceptance, `rule_table` / `static` / `hybrid`
 - [Swarm Explorer](docs/guides/swarm-explorer.html) — offline interactive HTML explorer for configurations, permissions, and architecture
+- [Website & Cloudflare Management](docs/runbooks/website.md) — `site/` layout, local preview, and Cloudflare Pages deployment for `swarmharness.dev`
 
 ### Architecture & Reference
 - [Architecture Overview](docs/architecture/overview.md) — authoritative system design
