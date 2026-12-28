@@ -1,65 +1,1187 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'">
-  <title>Swarm Harness</title>
-  <meta name="description" content="An open-source outer-loop runtime for swarms of heterogeneous coding agents.">
-  <link rel="stylesheet" href="style.css">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'">
+  <title>Swarm Harness — Organizing, executing &amp; improving swarms of AI agents</title>
+  <meta name="description" content="Swarm Harness is an open-source runtime for organizing, executing, and improving swarms of heterogeneous AI agents.">
+  <link rel="icon" href="mark.svg">
+  <link rel="stylesheet" href="styles.css">
 </head>
 <body>
-  <header>
-    <h1>Swarm Harness</h1>
-    <p class="lede">An outer loop for swarms of coding agents: give a group of heterogeneous
-      harnesses an objective, watch and steer their work, and carry what was learned into the
-      next run.</p>
-    <p class="tags">Apache-2.0 · Linux · macOS · Windows via WSL · v0.1.0</p>
+  <header class="site-header">
+    <div class="site-wrap site-header-inner">
+      <div class="site-brand-row">
+        <a href="#intro" class="site-brand" data-tab-link="intro">
+          <img src="mark.svg" width="36" height="36" alt="">
+          <span>Swarm Harness</span>
+        </a>
+        <div class="site-links">
+          <a href="https://github.com/alberthupa/swarm_harness" target="_blank" rel="noopener noreferrer">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path id="github-mark" d="M12 .5a12 12 0 0 0-3.79 23.39c.6.11.82-.26.82-.58v-2.24c-3.34.73-4.04-1.42-4.04-1.42-.55-1.39-1.34-1.76-1.34-1.76-1.09-.75.08-.73.08-.73 1.21.09 1.84 1.24 1.84 1.24 1.07 1.83 2.81 1.3 3.49.99.11-.78.42-1.31.76-1.61-2.67-.3-5.47-1.33-5.47-5.93 0-1.31.47-2.38 1.24-3.22-.12-.31-.54-1.53.12-3.18 0 0 1.01-.32 3.3 1.23a11.5 11.5 0 0 1 6 0c2.29-1.55 3.3-1.23 3.3-1.23.66 1.65.24 2.87.12 3.18a4.63 4.63 0 0 1 1.24 3.22c0 4.61-2.81 5.62-5.49 5.92.43.37.82 1.1.82 2.22v3.32c0 .32.22.7.83.58A12 12 0 0 0 12 .5Z"/></svg>
+            GitHub
+            <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M3 13 13 3M4 3h9v9"/></svg>
+          </a>
+        </div>
+      </div>
+
+      <div class="tab-strip">
+        <button class="scroll-tabs previous" aria-label="Scroll sections left" hidden>
+          <svg width="16" height="16" viewBox="0 0 16 16" stroke="currentColor" fill="none" stroke-width="1.5" aria-hidden="true"><path d="M10 3 5 8l5 5"/></svg>
+        </button>
+        <nav class="site-nav" role="tablist" aria-label="Main sections">
+          <button role="tab" id="tab-intro" aria-controls="panel-intro" aria-selected="true" data-tab="intro"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z"/></svg>Intro</button>
+          <button role="tab" id="tab-primitives" aria-controls="panel-primitives" aria-selected="false" data-tab="primitives"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2 3 7l9 5 9-5zM3 7v10l9 5 9-5V7M12 12v10"/></svg>Swarm primitives</button>
+          <button role="tab" id="tab-how-it-works" aria-controls="panel-how-it-works" aria-selected="false" data-tab="how-it-works"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5a3 3 0 1 0 6 0 3 3 0 1 0-6 0M2 18a3 3 0 1 0 6 0 3 3 0 1 0-6 0M16 18a3 3 0 1 0 6 0 3 3 0 1 0-6 0M10 8l-4 7m8-7 4 7M8 18h8"/></svg>How it works</button>
+          <button role="tab" id="tab-verifiers" aria-controls="panel-verifiers" aria-selected="false" data-tab="verifiers"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2 3.5 5.5V11q0 7 8.5 11 8.5-4 8.5-11V5.5zM8 12l3 3 5-6"/></svg>Verifiers</button>
+          <button role="tab" id="tab-rsi" aria-controls="panel-rsi" aria-selected="false" data-tab="rsi"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10a9 9 0 0 1 15-4l3 3m0-6v6h-6M21 14A9 9 0 0 1 6 18l-3-3m0 6v-6h6"/></svg>RSI</button>
+          <button role="tab" id="tab-architecture" aria-controls="panel-architecture" aria-selected="false" data-tab="architecture"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2 2 7l10 5 10-5zM2 12l10 5 10-5M2 17l10 5 10-5"/></svg>Architecture</button>
+          <button role="tab" id="tab-run-examples" aria-controls="panel-run-examples" aria-selected="false" data-tab="run-examples"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4h18v16H3zM7 9l3 3-3 3m6 0h4"/></svg>Run examples</button>
+          <button role="tab" id="tab-similar-projects" aria-controls="panel-similar-projects" aria-selected="false" data-tab="similar-projects"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 6Q9 3 2 4v15q7-1 10 2 3-3 10-2V4q-7-1-10 2v15"/></svg>Similar projects</button>
+        </nav>
+        <button class="scroll-tabs next" aria-label="Scroll sections right" hidden>
+          <svg width="16" height="16" viewBox="0 0 16 16" stroke="currentColor" fill="none" stroke-width="1.5" aria-hidden="true"><path d="M6 3l5 5-5 5"/></svg>
+        </button>
+      </div>
+    </div>
   </header>
 
-  <main>
-    <section>
-      <h2>Install</h2>
-      <pre><code>uv tool install "git+https://github.com/alberthupa/swarm_harness@v0.1.0"
-swarmh --session fake daemon start --web-port 0
-swarmh new "try swarm harness"
-swarmh web</code></pre>
-      <p>Real runs need <code>hc</code> and the agent harness CLIs you want in the swarm, each
-        logged in the usual way. Full steps:
-        <a href="https://github.com/alberthupa/swarm_harness/blob/main/docs/runbooks/install.md">install guide</a> ·
-        <a href="https://github.com/alberthupa/swarm_harness/blob/main/docs/runbooks/credentials.md">credentials</a>.</p>
-      <p>Installers: <a href="https://github.com/alberthupa/swarm_harness/releases">GitHub releases</a>
-        (wheel + sdist with build-provenance attestations).</p>
-    </section>
+  <main class="site-main">
+    <div class="site-wrap">
 
-    <section>
-      <h2>Documentation</h2>
-      <ul>
-        <li><a href="https://github.com/alberthupa/swarm_harness/blob/main/docs/architecture/overview.md">Architecture</a> — hexagonal, event-sourced core; one command bus; every action is a primitive.</li>
-        <li><a href="https://github.com/alberthupa/swarm_harness/blob/main/docs/reference/primitives.md">Primitive reference</a> — generated from the registry.</li>
-        <li><a href="https://github.com/alberthupa/swarm_harness/blob/main/docs/architecture/control-api.md">Control API</a> — JSON-RPC over a local socket or loopback WebSocket; CLI, TUI, web cockpit, operator agent.</li>
-        <li><a href="https://github.com/alberthupa/swarm_harness/tree/main/docs/adr">Decision records</a></li>
-      </ul>
-    </section>
+      <!-- ================================================================
+           TAB 1: INTRO (from main_tab.md)
+           ================================================================ -->
+      <section id="panel-intro" role="tabpanel" aria-labelledby="tab-intro" class="prose">
+        <div class="hero">
+          <div class="hero-copy">
+            <small class="license">open source · Apache-2.0</small>
+            <h1>Swarm Harness</h1>
+            <p class="lead">Swarm Harness is a runtime for organizing, executing, and improving swarms of AI agents.</p>
+            <div class="hero-actions">
+              <button class="link-btn primary" data-tab-link="how-it-works">Try the interactive explorer <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></button>
+              <button class="link-btn" data-tab-link="architecture"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2 2 7l10 5 10-5zM2 12l10 5 10-5M2 17l10 5 10-5"/></svg>Architecture</button>
+            </div>
+          </div>
+          <div class="swarm-field">
+            <canvas aria-hidden="true"></canvas>
+            <button type="button" class="motion" aria-label="Pause animation" hidden>
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5v14m6-14v14"/></svg><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 4v16l13-8z"/></svg>
+            </button>
+          </div>
+        </div>
 
-    <section>
-      <h2>Research leaderboard <span class="soon">coming</span></h2>
-      <p>A public trajectory explorer fed by run bundles that users choose to export
-        (<code>swarmh ledger export</code>) and submit. Comparisons will use
-        <code>swarmh bench</code> records: fixed seeds, fixed base commits, independent
-        evaluation.</p>
-    </section>
+        <h2 class="overview">Overview</h2>
 
-    <section>
-      <h2>What this site is not</h2>
-      <p>This is a static hub. It hosts no user code, runs nothing, and never sees credentials.
-        Your swarm runs on your machine; the cockpit is served by your own
-        <code>swarmhd</code> on <code>127.0.0.1</code>.</p>
-    </section>
+        <p>Just as an agent harness manages the reasoning and execution loop of an individual agent, Swarm Harness manages the collective problem-solving loop of a swarm.</p>
+
+        <p>The underlying idea is that different problems require different forms of collective intelligence — and that the most effective way for a swarm to organize itself may change several times in the course of solving a single problem.</p>
+
+        <div class="callout">
+          <p><strong>In a nutshell:</strong> this is a run kernel for agents running on Herdr Cores (<code>hc</code>), using a set of explicit primitives that govern how agents communicate, collaborate, make decisions, evaluate their work, and adapt their organization while pursuing a shared objective.</p>
+        </div>
+
+        <h2>Why build Swarm Harness in the first place?</h2>
+
+        <div class="callout">
+          <p><strong>What this project addresses:</strong> If one agent reviews another, there is a risk of convergence toward a lower standard of quality. My project focuses on how to prevent this phenomenon in multi-agent systems.</p>
+        </div>
+
+        <h3>Research</h3>
+        <p>Obviously, people build swarm harnesses and multi-agent environments to unlock economies of scale. The underlying assumption is usually: <em>more is better</em>. But is it, in most cases?</p>
+        <p>Maybe sometimes it is better to throw a single agent at a problem, backed by a frontier LLM and a harness built for long-horizon tasks. Maybe sometimes it is better to split the work and coordinate it. Maybe sometimes it is better to generate many independent alternative solutions and pick the best one. <strong>This project aims to be a research platform for studying different topologies and communication protocols — and measuring their actual effectiveness across different kinds of tasks.</strong></p>
+
+        <h3>Trust</h3>
+        <p>More and more often we see that frontier models and their harnesses are constrained in various ways (intentionally or not): they can have their own side agendas, they are opinionated in subtle ways, and they have intrinsic blind spots. In effect, they need control. One of the best ways to control them is with other models running on other harnesses. <strong>It is this trust issue that pushes us to look beyond multi-agent setups intrinsically embedded inside Claude Code, Codex, Agy, or DeepSeek harnesses — while still being able to use the full potential of frontier agents.</strong></p>
+
+        <h3>Entropy</h3>
+        <p>No one denies that frontier models are excellent deep thinkers. But every model has its own ways of thinking and acting. When you face similar problems repeatedly, you can quickly get constrained to similar answers and tumble down the rabbit hole of homogeneous solutions. <strong>You want a constant influx of new perspectives — not only in open-ended agentic, probabilistic tasks, but also in everyday AI workflows — to defend yourself against drift and lock-in.</strong></p>
+
+        <h2>Dimensions of a swarm harness</h2>
+        <p>As a great oversimplification, an agentic harness is a loop allowing an individual agent to iterate over tool calls and self-reflection until its objective is fulfilled. A swarm harness is no different in spirit — except there are far more degrees of freedom, especially if you actually want to control and understand what is happening:</p>
+
+        <ul>
+          <li><strong>Topology</strong> — <em>Who can communicate with whom?</em> Topology is essentially a communication graph. It defines what communication is possible, not necessarily what happens.</li>
+          <li><strong>Interaction protocol</strong> — <em>How do agents collaborate?</em> The interaction protocol defines the rules under which agents use the topology.</li>
+          <li><strong>Decision protocol</strong> — <em>How do we select or construct a collective answer?</em> A decision protocol governs how individual outputs become a collective decision.</li>
+          <li><strong>Evaluation protocol</strong> — <em>How good is the current result?</em> An independent entity delivering evaluation results during and after a run.</li>
+          <li><strong>Swarm control policy</strong> — <em>Should we continue, change strategy, or stop?</em> The rules and commands for adaptive swarm intelligence.</li>
+        </ul>
+
+        <div class="next-links">
+          <button class="link-btn" data-tab-link="primitives">Next: Swarm primitives →</button>
+          <button class="link-btn" data-tab-link="how-it-works">Try the interactive explorer →</button>
+          <button class="link-btn" data-tab-link="verifiers">Read about verifiers →</button>
+        </div>
+      </section>
+
+      <!-- ================================================================
+           TAB 2: SWARM PRIMITIVES (concept & philosophy)
+           ================================================================ -->
+      <section id="panel-primitives" role="tabpanel" aria-labelledby="tab-primitives" class="prose" hidden>
+        <h1>Swarm primitives</h1>
+        <p class="lead">If the five dimensions describe the <strong>degrees of freedom</strong> of a swarm, <strong>swarm primitives</strong> are the instruction set that actually moves them.</p>
+
+        <p>Think of Swarm Harness like a tiny operating system for collective intelligence, and primitives as its <strong>system calls</strong>. A primitive is a single, explicit, audited action for observing, coordinating, or reshaping a run — whether that means an agent submitting a candidate solution, switching the team from solo exploration to peer review, forking a run to test an alternative strategy, locking the rules, or asking an independent verifier to check the work.</p>
+
+        <p>The core philosophy is simple: <strong>nothing happens "off the books."</strong> A clever prompt cannot secretly rewrite who is allowed to talk to whom. An agent cannot quietly bypass a review gate. A UI cannot reach around the runtime to mutate state behind the scenes. Every move — by a human, an automated policy, or an AI agent — goes through the exact same contract.</p>
+
+        <div class="callout">
+          <p><strong>In short:</strong> <strong>dimensions</strong> tell you <em>what kind</em> of collective intelligence you can build, <strong>strategies</strong> define how those modes behave, and <strong>swarm primitives</strong> are the contract that holds the entire system together — making multi-agent swarms governable, inspectable, and genuinely comparable.</p>
+        </div>
+
+        <hr class="divider">
+
+        <h2>Why primitives matter</h2>
+        <p>Most multi-agent setups are glued together with ad-hoc prompts and hidden side effects. That works for a quick demo, until something goes wrong and you have no idea <em>who decided what</em> or <em>why the swarm went off the rails</em>. Making every action an explicit primitive changes the game along the exact same three pillars Swarm Harness was built for:</p>
+
+        <ul>
+          <li><strong>Research:</strong> Every action — whether accepted, waiting for approval, or rejected — becomes part of a permanent, inspectable history. You don't just see the final answer; you see the full trajectory of collective decisions, including what the swarm <em>tried</em> to do. You can replay a run to any point in time, or branch it from the exact same state to test how a different topology or decision rule would have performed.</li>
+          <li><strong>Trust:</strong> Frontier models and their individual harnesses never get implicit authority. Whether a request comes from a human, an operator assistant, a control policy, or an agent running inside Claude, Codex, Agy, OpenCode, or Pi, it passes through the exact same permission gate. Structural changes respect approval modes (autonomous, supervised, or manual), human-set locks, and hard budgets — and each agent only even sees the tools it is currently allowed to use.</li>
+          <li><strong>Entropy:</strong> Injecting fresh perspectives becomes a deliberate runtime move instead of manual babysitting. Mid-run, you (or an adaptive policy) can swap out a model/harness pairing, bring new agents into the roster, isolate agents into separate workspaces so they stop converging on the same idea, or reopen a line of inquiry that the group dismissed too early.</li>
+        </ul>
+
+        <p>This also creates a clean separation between two loops: each individual agent harness owns the <em>inner loop</em> (its own reasoning, coding, and tool calls inside its session), while Swarm Harness owns the <em>outer loop</em> of the group. Primitives are the exact boundary between the two.</p>
+
+        <hr class="divider">
+
+        <h2>How primitives move the five dimensions</h2>
+        <p>The five dimensions tell you <em>what can vary</em> during a run; primitives are how those variations happen live without chaos:</p>
+
+        <ul>
+          <li><strong>Topology:</strong> Reshape the communication graph mid-run — for example, keeping agents isolated while they brainstorm, then opening a shared board for review — while every message and review is checked against the active graph.</li>
+          <li><strong>Interaction protocol:</strong> Move the swarm cleanly from one mode of collaboration to the next (such as exploration → deliberation → peer review → synthesis).</li>
+          <li><strong>Decision protocol:</strong> Govern how competing proposals become a collective answer — voting, delegation, verified truth-wins, Pareto trade-offs, or spawning an independent judge in a child run.</li>
+          <li><strong>Evaluation protocol:</strong> Request mid-run progress checkpoints or formal independent verification without ever letting the producer grade its own homework.</li>
+          <li><strong>Control policy:</strong> Let adaptive rules propose structural moves — reconfiguring the team, expanding or shrinking the roster, forking an experiment, escalating to a human, or ending the run — all subject to the same guardrails as any other actor.</li>
+        </ul>
+
+        <hr class="divider">
+
+        <h2>Three kinds of actions</h2>
+        <p>Rather than treating every action equally, primitives are split into three clear tiers of risk and authority:</p>
+
+        <ul>
+          <li><strong>Everyday collaboration</strong> — The normal rhythm of a run: sending permitted messages, claiming tasks on a shared board, publishing candidate revisions, proposing or challenging hypotheses, and asking for a progress check.</li>
+          <li><strong>Structural changes</strong> — High-leverage moves that reshape the run itself: changing the objective, altering the roster, switching topologies or protocols, reconfiguring workspaces, or adjusting budgets. These respect human approval modes and can be locked down so non-human actors can propose them, but never silently force them.</li>
+          <li><strong>Read-only inspection</strong> — Side-effect-free ways to check status, inspect the shared board, compare candidate diffs, or review health without touching the run history.</li>
+        </ul>
+
+        <h3>Types of primitives</h3>
+        <p>Concretely, these are the primitives a swarm run is made of:</p>
+
+        <div class="table-wrap">
+          <table class="content-table">
+            <thead>
+              <tr>
+                <th>Type of primitive</th>
+                <th>Examples of primitives</th>
+                <th>What it governs</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>Run lifecycle</strong></td>
+                <td>Create run, pause, resume, fork a branch, spawn a judge sub-run, terminate, check status</td>
+                <td>Starting, pausing, counterfactual branching, and cleanly ending a run.</td>
+              </tr>
+              <tr>
+                <td><strong>Goals &amp; setup</strong></td>
+                <td>Propose objective, amend constraints, approve goal, propose or approve swarm config</td>
+                <td>Defining, updating, and signing off on the shared objective and initial swarm setup.</td>
+              </tr>
+              <tr>
+                <td><strong>Team &amp; health</strong></td>
+                <td>Spawn or stop agent, expand or shrink roster, swap model/harness pairing, probe health, nudge stalled agent</td>
+                <td>Managing who is on the team, injecting new perspectives mid-run, and keeping sessions alive.</td>
+              </tr>
+              <tr>
+                <td><strong>Swarm dimensions</strong></td>
+                <td>Reconfigure topology, switch interaction phase, switch decision rule, request decision, run checkpoint or verification</td>
+                <td>Changing how the swarm organizes, collaborates, evaluates, and decides between phases.</td>
+              </tr>
+              <tr>
+                <td><strong>Collaboration &amp; artifacts</strong></td>
+                <td>Send message, post to or read shared board, claim task, publish candidate, approve or object, add/dismiss/reopen hypothesis</td>
+                <td>Permission-checked communication, shared task coordination, versioned solutions, and peer review.</td>
+              </tr>
+              <tr>
+                <td><strong>Workspaces</strong></td>
+                <td>Isolate agent workspace, share workspace, branch, commit snapshot, diff, merge, promote winning work</td>
+                <td>Giving competing agents clean workspaces so they don't step on each other, then combining or promoting results.</td>
+              </tr>
+              <tr>
+                <td><strong>Guardrails &amp; budgets</strong></td>
+                <td>Configure approval mode, grant or deny approval, lock or unlock a dimension, escalate to human, set time/turn/cost budget</td>
+                <td>Human-in-the-loop control, preventing runaway changes, and enforcing hard resource caps.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <p>Even internal runtime signals — like health heartbeats, usage limits, completed evaluations, or crash recovery — obey the same contract. Raw terminal chatter or model output never carries implicit authority; it only counts once it enters the runtime through a verified boundary.</p>
+
+        <hr class="divider">
+
+        <h2>One front door, zero backdoors</h2>
+        <p>The entire architecture is built around a simple structural guarantee: <strong>one shared vocabulary</strong> defines what is possible, and <strong>one audited front door</strong> decides what is allowed to happen.</p>
+
+        <div class="diagram-box">
+          <div class="diagram-viewport" role="img" aria-label="Conceptual diagram showing One Shared Contract feeding Every Participant (Humans, Interfaces, Agents) into One Audited Front Door (validate, check permissions and budgets, record permanent history), which feeds Swarm Rules and Evaluators (which can only propose next actions) and drives Individual Agent Sessions and Isolated Workspaces.">
+          <svg viewBox="0 0 920 325" xmlns="http://www.w3.org/2000/svg">
+            <defs>
+              <marker id="arch-arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
+                <path d="M1 1 L7 4 L1 7" fill="none" stroke="#4c35de" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+              </marker>
+              <marker id="arch-arrow-muted" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
+                <path d="M1 1 L7 4 L1 7" fill="none" stroke="#7a8194" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+              </marker>
+            </defs>
+
+            <!-- Contract top bar -->
+            <rect x="20" y="16" width="380" height="50" rx="8" fill="#f2f0ff" stroke="#4c35de" stroke-width="1.4"/>
+            <text x="210" y="37" text-anchor="middle" font-size="13" font-weight="700" fill="#2a1d82">One Shared Primitive Contract</text>
+            <text x="210" y="54" text-anchor="middle" font-size="11.2" fill="#525866">every allowed action · who can call it · what requires approval</text>
+
+            <!-- Participants -->
+            <rect x="20" y="110" width="185" height="190" rx="8" fill="#ffffff" stroke="#cbd1de" stroke-width="1.3"/>
+            <text x="112" y="132" text-anchor="middle" font-size="12.5" font-weight="700" fill="#171923">Equal Participants</text>
+            <text x="112" y="148" text-anchor="middle" font-size="10.5" fill="#525866">(no backdoors)</text>
+            <rect x="34" y="160" width="157" height="30" rx="5" fill="#f7f8fa" stroke="#e2e5ec"/>
+            <text x="112" y="179" text-anchor="middle" font-size="11.5" fill="#171923">Humans (CLI / Web / TUI)</text>
+            <rect x="34" y="198" width="157" height="30" rx="5" fill="#f7f8fa" stroke="#e2e5ec"/>
+            <text x="112" y="217" text-anchor="middle" font-size="11.5" fill="#171923">Operator Assistant</text>
+            <rect x="34" y="236" width="157" height="44" rx="5" fill="#f7f8fa" stroke="#e2e5ec"/>
+            <text x="112" y="255" text-anchor="middle" font-size="11.5" fill="#171923">Swarm Agents</text>
+            <text x="112" y="270" text-anchor="middle" font-size="9.8" fill="#525866">(only see permitted tools)</text>
+
+            <!-- Audited Front Door -->
+            <rect x="255" y="110" width="215" height="190" rx="8" fill="#ffffff" stroke="#4c35de" stroke-width="1.6"/>
+            <text x="362" y="132" text-anchor="middle" font-size="12.5" font-weight="700" fill="#2a1d82">One Audited Front Door</text>
+            <rect x="271" y="146" width="183" height="36" rx="6" fill="#f2f0ff" stroke="#c7bdf7"/>
+            <text x="362" y="168" text-anchor="middle" font-size="11.5" font-weight="600" fill="#171923">Validate &amp; Verify Identity</text>
+
+            <rect x="271" y="196" width="183" height="36" rx="6" fill="#f2f0ff" stroke="#c7bdf7"/>
+            <text x="362" y="218" text-anchor="middle" font-size="11.5" font-weight="600" fill="#171923">Approvals · Locks · Budgets</text>
+
+            <rect x="271" y="246" width="183" height="40" rx="6" fill="#eef9f4" stroke="#9ad7bf"/>
+            <text x="362" y="264" text-anchor="middle" font-size="11.5" font-weight="600" fill="#085c3f">Permanent Run History</text>
+            <text x="362" y="279" text-anchor="middle" font-size="10" fill="#087651">replayable · auditable</text>
+
+            <!-- Swarm Rules -->
+            <rect x="520" y="110" width="175" height="190" rx="8" fill="#ffffff" stroke="#cbd1de" stroke-width="1.3"/>
+            <text x="607" y="132" text-anchor="middle" font-size="12.5" font-weight="700" fill="#171923">Swarm Logic</text>
+            <text x="607" y="148" text-anchor="middle" font-size="10.5" fill="#525866">(observes &amp; proposes)</text>
+            <rect x="534" y="162" width="147" height="36" rx="5" fill="#f7f8fa" stroke="#e2e5ec"/>
+            <text x="607" y="184" text-anchor="middle" font-size="11.5" fill="#171923">Topologies &amp; Protocols</text>
+            <rect x="534" y="206" width="147" height="36" rx="5" fill="#f7f8fa" stroke="#e2e5ec"/>
+            <text x="607" y="228" text-anchor="middle" font-size="11.5" fill="#171923">Policies &amp; Decisions</text>
+            <rect x="534" y="250" width="147" height="36" rx="5" fill="#f7f8fa" stroke="#e2e5ec"/>
+            <text x="607" y="272" text-anchor="middle" font-size="11.5" fill="#171923">Independent Verifiers</text>
+
+            <!-- External World -->
+            <rect x="740" y="110" width="160" height="190" rx="8" fill="#ffffff" stroke="#cbd1de" stroke-width="1.3"/>
+            <text x="820" y="132" text-anchor="middle" font-size="12.5" font-weight="700" fill="#171923">Execution World</text>
+            <rect x="754" y="154" width="132" height="58" rx="6" fill="#f7f8fa" stroke="#e2e5ec"/>
+            <text x="820" y="176" text-anchor="middle" font-size="11.5" font-weight="600" fill="#171923">Agent Sessions</text>
+            <text x="820" y="192" text-anchor="middle" font-size="10" fill="#525866">Claude · Codex · Agy</text>
+            <text x="820" y="204" text-anchor="middle" font-size="10" fill="#525866">OpenCode · Pi</text>
+            <rect x="754" y="226" width="132" height="58" rx="6" fill="#f7f8fa" stroke="#e2e5ec"/>
+            <text x="820" y="250" text-anchor="middle" font-size="11.5" font-weight="600" fill="#171923">Isolated Workspaces</text>
+            <text x="820" y="266" text-anchor="middle" font-size="10" fill="#525866">&amp; Clean-Room Checks</text>
+
+            <!-- Arrows -->
+            <path d="M112 66 V106" fill="none" stroke="#7a8194" stroke-width="1.4" stroke-dasharray="4 3" marker-end="url(#arch-arrow-muted)"/>
+            <text x="120" y="91" font-size="10" fill="#525866">defines tools &amp; UI</text>
+            <path d="M362 66 V106" fill="none" stroke="#7a8194" stroke-width="1.4" stroke-dasharray="4 3" marker-end="url(#arch-arrow-muted)"/>
+            <text x="370" y="91" font-size="10" fill="#525866">enforces rules</text>
+
+            <path d="M205 166 H267" fill="none" stroke="#4c35de" stroke-width="1.6" marker-end="url(#arch-arrow)"/>
+            <text x="230" y="158" text-anchor="middle" font-size="9.5" fill="#4c35de">Request</text>
+
+            <path d="M362 182 V193" fill="none" stroke="#4c35de" stroke-width="1.5" marker-end="url(#arch-arrow)"/>
+            <path d="M362 232 V243" fill="none" stroke="#4c35de" stroke-width="1.5" marker-end="url(#arch-arrow)"/>
+
+            <path d="M454 266 H516" fill="none" stroke="#4c35de" stroke-width="1.6" marker-end="url(#arch-arrow)"/>
+            <text x="485" y="258" text-anchor="middle" font-size="9.5" fill="#4c35de">history</text>
+
+            <path d="M607 110 V84 H495 V164 H457" fill="none" stroke="#4c35de" stroke-width="1.4" stroke-dasharray="5 3" marker-end="url(#arch-arrow)"/>
+            <text x="580" y="77" text-anchor="middle" font-size="10" fill="#4c35de">proposals go back through the front door</text>
+
+            <path d="M695 210 H736" fill="none" stroke="#4c35de" stroke-width="1.6" marker-end="url(#arch-arrow)"/>
+          </svg>
+          </div>
+          <p class="diagram-caption">Humans, agents, and policies all speak the same language and pass through the same checks. Real-world work happens only after an action is approved and recorded.</p>
+        </div>
+
+        <p>Four simple design choices follow from this:</p>
+        <ol>
+          <li><strong>One language everywhere.</strong> Humans in the terminal or browser, an operator assistant, and the agents themselves all use the exact same set of actions. Nothing is hidden in one interface or missing from another.</li>
+          <li><strong>Commit first, act second.</strong> Every action is validated, checked against permissions, locks, and budgets, and written to the run history <em>before</em> anything happens in the real world (like spawning an agent, merging code, or running a verifier).</li>
+          <li><strong>Identity is never self-reported.</strong> The runtime always knows who is making a request. An agent cannot pretend to be a human, a lead, or an evaluator.</li>
+          <li><strong>Strategies can only propose.</strong> Topologies, interaction rules, and control policies never secretly mutate a run. They observe what happened and propose the next primitive — which goes right back through the same front door and the same guardrails.</li>
+        </ol>
+
+        <div class="next-links">
+          <button class="link-btn" data-tab-link="how-it-works">Next: See how it works interactively →</button>
+        </div>
+      </section>
+
+      <!-- ================================================================
+           TAB 3: HOW IT WORKS (Tabs 1 & 2 from swarm-explorer.html)
+           ================================================================ -->
+      <section id="panel-how-it-works" role="tabpanel" aria-labelledby="tab-how-it-works" hidden>
+        <div class="prose" style="margin-bottom: 20px;">
+          <h1>How it works</h1>
+          <p>Instead of reading a wall of documentation, play with the runtime rules directly. Pick a topology, interaction protocol, decision rule, and control policy — or open the compatibility matrix — to see who can message or review whom, what gets blocked at launch, and how a run transitions from phase to phase.</p>
+        </div>
+
+        <div class="exp-shell" id="exp-root">
+          <div class="exp-toolbar">
+            <div class="exp-seg" aria-label="Explorer views">
+              <button id="exp-explore" aria-pressed="true" data-exp-icon="network">Explorer</button>
+              <button id="exp-compare" aria-pressed="false" data-exp-icon="grid">Compatibility matrix</button>
+            </div>
+            <div class="exp-group">
+              <button class="exp-btn" id="exp-examples" aria-haspopup="dialog" data-exp-icon="layers">Examples</button>
+              <button class="exp-btn" id="exp-glossary" data-exp-icon="book">Glossary</button>
+              <button class="exp-btn" id="exp-config" data-exp-icon="code">View config</button>
+            </div>
+          </div>
+
+          <div class="exp-intro">
+            <h2 id="exp-title">Swarm explorer</h2>
+            <p id="exp-subtitle">Change the configuration to see how agents communicate, collaborate and decide.</p>
+          </div>
+
+          <div id="exp-explorer">
+            <div class="exp-workspace">
+              <aside class="exp-card exp-settings" id="exp-settings" aria-label="Configuration"></aside>
+              <div class="exp-right">
+                <div id="exp-issues" aria-live="polite"></div>
+                <section class="exp-card exp-map" id="exp-map" aria-label="Communication map">
+                  <header class="exp-row">
+                    <div class="exp-group">
+                      <h2 id="exp-mapTitle"></h2>
+                      <span id="exp-status" class="exp-status"></span>
+                    </div>
+                    <div class="exp-group">
+                      <div class="exp-seg" aria-label="Connection type">
+                        <button id="exp-messages" data-exp-icon="chat" aria-pressed="true">Messages</button>
+                        <button id="exp-reviews" data-exp-icon="eye" aria-pressed="false">Reviews</button>
+                      </div>
+                      <button id="exp-expand" class="exp-square" aria-label="Expand map" title="Expand map"></button>
+                    </div>
+                  </header>
+                  <div id="exp-graph"></div>
+                  <div id="exp-legend" class="exp-legend"></div>
+                  <div id="exp-inspect" class="exp-inspect" hidden></div>
+                </section>
+                <section class="exp-card exp-walk" id="exp-walk" aria-label="Run walkthrough"></section>
+              </div>
+            </div>
+            <section class="exp-card exp-details" id="exp-details"></section>
+          </div>
+
+          <section id="exp-matrix" class="exp-card exp-matrix" aria-label="Compatibility matrix" hidden></section>
+          <p class="exp-footnote">Interactive guide to Swarm Harness's built-in protocols. The walkthrough illustrates policy proposals; supervised runs require approval for structural changes.</p>
+        </div>
+      </section>
+
+      <!-- ================================================================
+           TAB 4: VERIFIERS (Website-focused content)
+           ================================================================ -->
+      <section id="panel-verifiers" role="tabpanel" aria-labelledby="tab-verifiers" class="prose" hidden>
+        <h1>Verifiers: don't let agents grade their own homework</h1>
+        <p class="lead">LLMs are world-class persuaders. Put five confident agents in a room without an external source of truth, and they will happily vote to ship a broken solution — with a glowing summary attached.</p>
+
+        <p>When people start building multi-agent systems, the first instinct is usually to add a "reviewer agent" and call it a day. Peer review is genuinely useful for catching design flaws and surfacing alternative ideas — <strong>but persuasion is not proof</strong>. If you care whether the code actually passes tests, whether the CSV has valid rows, or whether a score really improved, the final judge cannot just be another opinionated prompt.</p>
+
+        <p>That is why Swarm Harness treats <strong>deterministic verification</strong> as a first-class plane of the runtime — completely separated from the agents doing the work.</p>
+
+        <div class="simple-grid">
+          <article class="simple-card">
+            <h3>Producer ≠ Evaluator</h3>
+            <p>An agent that wrote or published a candidate can never certify it. That boundary is enforced by the runtime itself — not by politely asking the model to be objective.</p>
+          </article>
+          <article class="simple-card">
+            <h3>Clean rooms, never live worktrees</h3>
+            <p>Checks run against an immutable committed snapshot overlaid onto the base repo. If an agent edited <code>tests/**</code> or <code>eval/**</code> to make checks pass, the clean room restores the original files and fails the candidate automatically.</p>
+          </article>
+          <article class="simple-card">
+            <h3>Hidden grading keys</h3>
+            <p>Checks marked <code>operator_only</code> stay private to the human or operator. Agents see the public scoreboard signals they need to iterate, without overfitting to hidden holdout tests.</p>
+          </article>
+        </div>
+
+        <h2>Two distinct jobs: live scoreboard vs. final gate</h2>
+        <p>One subtle mistake in many agent frameworks is mixing up <em>checking progress</em> with <em>declaring victory</em>. If running a check pauses the whole swarm or triggers a decision, you stop checking mid-run. Conversely, if a casual mid-run check can accidentally count as final approval, bad revisions slip through.</p>
+
+        <p>Swarm Harness splits verification into two separate contracts:</p>
+        <ul>
+          <li><strong>Mid-run checkpoints (<code>checkpoints_only</code>)</strong> — A live, non-blocking scoreboard. You (or an agent within a quota) can check how every candidate is doing right now — what passed, what failed, and how scores moved since the last checkpoint — without freezing the swarm or changing the run phase. <strong>A checkpoint never authorizes winning.</strong></li>
+          <li><strong>Authoritative decision gates (<code>truth_wins</code> / <code>satisficing</code>)</strong> — The hard firewall at the end. When it's time to accept a winner, the runtime pins each candidate's exact commit, verifies it in a clean room, and checks the newest verdict first. If a candidate changes mid-flight, the old evaluation is immediately marked superseded — stale passes can never sneak through.</li>
+        </ul>
+
+        <!-- Lightweight interactive walkthrough widget -->
+        <div class="v-widget" id="verifier-walkthrough">
+          <div class="v-widget-head">
+            <h3>Follow a verification run</h3>
+            <div class="v-mode-switch" role="group" aria-label="Verification mode">
+              <button type="button" data-v-mode="checkpoint" aria-pressed="true">Mid-run checkpoint</button>
+              <button type="button" data-v-mode="gate" aria-pressed="false">Truth-wins decision gate</button>
+            </div>
+          </div>
+          <div class="v-steps-row" id="v-steps-row"></div>
+          <div class="v-step-story" id="v-step-story" aria-live="polite"></div>
+        </div>
+
+        <h2>What you can verify out of the box</h2>
+        <p>You don't need to rewrite the harness to verify a new kind of task. A run takes a declarative verifier profile combining built-in pure checks with your own evaluation scripts:</p>
+
+        <div class="table-wrap">
+          <table class="content-table">
+            <thead>
+              <tr>
+                <th>Family</th>
+                <th>Examples</th>
+                <th>Good for</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><code>file.*</code></td>
+                <td><code>file.exists</code>, <code>file.glob_count</code>, <code>file.max_bytes</code></td>
+                <td>Making sure required deliverables exist and stay within sensible bounds.</td>
+              </tr>
+              <tr>
+                <td><code>json.*</code></td>
+                <td><code>json.valid</code>, <code>json.has_key</code>, <code>json.number_in_range</code></td>
+                <td>Structured outputs, configs, API payloads, and machine-readable answers.</td>
+              </tr>
+              <tr>
+                <td><code>csv.*</code></td>
+                <td><code>csv.headers</code>, <code>csv.min_rows</code>, <code>csv.no_empty_cells</code></td>
+                <td>Data pipelines, tables, and benchmark/Kaggle-style submission files.</td>
+              </tr>
+              <tr>
+                <td><code>markdown.*</code> &amp; <code>text.*</code></td>
+                <td><code>markdown.headings</code>, <code>text.regex_match</code>, <code>text.min_length</code></td>
+                <td>Reports, specs, and design docs that must hit concrete structural requirements.</td>
+              </tr>
+              <tr>
+                <td><code>run.*</code></td>
+                <td><code>run.min_publishers</code>, <code>run.min_hypotheses</code></td>
+                <td>Checking swarm participation and health even before the first final artifact lands.</td>
+              </tr>
+              <tr>
+                <td><code>script.run</code></td>
+                <td>Any pinned command emitting JSON metrics</td>
+                <td>Unit test suites, custom domain validators, or continuous metrics like <code>cv_score</code> or benchmark latency.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <details class="collapsible">
+          <summary>See a minimal verifier profile in <code>swarm.json</code></summary>
+          <pre><code>{
+  "decision": "truth_wins",
+  "evaluators": [
+    {
+      "evaluator_id": "eval:deterministic",
+      "usage": "both",
+      "profile": {
+        "id": "benchmark_scorer",
+        "version": 1,
+        "allowed_paths": ["output/**"],
+        "protected_paths": ["tests/**", "eval/**"],
+        "scoring": { "policy": "all_required", "primary_metric": "cv_score", "direction": "maximize" },
+        "artifact_checks": [
+          { "id": "score", "kind": "script.run", "command": ["python", "eval/score.py"] }
+        ]
+      }
+    }
+  ]
+}</code></pre>
+          <p style="font-size: 0.88rem; color: var(--muted); margin: 8px 0 0;">Same setup works from the CLI, the Web Cockpit's <em>New run</em> screen, or an agent calling <code>evaluation_checkpoint</code>.</p>
+        </details>
+
+        <div class="callout">
+          <p><strong>The takeaway for anyone entering agentic AI:</strong> Before you tune prompts or add more agents, build a deterministic way to measure whether an answer actually got better. Once you have clean-room verification and a real scoreboard, swarms stop feeling like gambling and start behaving like engineering.</p>
+        </div>
+      </section>
+
+      <!-- ================================================================
+           TAB 5: RUN EXAMPLES
+           ================================================================ -->
+      <section id="panel-run-examples" role="tabpanel" aria-labelledby="tab-run-examples" class="prose" hidden>
+        <h1>Run examples</h1>
+        <p class="lead">Concrete blueprints showing how Swarm Harness connects to real-world tasks, coordinates heterogeneous agents in isolated workspaces, and closes the loop with external deterministic verification.</p>
+
+        <hr class="divider">
+
+        <h2>Example 1: Autonomous Kaggle leaderboard climbing</h2>
+        <p>Kaggle competitions are a clean proving ground for multi-agent swarms: the problem is open-ended (feature engineering, validation design, model diversity, ensembling), the ground truth lives behind an external API, and daily submission quotas are strictly capped — so agents cannot just brute-force guesses against the leaderboard.</p>
+
+        <div class="callout">
+          <p><strong>Executive summary (<code>swarm_harness_kaggle</code>):</strong> A reusable harness layer on top of Swarm Harness that turns any Kaggle competition into an autonomous multi-agent research run — with isolated git worktrees, open coordination protocols, peer-gated live submissions, and a clean-room Kaggle Public Leaderboard verifier.</p>
+        </div>
+
+        <div class="simple-grid">
+          <article class="simple-card">
+            <h3>Isolated, heterogeneous team</h3>
+            <p>Multiple agents across model families (e.g., DeepSeek and Qwen via OpenCode on Herdr Cores) explore in parallel, each in its own isolated git worktree (<code>workspace.isolate</code>) with per-agent CPU thread budgeting and a shared read-only dataset directory.</p>
+          </article>
+          <article class="simple-card">
+            <h3>Open coordination, locked truth</h3>
+            <p>Starts in <code>mesh</code> + <code>emergent</code> + <code>hybrid</code> control policy under <code>approval_mode: autonomous</code>. Agents can freely reorganize (<code>topology</code>, <code>interaction</code>, <code>workspace</code>), while <code>evaluation</code>, <code>objective</code>, and <code>decision</code> (<code>truth_wins</code>) stay locked via <code>swarmh lock.set</code>.</p>
+          </article>
+          <article class="simple-card">
+            <h3>External ground-truth verifier</h3>
+            <p>A standalone deterministic verifier (<code>eval/kaggle_verify.py</code>, SHA-256 pinned inside protected paths) validates submissions in a clean room, calls the live Kaggle API, polls the Public LB score (<code>lb_score</code>), and posts verified progress to the scoreboard.</p>
+          </article>
+        </div>
+
+        <h2>How it connects and runs</h2>
+        <p>The entire lifecycle flows through Swarm Harness's standard primitives — keeping Kaggle credentials, verification logic, and quota enforcement outside the agents' reach while letting them self-organize freely on the modeling side.</p>
+
+        <div class="diagram-box">
+          <div class="diagram-viewport" role="img" aria-label="End-to-end Kaggle Swarm Harness flow: 1. Configure and Lock (competition.json renders swarm.json with SHA-256 pinning, isolated git worktrees, locked eval/objective/decision boundary); 2. Two-Stage Swarm (unlimited local iteration and publishing, then peer audit gate where a different agent approves before live verification); 3. Clean-Room Verifier (protected paths, declarative CSV checks, local distribution sanity gate, SHA-256 deduplication ledger); 4. Kaggle LB and Decision (live API submit and poll, scoreboard update, truth_wins termination), feeding back into adaptive coordination.">
+          <svg viewBox="0 0 920 308" xmlns="http://www.w3.org/2000/svg">
+            <defs>
+              <marker id="kaggle-arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
+                <path d="M1 1 L7 4 L1 7" fill="none" stroke="#4c35de" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+              </marker>
+            </defs>
+
+            <!-- Col 1: Configure & Lock -->
+            <rect x="16" y="28" width="188" height="182" rx="8" fill="#ffffff" stroke="#cbd1de" stroke-width="1.3"/>
+            <text x="110" y="50" text-anchor="middle" font-size="12" font-weight="700" fill="#171923">1. Configure &amp; Lock</text>
+            <rect x="28" y="62" width="164" height="40" rx="5" fill="#f7f8fa" stroke="#e2e5ec"/>
+            <text x="110" y="79" text-anchor="middle" font-size="10.2" font-weight="600" fill="#171923">competition.json + notes</text>
+            <text x="110" y="94" text-anchor="middle" font-size="9.3" fill="#525866">renders swarm.json + SHA pin</text>
+            <rect x="28" y="110" width="164" height="40" rx="5" fill="#f7f8fa" stroke="#e2e5ec"/>
+            <text x="110" y="127" text-anchor="middle" font-size="10.2" font-weight="600" fill="#171923">Isolated Git Worktrees</text>
+            <text x="110" y="142" text-anchor="middle" font-size="9.3" fill="#525866">1 tree/agent · read-only data</text>
+            <rect x="28" y="158" width="164" height="40" rx="5" fill="#fff6df" stroke="#ebd194"/>
+            <text x="110" y="175" text-anchor="middle" font-size="10.2" font-weight="600" fill="#8f5106">Locked Truth Boundary</text>
+            <text x="110" y="190" text-anchor="middle" font-size="9.2" fill="#8f5106">eval · objective · decision</text>
+
+            <!-- Col 2: Two-Stage Swarm -->
+            <rect x="228" y="28" width="206" height="182" rx="8" fill="#ffffff" stroke="#cbd1de" stroke-width="1.3"/>
+            <text x="331" y="50" text-anchor="middle" font-size="12" font-weight="700" fill="#171923">2. Two-Stage Swarm</text>
+            <rect x="240" y="62" width="182" height="58" rx="5" fill="#f7f8fa" stroke="#e2e5ec"/>
+            <text x="331" y="79" text-anchor="middle" font-size="10.1" font-weight="600" fill="#171923">Stage 1: Local Loop (0 quota)</text>
+            <text x="331" y="94" text-anchor="middle" font-size="9.4" fill="#525866">EDA · CV · OOF · blackboard</text>
+            <text x="331" y="109" text-anchor="middle" font-size="9.2" fill="#525866">tree_commit → candidate_publish</text>
+            <rect x="240" y="128" width="182" height="70" rx="5" fill="#f2f0ff" stroke="#c7bdf7"/>
+            <text x="331" y="145" text-anchor="middle" font-size="10.2" font-weight="600" fill="#2a1d82">Stage 2: Peer Audit Gate</text>
+            <text x="331" y="161" text-anchor="middle" font-size="9.4" fill="#525866">Different peer checks CV &amp; CSV</text>
+            <text x="331" y="176" text-anchor="middle" font-size="9.4" fill="#525866">candidate_approve fires check</text>
+            <text x="331" y="190" text-anchor="middle" font-size="9.1" fill="#4c35de">(self-approval ignored)</text>
+
+            <!-- Col 3: Clean-Room Verifier -->
+            <rect x="458" y="28" width="224" height="182" rx="8" fill="#ffffff" stroke="#4c35de" stroke-width="1.6"/>
+            <text x="570" y="50" text-anchor="middle" font-size="12.2" font-weight="700" fill="#2a1d82">3. Clean-Room Verifier</text>
+            <rect x="472" y="62" width="196" height="38" rx="5" fill="#f2f0ff" stroke="#c7bdf7"/>
+            <text x="570" y="78" text-anchor="middle" font-size="10.2" font-weight="600" fill="#171923">Protected Paths &amp; Schema</text>
+            <text x="570" y="92" text-anchor="middle" font-size="9.2" fill="#525866">csv.* checks · expected_sha256</text>
+            <rect x="472" y="107" width="196" height="38" rx="5" fill="#f2f0ff" stroke="#c7bdf7"/>
+            <text x="570" y="123" text-anchor="middle" font-size="10.2" font-weight="600" fill="#171923">Distribution Sanity Gate</text>
+            <text x="570" y="137" text-anchor="middle" font-size="9.2" fill="#525866">local pre-submit check (0 quota)</text>
+            <rect x="472" y="152" width="196" height="46" rx="5" fill="#eef9f4" stroke="#9ad7bf"/>
+            <text x="570" y="169" text-anchor="middle" font-size="10.2" font-weight="600" fill="#085c3f">SHA-256 Ledger &amp; Cap</text>
+            <text x="570" y="183" text-anchor="middle" font-size="9.2" fill="#087651">dedupes CSVs · env_passthrough</text>
+            <text x="570" y="194" text-anchor="middle" font-size="9" fill="#087651">0 extra slots on re-verification</text>
+
+            <!-- Col 4: Kaggle LB & Decision -->
+            <rect x="706" y="28" width="198" height="182" rx="8" fill="#ffffff" stroke="#cbd1de" stroke-width="1.3"/>
+            <text x="805" y="50" text-anchor="middle" font-size="12" font-weight="700" fill="#171923">4. Kaggle LB &amp; Decision</text>
+            <rect x="718" y="62" width="174" height="40" rx="5" fill="#f7f8fa" stroke="#e2e5ec"/>
+            <text x="805" y="79" text-anchor="middle" font-size="10.2" font-weight="600" fill="#171923">Kaggle Submit &amp; Poll</text>
+            <text x="805" y="94" text-anchor="middle" font-size="9.3" fill="#525866">returns live public lb_score</text>
+            <rect x="718" y="110" width="174" height="38" rx="5" fill="#f7f8fa" stroke="#e2e5ec"/>
+            <text x="805" y="126" text-anchor="middle" font-size="10.2" font-weight="600" fill="#171923">Live Scoreboard</text>
+            <text x="805" y="140" text-anchor="middle" font-size="9.3" fill="#525866">lb_score + cv_score · web / CLI</text>
+            <rect x="718" y="156" width="174" height="42" rx="5" fill="#eef9f4" stroke="#9ad7bf"/>
+            <text x="805" y="174" text-anchor="middle" font-size="10.3" font-weight="600" fill="#085c3f">truth_wins Gate</text>
+            <text x="805" y="189" text-anchor="middle" font-size="9.2" fill="#087651">target hit → accept &amp; terminate</text>
+
+            <!-- Bottom Feedback Bar -->
+            <rect x="390" y="242" width="380" height="46" rx="8" fill="#f7f8fa" stroke="#cbd1de" stroke-width="1.2"/>
+            <text x="580" y="261" text-anchor="middle" font-size="11" font-weight="600" fill="#171923">Adaptive Coordination &amp; Scoreboard Feedback</text>
+            <text x="580" y="277" text-anchor="middle" font-size="9.5" fill="#525866">mesh → review → synthesis · diagnostics · auto-pause on escalation</text>
+
+            <!-- Forward arrows -->
+            <path d="M204 119 H224" fill="none" stroke="#4c35de" stroke-width="1.6" marker-end="url(#kaggle-arrow)"/>
+            <path d="M434 119 H454" fill="none" stroke="#4c35de" stroke-width="1.6" marker-end="url(#kaggle-arrow)"/>
+            <path d="M682 119 H702" fill="none" stroke="#4c35de" stroke-width="1.6" marker-end="url(#kaggle-arrow)"/>
+
+            <!-- Feedback loop -->
+            <path d="M805 210 V265 H774" fill="none" stroke="#4c35de" stroke-width="1.5" marker-end="url(#kaggle-arrow)"/>
+            <path d="M390 265 H331 V214" fill="none" stroke="#4c35de" stroke-width="1.5" marker-end="url(#kaggle-arrow)"/>
+          </svg>
+          </div>
+          <p class="diagram-caption">Credentials stay in daemon environment passthrough, verification stays locked in a clean room, and scarce Kaggle daily submissions are spent only after peer audit and local sanity gates pass.</p>
+        </div>
+
+        <ol>
+          <li><strong>Declarative competition setup:</strong> Each competition is described by a compact <code>competition.json</code> (metric, optimization direction, target Public LB threshold, expected CSV schema, sanity bounds, and agent roster) plus domain notes in <code>notes.md</code>. Running <code>scripts/render_config.py</code> compiles <code>prompt.md</code>, renders <code>swarm.json</code> with SHA-256 script pinning, and syncs immutable verifier files into <code>workspace/eval/</code>.</li>
+          <li><strong>Secure launch and workspace isolation:</strong> <code>scripts/03_run_competition.sh</code> starts <code>swarmhd</code> with Kaggle credentials passed exclusively through <code>env_passthrough</code> (never written to <code>swarm.json</code>, prompts, or event logs), creates an autonomous run with a wall-clock safety budget (<code>budget.set</code>), initializes a git forest (<code>workspace.init</code>) with one isolated worktree per agent (<code>workspace.isolate</code>), launches <code>swarmh start</code>, and locks <code>evaluation</code>, <code>objective</code>, and <code>decision</code>.</li>
+          <li><strong>Two-stage peer-gated research loop:</strong>
+            <ul>
+              <li><em>Stage 1 — Unlimited local iteration (0 Kaggle quota):</em> Agents run EDA, feature engineering, leakage-free CV, and out-of-fold ensembling locally against <code>data/train.csv</code>, post findings to the blackboard (<code>blackboard_post</code>, <code>hypothesis_add</code>), and publish committed candidates (<code>tree_commit</code> → <code>candidate_publish</code>).</li>
+              <li><em>Stage 2 — Peer-gated live checkpoints:</em> A live Kaggle checkpoint fires only on <code>candidate.approved</code> with <code>require_peer_approval: true</code>. A different agent must audit the candidate's CV, alignment, and predictions before a daily submission slot is spent (self-approval is ignored by policy).</li>
+            </ul>
+          </li>
+          <li><strong>Truth-wins closure and adaptive guardrails:</strong> Once a verified candidate crosses the target Public LB score, <code>evaluation.request</code> invokes the authoritative <code>truth_wins</code> decision gate, which accepts the winner and terminates the run cleanly (<code>run.terminate</code>). Process diagnostics (<code>stagnation</code>, <code>premature_convergence</code>, <code>minority_neglect</code>) trigger adaptive coordination switches automatically, while <code>run.escalated</code> auto-pauses the run to prevent token burn if quota is exhausted.</li>
+        </ol>
+
+        <hr class="divider">
+
+        <h2>How external verification works</h2>
+        <p>Connecting a swarm to a rate-limited external API requires defense in depth. Instead of giving agents access to the <code>kaggle</code> CLI, every candidate passes through five verification layers managed strictly by <code>eval:deterministic</code>:</p>
+
+        <div class="table-wrap">
+          <table class="content-table">
+            <thead>
+              <tr>
+                <th>Layer</th>
+                <th>Mechanism</th>
+                <th>What it guarantees</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>1. Tamper-proof boundary</strong></td>
+                <td><code>protected_paths: ["eval/**", "competition.json"]</code> + <code>expected_sha256</code> on <code>eval/kaggle_verify.py</code></td>
+                <td>Agents work strictly inside <code>src/**</code> and <code>output/**</code>; modifying any verifier file causes an automatic clean-room veto.</td>
+              </tr>
+              <tr>
+                <td><strong>2. Built-in schema checks</strong></td>
+                <td><code>file.exists</code>, <code>csv.headers</code>, <code>csv.row_count</code>, <code>csv.unique_column</code>, <code>csv.no_nulls</code>, <code>csv.numeric_range</code></td>
+                <td>Declarative clean-room checks catch missing deliverables, wrong columns, row-count mismatches, duplicate IDs, and NaNs at <strong>0 Kaggle quota cost</strong>.</td>
+              </tr>
+              <tr>
+                <td><strong>3. Pre-submit sanity gate</strong></td>
+                <td>Statistical checks inside <code>kaggle_verify.py</code> (<code>classification_rate</code> bounds or <code>numeric_distribution</code> vs. <code>train.csv</code>, including per-group correlation)</td>
+                <td>Catches collapsed, shifted, or entity-misaligned test predictions locally before contacting Kaggle — <strong>0 quota burned</strong>.</td>
+              </tr>
+              <tr>
+                <td><strong>4. SHA-256 deduplication ledger</strong></td>
+                <td>External <code>flock</code>-locked ledger in <code>.swarmh/eval_ledgers/&lt;run_id&gt;/</code> (mode <code>0700</code>, outside agent worktrees) + <code>max_submissions</code> cap</td>
+                <td>Identical <code>submission.csv</code> bytes never burn a second Kaggle slot — and re-verifying the winning commit during the final <code>truth_wins</code> gate costs <strong>0 extra submissions</strong>.</td>
+              </tr>
+              <tr>
+                <td><strong>5. Live LB &amp; dry-run modes</strong></td>
+                <td><code>--mode kaggle</code> (submit &amp; poll live Public LB) vs. <code>--mode local</code> (format + local CV dry-run)</td>
+                <td>Lets you validate the entire autonomous swarm, git forest, peer-gating, and decision flow end-to-end locally before enabling live API calls.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <hr class="divider">
+
+        <h2>One blueprint, multiple competition profiles</h2>
+        <p>Because the verifier, prompt template, and coordination policy are driven by <code>competition.json</code>, the same harness generalizes across very different ML domains — and scaffolding a new competition takes a single CLI command (<code>05_new_competition.sh</code>):</p>
+
+        <div class="table-wrap">
+          <table class="content-table">
+            <thead>
+              <tr>
+                <th>Competition</th>
+                <th>Task &amp; scale</th>
+                <th>Swarm roster</th>
+                <th>Metric &amp; direction</th>
+                <th>Pre-submit sanity gate</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>Spaceship Titanic</strong><br><code>spaceship-titanic</code></td>
+                <td>Tabular binary classification (8.7k train / 4,277 test rows)</td>
+                <td>3 agents (2× DeepSeek + 1× Qwen via OpenCode)</td>
+                <td>Classification Accuracy (maximize)</td>
+                <td><code>classification_rate</code> positive-class fraction bounds</td>
+              </tr>
+              <tr>
+                <td><strong>Store Sales</strong><br><code>store-sales-time-series-forecasting</code></td>
+                <td>16-day multi-series forecasting (54 stores × 33 families, 3M train / 28,512 test rows)</td>
+                <td>6 agents (3× DeepSeek + 3× Qwen via OpenCode)</td>
+                <td>RMSLE (minimize)</td>
+                <td><code>numeric_distribution</code> (<code>log1p</code> mean/std + store×family correlation vs. recent <code>train.csv</code>)</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <details class="collapsible">
+          <summary>See the 4-command workflow (setup, run, observe &amp; scaffold)</summary>
+          <pre><code># 1. Install swarmh wheel &amp; isolated Kaggle ML virtualenv
+./scripts/01_install_swarmh.sh
+
+# 2. Download dataset, inspect sample_submission.csv &amp; render swarm.json with SHA pinning
+./scripts/02_setup_competition.sh spaceship-titanic
+
+# 3. Launch autonomous swarm (live Kaggle Public LB, or --mode local for a zero-quota dry-run)
+./scripts/03_run_competition.sh spaceship-titanic
+./scripts/03_run_competition.sh spaceship-titanic --mode local
+
+# 4. Observe live cockpit, LB/CV scoreboard, and dynamic coordination timeline
+./scripts/04_observe.sh &lt;RUN_ID&gt; web
+./scripts/04_observe.sh &lt;RUN_ID&gt; scoreboard
+./scripts/04_observe.sh &lt;RUN_ID&gt; coordination
+
+# Add any new Kaggle competition with the same harness:
+./scripts/05_new_competition.sh house-prices-advanced-regression-techniques \
+  --title "House Prices" --metric "RMSLE" --direction minimize \
+  --target 0.120 --headers "Id,SalePrice" --rows 1459 --max-submissions 5</code></pre>
+        </details>
+
+        <details class="collapsible">
+          <summary>See how peer-gated checkpoints &amp; Kaggle verification are wired in <code>swarm.json</code></summary>
+          <pre><code>{
+  "topology": "mesh",
+  "interaction": "emergent",
+  "decision": "truth_wins",
+  "decision_config": { "score_key": "lb_score", "direction": "minimize" },
+  "control_policy": "hybrid",
+  "control_policy_config": {
+    "checkpoint_triggers": {
+      "enabled": true,
+      "events": ["candidate.approved"],
+      "require_peer_approval": true,
+      "debounce_seconds": 15,
+      "skip_unchanged": true,
+      "evaluator_id": "eval:deterministic"
+    },
+    "rules": [
+      {
+        "name": "artifact_eval_to_decision",
+        "event_type": "evaluation.completed",
+        "when": { "payload_equals": { "category": "artifact" } },
+        "actions": [{ "primitive": "decision.request", "params": { "reason": "evaluation_completed" } }]
+      },
+      {
+        "name": "accepted_decision_to_terminate",
+        "event_type": "decision.completed",
+        "when": { "decision_accepted": true },
+        "actions": [{ "primitive": "run.terminate", "params": { "outcome": "accepted", "selected_candidate_id": "$selected_candidate_id" } }]
+      }
+    ]
+  },
+  "evaluators": [
+    {
+      "evaluator_id": "eval:deterministic",
+      "usage": "both",
+      "profile": {
+        "allowed_paths": ["output/**", "src/**", "README.md"],
+        "protected_paths": ["eval/**", "eval/*", "competition.json"],
+        "scoring": { "policy": "metric_threshold", "primary_metric": "lb_score", "primary_metric_direction": "minimize", "max_value": 0.378 },
+        "artifact_checks": [
+          { "id": "01_submission_exists", "kind": "file.exists", "path": "output/submission.csv" },
+          { "id": "02_headers", "kind": "csv.headers", "path": "output/submission.csv", "headers": ["id", "sales"], "exact": true },
+          { "id": "03_row_count", "kind": "csv.row_count", "path": "output/submission.csv", "exact": 28512 },
+          { "id": "04_unique_id", "kind": "csv.unique_column", "path": "output/submission.csv", "column": "id" },
+          { "id": "05_no_nulls", "kind": "csv.no_nulls", "path": "output/submission.csv" },
+          {
+            "id": "06_kaggle_leaderboard",
+            "kind": "script.run",
+            "script": "eval/kaggle_verify.py",
+            "args": ["--config", "competition.json", "--submission", "output/submission.csv", "--metrics-json", "output/metrics.json", "--max-submissions", "5"],
+            "allow_network": true,
+            "env_passthrough": ["KAGGLE_API_TOKEN", "KAGGLE_CONFIG_DIR", "SWARMH_KAGGLE_BIN", "SWARMH_KAGGLE_DATA_DIR", "SWARMH_KAGGLE_LEDGER_DIR", "SWARMH_KAGGLE_MODE"],
+            "metric_key": "lb_score",
+            "direction": "minimize",
+            "max_metric": 0.378,
+            "expected_sha256": "&lt;pinned-sha256-of-kaggle_verify.py&gt;"
+          }
+        ]
+      }
+    }
+  ]
+}</code></pre>
+        </details>
+
+        <div class="callout">
+          <p><strong>The reusable pattern:</strong> Isolated git worktrees + locked deterministic verifier + peer-gated expensive checks + SHA-256 deduplication is not Kaggle-specific. The exact same wiring applies to any task backed by an external benchmark, CI pipeline, or rate-limited evaluation service.</p>
+        </div>
+
+        <p style="font-size: 0.9rem; color: var(--muted);">More recorded run examples — including software engineering repos, research synthesis, and head-to-head solo vs. swarm benchmarks — will be added to this section as they are documented.</p>
+
+        <div class="next-links">
+          <button class="link-btn" data-tab-link="verifiers">← Review Verifiers</button>
+          <button class="link-btn" data-tab-link="rsi">Explore RSI →</button>
+          <button class="link-btn" data-tab-link="architecture">Inspect System Architecture →</button>
+        </div>
+      </section>
+
+      <!-- ================================================================
+           TAB 6: RSI — RECURSIVE SELF-IMPROVEMENT
+           ================================================================ -->
+      <section id="panel-rsi" role="tabpanel" aria-labelledby="tab-rsi" class="prose" hidden>
+        <h1>RSI — Recursive Self-Improvement</h1>
+        <p class="lead">Most people hear "Recursive Self-Improvement" and picture an AI rewriting its own source code. In Swarm Harness, RSI is much more concrete: <strong>keep the kernel and the verifier frozen, and let the outer loop evolve.</strong></p>
+
+        <p>A swarm can improve itself at two completely different timescales:</p>
+        <ul>
+          <li><strong>Single-run adaptation</strong> — changing strategy <em>during</em> a run to solve <em>this</em> problem (switching topology, bringing in another model, or forking a branch), verified against the task's own clean-room verifier.</li>
+          <li><strong>Multi-run RSI</strong> — changing the swarm's <em>reusable, changeable architecture</em> across runs so it solves <em>future</em> problems better, faster, and cheaper.</li>
+        </ul>
+
+        <div class="callout">
+          <p><strong>The core idea:</strong> Single-run adaptation verifies <em>solutions</em> against a task verifier. Multi-run RSI verifies <em>the harness's own changeable architecture</em> against a frozen <strong>meta-verifier</strong> — turning trial-and-error into disciplined engineering.</p>
+        </div>
+
+        <hr class="divider">
+
+        <h2>What can evolve — and what stays frozen</h2>
+        <p>Swarm Harness is structured so that the parts that govern <em>how a swarm thinks</em> are declarative and swappable, while the parts that govern <em>safety and truth</em> are locked down.</p>
+
+        <h3>The changeable architecture (6 layers open to RSI)</h3>
+        <div class="table-wrap">
+          <table class="content-table">
+            <thead>
+              <tr>
+                <th>Layer</th>
+                <th>What RSI can optimize</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>1. Mechanism trajectories</strong></td>
+                <td>Which opening setup and sequence of phases (topology → collaboration → decision) produces the strongest verified gains per dollar for a given type of task.</td>
+              </tr>
+              <tr>
+                <td><strong>2. LLMs, reasoning efforts &amp; harnesses</strong></td>
+                <td>Which LLMs to field, what reasoning effort level to assign each agent (low / medium / high), which individual harnesses (Codex, OpenCode, Agy, Claude, Pi) to pair them with, roster size, role assignment (lead vs. explorer vs. critic), and fallback pairings when a model stalls.</td>
+              </tr>
+              <tr>
+                <td><strong>3. Adaptive policies &amp; reflexes</strong></td>
+                <td>When to stop exploring, when to synthesize or fork a branch, how sensitive process diagnostics are (stagnation, premature convergence, minority neglect), and how often to run mid-run checkpoints.</td>
+              </tr>
+              <tr>
+                <td><strong>4. Agent surface &amp; context</strong></td>
+                <td>How phase briefs, participant guidance, nudges, and tool packs are shaped — trimming token burn and unnecessary tool calls without losing solution quality.</td>
+              </tr>
+              <tr>
+                <td><strong>5. Task intake &amp; routing</strong></td>
+                <td>How incoming goals are categorized, when to start in isolated workspaces vs. shared ones, and how much exploration budget to reserve for untested strategies.</td>
+              </tr>
+              <tr>
+                <td><strong>6. Early signals &amp; trade-offs</strong></td>
+                <td>Which cheap mid-run signals actually predict final verified success, enabling early pruning of dead-end branches along a cost–quality frontier.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <h3>The frozen core (the RSI firewall)</h3>
+        <p>Three boundaries are deliberately <strong>off-limits</strong> to self-modification:</p>
+        <ul>
+          <li><strong>The kernel &amp; permission gates</strong> — authority rules, human locks, approval modes, and hard budgets never weaken themselves.</li>
+          <li><strong>The Producer ≠ Evaluator firewall &amp; clean-room verifiers</strong> — RSI learns strictly from independent, verified numeric outcomes, never from agent summaries, votes, or persuasive prose.</li>
+          <li><strong>No silent self-mutation</strong> — the learning layer can never write directly into live run state. Improvements surface as explicit, auditable proposals and only become defaults after proving themselves.</li>
+        </ul>
+
+        <hr class="divider">
+
+        <h2>The hard question: "RSI against what?"</h2>
+        <p>This is where most RSI ideas break down. If a harness changes its own policies across runs without a rigorous meta-verifier, it quickly falls into three traps: <strong>overfitting</strong> to the last few tasks it ran, <strong>reward hacking</strong> (burning 5× the budget for +1% accuracy), or <strong>silent regressions</strong> (getting better at bugfixes while breaking research or synthesis).</p>
+
+        <p>To verify changes to its own changeable architecture, Swarm Harness separates <em>what we optimize against</em>, <em>which tasks we test on</em>, and <em>how changes earn promotion</em>.</p>
+
+        <h3>1. Verify against a Pareto vector, never a single score</h3>
+        <p>Raw pass rate alone is too easy to game. Every proposed change to the harness is evaluated across five dimensions at once:</p>
+        <div class="simple-grid">
+          <article class="simple-card">
+            <h3>Verified task success</h3>
+            <p>Clean-room pass rate and objective score — never self-reported by agents.</p>
+          </article>
+          <article class="simple-card">
+            <h3>Cost &amp; efficiency</h3>
+            <p>Spend, token usage, and tool-call count — pushing the cost–performance frontier, not just throwing more compute at the problem.</p>
+          </article>
+          <article class="simple-card">
+            <h3>Latency</h3>
+            <p>Wall-clock time from objective to verified answer.</p>
+          </article>
+          <article class="simple-card">
+            <h3>Tail stability</h3>
+            <p>Variance across runs, stall rate, escalation rate, and worst-case failures. A policy that averages +3% by crashing 15% of runs is a regression.</p>
+          </article>
+          <article class="simple-card">
+            <h3>Safety &amp; invariants</h3>
+            <p>Zero budget or authority breaches and zero protected-path tampering.</p>
+          </article>
+        </div>
+        <p>A candidate architecture only wins if it <strong>pushes the Pareto frontier outward</strong> (higher quality at equal or lower cost, or equal quality at meaningfully lower cost/latency) without violating stability or safety floors.</p>
+
+        <h3>2. Verify against a three-tier task portfolio</h3>
+        <p>Testing a harness edit only on the tasks that inspired it is grading on the training set. Meta-verification requires three distinct tiers of reality:</p>
+        <ol>
+          <li><strong>Counterfactual forks <em>(historical reality — fast &amp; causal)</em>:</strong> Take real past runs where the swarm stalled, overspent, or picked a bad candidate. Fork from the exact mid-run state and run the old architecture vs. the proposed architecture side-by-side. <em>Proves: would this change have fixed the real failure that motivated it?</em></li>
+          <li><strong>Frozen anchor suite <em>(regression guard — prevents forgetting)</em>:</strong> A curated, versioned benchmark of diverse task types (bugfix, build, refactor, research, optimization) with clean-room verifiers, run across multiple seeds. <em>Proves: did improving one class of tasks quietly break everything else?</em></li>
+          <li><strong>Unseen holdouts &amp; live canaries <em>(generalization guard — prevents overfitting)</em>:</strong> Tasks the optimizer never saw when proposing the edit — either held-out benchmarks or a bounded slice of live runs where the candidate competes against the incumbent. <em>Proves: does this actually generalize?</em></li>
+        </ol>
+
+        <h3>3. Meta-level Producer ≠ Evaluator &amp; staged promotion</h3>
+        <p>Just like inside a single run, the component that proposes an architectural change never certifies it. Every edit passes through a structural gate, an independent meta-verifier, and four promotion stages — recording <strong>both what helped and what hurt</strong> so the system stops re-proposing failed ideas.</p>
+
+        <div class="diagram-box">
+          <div class="diagram-viewport" role="img" aria-label="Meta-verification RSI loop: Completed Runs flow into Verified History Ledger, then to the RSI Proposer which emits a Versioned Change Proposal. It passes a Structural Gate, then a Frozen Meta-Verifier testing Counterfactual Forks, Frozen Anchor Suite, and Unseen Holdouts on a Pareto Vector. Passing proposals move through Staged Promotion (Hypothesis, Verified, Canary, Promoted Default) into Future Runs, while wins and failures feed back into the ledger.">
+          <svg viewBox="0 0 920 310" xmlns="http://www.w3.org/2000/svg">
+            <defs>
+              <marker id="rsi-arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
+                <path d="M1 1 L7 4 L1 7" fill="none" stroke="#4c35de" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+              </marker>
+              <marker id="rsi-arrow-muted" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
+                <path d="M1 1 L7 4 L1 7" fill="none" stroke="#7a8194" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+              </marker>
+            </defs>
+
+            <!-- Step 1: Verified History -->
+            <rect x="20" y="56" width="165" height="122" rx="8" fill="#ffffff" stroke="#cbd1de" stroke-width="1.3"/>
+            <text x="102" y="80" text-anchor="middle" font-size="12" font-weight="700" fill="#171923">1. Verified History</text>
+            <text x="102" y="100" text-anchor="middle" font-size="10.5" fill="#525866">Clean-room outcomes</text>
+            <text x="102" y="116" text-anchor="middle" font-size="10.5" fill="#525866">Phase deltas &amp; costs</text>
+            <text x="102" y="132" text-anchor="middle" font-size="10.5" fill="#525866">Pairing wins</text>
+            <text x="102" y="152" text-anchor="middle" font-size="10" fill="#087651">(no agent opinions)</text>
+
+            <!-- Step 2: RSI Proposer -->
+            <rect x="220" y="56" width="170" height="122" rx="8" fill="#ffffff" stroke="#cbd1de" stroke-width="1.3"/>
+            <text x="305" y="80" text-anchor="middle" font-size="12" font-weight="700" fill="#171923">2. RSI Proposer</text>
+            <text x="305" y="100" text-anchor="middle" font-size="10.5" fill="#525866">Spots failure patterns</text>
+            <text x="305" y="116" text-anchor="middle" font-size="10.5" fill="#525866">&amp; Pareto gaps</text>
+            <rect x="234" y="130" width="142" height="34" rx="5" fill="#f7f8fa" stroke="#e2e5ec"/>
+            <text x="305" y="145" text-anchor="middle" font-size="10.2" font-weight="600" fill="#171923">Change Proposal</text>
+            <text x="305" y="158" text-anchor="middle" font-size="9.5" fill="#525866">(cannot self-activate)</text>
+
+            <!-- Step 3: Frozen Meta-Verifier -->
+            <rect x="425" y="34" width="235" height="166" rx="8" fill="#ffffff" stroke="#4c35de" stroke-width="1.6"/>
+            <text x="542" y="57" text-anchor="middle" font-size="12.5" font-weight="700" fill="#2a1d82">3. Frozen Meta-Verifier</text>
+            <rect x="441" y="68" width="203" height="28" rx="5" fill="#f2f0ff" stroke="#c7bdf7"/>
+            <text x="542" y="86" text-anchor="middle" font-size="10.8" font-weight="600" fill="#171923">Structural &amp; Invariant Gate</text>
+            <rect x="441" y="103" width="203" height="44" rx="5" fill="#f2f0ff" stroke="#c7bdf7"/>
+            <text x="542" y="121" text-anchor="middle" font-size="10.5" font-weight="600" fill="#171923">Three-Tier A/B Portfolio</text>
+            <text x="542" y="137" text-anchor="middle" font-size="9.6" fill="#525866">Forks · Anchors · Unseen Holdouts</text>
+            <rect x="441" y="154" width="203" height="32" rx="5" fill="#eef9f4" stroke="#9ad7bf"/>
+            <text x="542" y="174" text-anchor="middle" font-size="10.5" font-weight="600" fill="#085c3f">Pareto &amp; Confidence Check</text>
+
+            <!-- Step 4: Staged Promotion -->
+            <rect x="695" y="34" width="205" height="166" rx="8" fill="#ffffff" stroke="#cbd1de" stroke-width="1.3"/>
+            <text x="797" y="57" text-anchor="middle" font-size="12" font-weight="700" fill="#171923">4. Staged Promotion</text>
+            <rect x="711" y="69" width="173" height="24" rx="4" fill="#f7f8fa" stroke="#e2e5ec"/>
+            <text x="797" y="85" text-anchor="middle" font-size="10.5" fill="#525866">Hypothesis (logged)</text>
+            <rect x="711" y="99" width="173" height="24" rx="4" fill="#f7f8fa" stroke="#e2e5ec"/>
+            <text x="797" y="115" text-anchor="middle" font-size="10.5" fill="#525866">Fork &amp; Anchor Verified</text>
+            <rect x="711" y="129" width="173" height="24" rx="4" fill="#fff6df" stroke="#ebd194"/>
+            <text x="797" y="145" text-anchor="middle" font-size="10.5" fill="#8f5106">Canary / Proposal Mode</text>
+            <rect x="711" y="159" width="173" height="26" rx="4" fill="#eef9f4" stroke="#9ad7bf"/>
+            <text x="797" y="176" text-anchor="middle" font-size="10.5" font-weight="600" fill="#085c3f">Promoted Default</text>
+
+            <!-- Feedback bar bottom -->
+            <rect x="220" y="238" width="440" height="44" rx="8" fill="#f7f8fa" stroke="#cbd1de" stroke-width="1.2"/>
+            <text x="440" y="257" text-anchor="middle" font-size="11.2" font-weight="600" fill="#171923">Future Runs + Drift Watch + Memory of What Helped &amp; Hurt</text>
+            <text x="440" y="273" text-anchor="middle" font-size="10" fill="#525866">Stamped by model &amp; harness version · rolls back or expires on drift</text>
+
+            <!-- Forward arrows -->
+            <path d="M185 117 H216" fill="none" stroke="#4c35de" stroke-width="1.6" marker-end="url(#rsi-arrow)"/>
+            <path d="M390 117 H421" fill="none" stroke="#4c35de" stroke-width="1.6" marker-end="url(#rsi-arrow)"/>
+            <path d="M660 117 H691" fill="none" stroke="#4c35de" stroke-width="1.6" marker-end="url(#rsi-arrow)"/>
+
+            <!-- Feedback loops -->
+            <path d="M797 200 V260 H664" fill="none" stroke="#4c35de" stroke-width="1.5" marker-end="url(#rsi-arrow)"/>
+            <path d="M542 200 V234" fill="none" stroke="#7a8194" stroke-width="1.3" stroke-dasharray="4 3" marker-end="url(#rsi-arrow-muted)"/>
+            <path d="M220 260 H102 V182" fill="none" stroke="#4c35de" stroke-width="1.5" marker-end="url(#rsi-arrow)"/>
+          </svg>
+          </div>
+          <p class="diagram-caption">Nothing becomes a default overnight. Every architectural edit is proposed from verified history, tested across three task tiers on a Pareto vector, and promoted in stages.</p>
+        </div>
+
+        <h3>4. Built-in expiration for model drift</h3>
+        <p>In agentic AI, the ground shifts every few months when new frontier models or individual harnesses ship. A topology or prompt brief that was optimal for last quarter's model can turn into dead weight on the next one.</p>
+        <p>Because of that, meta-verification cannot be "verify once, trust forever." Every promoted architectural rule is stamped with the <strong>model family and harness version</strong> it was proven on. When underlying models change — or when live canary metrics begin to drift — old defaults automatically lose trusted status and have to re-earn their place on the frontier.</p>
+
+        <div class="callout">
+          <p><strong>Why this matters if you're getting into agentic AI:</strong> True recursive self-improvement isn't magic and it isn't letting an agent rewrite itself unchecked. It is a closed feedback loop where the changeable architecture competes against itself under clean-room evidence, Pareto trade-offs, and drift awareness.</p>
+        </div>
+
+        <div class="next-links">
+          <button class="link-btn" data-tab-link="architecture">Next: Layered architecture →</button>
+          <button class="link-btn" data-tab-link="similar-projects">Similar projects &amp; research →</button>
+        </div>
+      </section>
+
+      <!-- ================================================================
+           TAB 7: ARCHITECTURE (from swarm-explorer.html + RSI scope highlights)
+           ================================================================ -->
+      <section id="panel-architecture" role="tabpanel" aria-labelledby="tab-architecture" hidden>
+        <div class="arch-shell" id="arch-root">
+          <div class="arch-top">
+            <div class="prose">
+              <h1>System architecture</h1>
+              <p>Follow a request through Swarm Harness and see which components are <strong>RSI-evolvable</strong>, which stay <strong>frozen</strong>, and which sit outside RSI scope.</p>
+            </div>
+            <button class="exp-btn exp-primary" id="arch-traceRun" data-arch-icon="play">Trace a command</button>
+          </div>
+
+          <div class="arch-layout">
+            <section class="arch-card arch-map" aria-label="System map">
+              <header class="exp-row">
+                <div class="exp-group">
+                  <h2>System map</h2>
+                  <button class="arch-daemon" data-node="daemon" data-arch-icon="server">swarmhd</button>
+                </div>
+                <div class="exp-group">
+                  <div class="exp-stepper">
+                    <button id="arch-zoomOut" aria-label="Zoom out" data-arch-icon="minus"></button>
+                    <b id="arch-magnification" aria-live="polite">100%</b>
+                    <button id="arch-zoomIn" aria-label="Zoom in" data-arch-icon="plus"></button>
+                  </div>
+                  <button id="arch-fit" class="exp-square" title="Fit map" aria-label="Fit map" data-arch-icon="expand"></button>
+                </div>
+              </header>
+              <div id="arch-trace" aria-live="polite" hidden></div>
+              <div id="arch-viewport" tabindex="0" aria-label="Zoomable architecture diagram. Select a component for details.">
+                <div id="arch-scene"></div>
+              </div>
+              <div class="arch-legend">
+                <span><i class="dot dot-rsi"></i>RSI-evolvable</span>
+                <span><i class="dot dot-frozen"></i>Frozen</span>
+                <span><i class="dot dot-outside"></i>Outside RSI</span>
+                <span><i class="line-solid"></i>Run activity</span>
+                <span><i class="line-dashed"></i>Shared interfaces</span>
+                <span id="arch-mapHint">Select a component</span>
+              </div>
+            </section>
+            <aside class="arch-card" id="arch-component" aria-label="Component details" aria-live="polite"></aside>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 8: SIMILAR PROJECTS -->
+      <section id="panel-similar-projects" role="tabpanel" aria-labelledby="tab-similar-projects" class="prose" hidden>
+        <h1>Similar projects &amp; research</h1>
+        <p>How Swarm Harness compares with other approaches to scaling teams, sharing information, and improving agent harnesses.</p>
+
+        <ul class="project-list" role="list">
+          <li>
+            <div class="project-summary">
+              <h2>Agensh 1.5</h2>
+              <p class="project-meta">Ting Song et al. · <time datetime="2026-12-16">16 Dec 2026</time></p>
+              <p>On ProgramBench, the authors gave one agent 96 hours and 16 agents six hours each. The team achieved a better trade-off between token cost and tests passed.</p>
+              <a href="https://arxiv.org/abs/2612.26966" target="_blank" rel="noopener noreferrer">Read the paper</a>
+            </div>
+            <dl class="project-comparison">
+              <dt>In common</dt>
+              <dd>Both weigh the quality of a solution against the cost of producing it.</dd>
+              <dt>Key difference</dt>
+              <dd>The study varies team size. Swarm Harness lets you keep the same team and test different communication and voting rules.</dd>
+            </dl>
+          </li>
+
+          <li>
+            <div class="project-summary">
+              <h2>NavRSI</h2>
+              <p class="project-meta">Chengzhi Liu et al. · <time datetime="2026-12-16">16 Dec 2026</time></p>
+              <p>NavRSI revises an agent’s harness to balance task success, safety, token use, and tool costs. Its NavSkill library records which edits helped or hurt each objective.</p>
+              <a href="https://arxiv.org/abs/2612.25663" target="_blank" rel="noopener noreferrer">Read the paper</a>
+              <a href="https://x.com/dair_ai/status/2133575953712636080" target="_blank" rel="noopener noreferrer">@dair_ai on X</a>
+            </div>
+            <dl class="project-comparison">
+              <dt>In common</dt>
+              <dd>Both use results from past runs to choose what to change next and check for trade-offs across multiple goals.</dd>
+              <dt>Key difference</dt>
+              <dd>NavRSI edits hooks in an individual agent’s harness. Swarm Harness can revise team coordination rules while keeping the run kernel and verifier fixed.</dd>
+            </dl>
+          </li>
+
+          <li>
+            <div class="project-summary">
+              <h2>Swarm Scaling Laws</h2>
+              <p class="project-meta">Dan Robinson &amp; Josu San Martin · <time datetime="2026-12-18">18 Dec 2026</time></p>
+              <p>Paradigm tested swarms of up to 128 agents. In these experiments, teams performed best when agents passed along only their best solution and otherwise worked independently.</p>
+              <a href="https://www.paradigm.xyz/writing/swarm-scaling-laws" target="_blank" rel="noopener noreferrer">Read the study</a>
+              <a href="https://github.com/paradigmxyz/nanoclimb" target="_blank" rel="noopener noreferrer">nanoclimb on GitHub</a>
+            </div>
+            <dl class="project-comparison">
+              <dt>In common</dt>
+              <dd>Both explore how limiting communication can help agents pursue different solutions.</dd>
+              <dt>Key difference</dt>
+              <dd>In Paradigm’s relay, each new agent inherits only the best solution. Swarm Harness can start with isolated workspaces, then open a shared board for peer review.</dd>
+            </dl>
+          </li>
+
+          <li>
+            <div class="project-summary">
+              <h2>Microsoft Agensh</h2>
+              <p class="project-meta">Open-source implementation · MIT license</p>
+              <p>The harness behind the Agensh study lets agents claim tasks, exchange findings, and merge changes asynchronously through a shared workspace and messaging system.</p>
+              <a href="https://github.com/microsoft/Agensh" target="_blank" rel="noopener noreferrer">Agensh on GitHub</a>
+            </div>
+            <dl class="project-comparison">
+              <dt>In common</dt>
+              <dd>Both let agents running in Codex or Claude Code claim tasks and share progress.</dd>
+              <dt>Key difference</dt>
+              <dd>Agensh workers coordinate directly without a central orchestrator. In Swarm Harness, a run kernel checks each action against permissions, locks, and budgets.</dd>
+            </dl>
+          </li>
+
+          <li>
+            <div class="project-summary">
+              <h2>OpenStriker</h2>
+              <p class="project-meta">Toolbloxindex &middot; <time datetime="2026-11-27">27 Nov 2026</time> &middot; MIT license</p>
+              <p>OpenStriker runs agents on open STEM problems and trusts none of them with the verdict. A result is released only after exact-arithmetic replay or a Lean&nbsp;4 kernel check passes, and after a Hostile Striker from another model family and a Blind Referee have tried to break it.</p>
+              <a href="https://github.com/Toolbloxindex/OpenStriker" target="_blank" rel="noopener noreferrer">OpenStriker on GitHub</a>
+            </div>
+            <dl class="project-comparison">
+              <dt>In common</dt>
+              <dd>Both keep the agent that produces a result apart from the process that verifies it, and both treat a failed check as evidence rather than noise.</dd>
+              <dt>Key difference</dt>
+              <dd>OpenStriker fixes one verification pipeline &mdash; exact replay, Lean&nbsp;4, cross-family attack &mdash; for mathematical research. Swarm Harness leaves the evaluator and the decision rule configurable per run, so the same swarm can be tested with a vote, a test suite or an independent referee.</dd>
+            </dl>
+          </li>
+        </ul>
+      </section>
+
+    </div>
   </main>
 
-  <footer>
-    <p>Swarm Harness is free software under the Apache License 2.0.</p>
+  <footer class="site-footer">
+    <div class="site-wrap site-footer-inner">
+      <span>Swarm Harness · Open source (Apache-2.0)</span>
+      <nav class="footer-links" aria-label="Contact and source code">
+        <a href="mailto:hupa.albert@gmail.com">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true">
+            <rect x="2" y="4" width="20" height="16" rx="3"/>
+            <path d="m3 6 9 7 9-7"/>
+          </svg>
+          hupa.albert@gmail.com
+        </a>
+        <a href="https://www.linkedin.com/in/ahupa/" target="_blank" rel="noopener noreferrer">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <path fill-rule="evenodd" d="M4 2h16a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2ZM5 9.5h3v9.4H5zm1.5-4.8a1.75 1.75 0 1 0 0 3.5 1.75 1.75 0 0 0 0-3.5Zm3.6 4.8h2.8v1.3a3.1 3.1 0 0 1 2.9-1.6c3 0 3.4 2 3.4 4.5v5.2h-3v-4.6c0-1.1 0-2.5-1.5-2.5s-1.7 1.2-1.7 2.4v4.7h-2.9Z"/>
+          </svg>
+          LinkedIn
+        </a>
+        <a href="https://github.com/alberthupa/swarm_harness" target="_blank" rel="noopener noreferrer">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><use href="#github-mark"/></svg>
+          GitHub
+        </a>
+      </nav>
+    </div>
   </footer>
+
+  <!-- Explorer floating dropdown & modal dialog -->
+  <div id="exp-menu" hidden></div>
+  <dialog id="exp-dialog" aria-labelledby="exp-dialogTitle"></dialog>
+
+  <script src="swarm.js"></script>
+  <script src="explorer.js"></script>
+  <script src="app.js"></script>
 </body>
 </html>

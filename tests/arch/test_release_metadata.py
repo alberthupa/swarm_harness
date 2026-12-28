@@ -63,9 +63,28 @@ def test_ci_and_release_cover_linux_and_macos_with_the_install_smoke() -> None:
 def test_hub_site_is_static_and_collects_nothing() -> None:
     site = REPO_ROOT / "site"
     files = [p for p in site.rglob("*") if p.is_file()]
-    assert {p.suffix for p in files} <= {".html", ".css", ".md", ".svg", ".ico"}
+    assert {p.suffix for p in files} <= {
+        ".html",
+        ".css",
+        ".js",
+        ".md",
+        ".svg",
+        ".ico",
+        ".woff2",
+    }
+    script_re = re.compile(r"<script\b([^>]*)>(.*?)</script>", flags=re.IGNORECASE | re.DOTALL)
+    src_re = re.compile(r'\bsrc\s*=\s*["\']([^"\']+)["\']', flags=re.IGNORECASE)
     for page in (p for p in files if p.suffix == ".html"):
-        html = page.read_text(encoding="utf-8").lower()
-        assert "<script" not in html, page
-        assert "<form" not in html and "<input" not in html, page
-        assert "content-security-policy" in html, page
+        html = page.read_text(encoding="utf-8")
+        lower = html.lower()
+        assert "<form" not in lower and "<input" not in lower, page
+        assert "content-security-policy" in lower, page
+        for attrs, body in script_re.findall(html):
+            assert body.strip() == "", f"inline <script> is forbidden in {page}"
+            src_match = src_re.search(attrs)
+            assert src_match is not None, f"<script> without local src in {page}"
+            src = src_match.group(1)
+            assert not src.startswith(("http://", "https://", "//", "data:")), (
+                f"external script {src!r} is forbidden in {page}"
+            )
+            assert (page.parent / src).is_file(), f"missing local script {src!r} in {page}"
