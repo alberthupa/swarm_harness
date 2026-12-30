@@ -328,3 +328,79 @@ def test_agent_probe_service_handles_unknown_harness_bad_effort_and_degraded_lat
     assert by_id["warn-agy"]["verdict"] == "degraded"
     assert by_id["ghost"]["verdict"] == "unreachable"
     assert by_id["ghost"]["error_kind"] == "unknown_harness"
+
+
+@pytest.mark.unit
+def test_opencode_live_probe_uses_initial_prompt_flag_and_fast_fails_on_provider_error(
+    tmp_path: Path,
+) -> None:
+    class _PromptCapturingSessionPort(FakeSessionAdapter):
+        def __init__(self, reply_line: str) -> None:
+            super().__init__()
+            self._reply_line = reply_line
+            self.spawned_argvs: list[tuple[str, ...]] = []
+            self.send_called = 0
+
+        def spawn(self, spec: Any) -> str:
+            self.spawned_argvs.append(tuple(spec.argv))
+            sid = super().spawn(spec)
+            self.register_script(
+                spec.agent_id,
+                FakeSessionScript(
+                    echo_input=False,
+                    steps=(FakeTurnStep(response_lines=(self._reply_line,)),),
+                ),
+            )
+            return sid
+
+        def send(
+            self,
+            session_id: str,
+            text: str,
+            *,
+            wait_until_idle: bool = False,
+            timeout_s: float | None = None,
+            force: bool = False,
+        ) -> Any:
+            self.send_called += 1
+            return super().send(
+                session_id, text, wait_until_idle=wait_until_idle, timeout_s=timeout_s, force=force
+            )
+
+        def read(self, session_id: str, *, tail_lines: int | None = None) -> str:
+            del session_id, tail_lines
+            return self._reply_line + "\n"
+
+    driver = OpenCodeHarnessDriver(opencode_binary="opencode", harness_version="1.19.6")
+    ok_port = _PromptCapturingSessionPort(_expected_nonce("chk_oc_live"))
+    ok_checker = LocalHealthChecker(driver, ok_port, which=lambda b: f"/usr/bin/{b}")
+    ok_report = ok_checker.preflight(
+        PreflightRequest(
+            run_id=RunId("r_oc_ok"),
+            check_id="chk_oc_live",
+            harness="opencode",
+            model="openrouter/~deepseek/deepseek-flash-latest",
+            working_dir=str(tmp_path),
+            probe_timeout_s=5.0,
+        )
+    )
+    assert ok_port.send_called == 0, "opencode probe must submit via --prompt, not post-spawn send"
+    assert "--prompt" in ok_port.spawned_argvs[0]
+    assert ok_report.probe is not None and ok_report.probe.responded
+
+    err_port = _PromptCapturingSessionPort("Error: model_not_found: openrouter/bogus-model")
+    err_checker = LocalHealthChecker(driver, err_port, which=lambda b: f"/usr/bin/{b}")
+    t0 = time.monotonic()
+    err_report = err_checker.preflight(
+        PreflightRequest(
+            run_id=RunId("r_oc_err"),
+            check_id="chk_oc_err",
+            harness="opencode",
+            model="openrouter/bogus-model",
+            working_dir=str(tmp_path),
+            probe_timeout_s=10.0,
+        )
+    )
+    assert time.monotonic() - t0 < 2.0, "provider error should fast-fail instead of waiting timeout"
+    assert err_report.probe is not None and not err_report.probe.responded
+    assert err_report.probe.error_kind == "model_unavailable"

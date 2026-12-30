@@ -11,6 +11,7 @@ transformed nonce in the output, and always stops the session.
 from __future__ import annotations
 
 import contextlib
+import dataclasses
 import hashlib
 import os
 import shutil
@@ -32,6 +33,12 @@ from swarmh.core.domain import (
 )
 
 PREFLIGHT_LABEL = "swarm.preflight"
+# Harnesses whose interactive TUI leaves post-spawn `hc send` text unsubmitted in the input box,
+# whereas launching with `task_prompt` (e.g. `opencode --mini --prompt ...`) executes immediately.
+_INITIAL_PROMPT_HARNESSES: frozenset[str] = frozenset({"opencode"})
+_FAST_FAIL_ERROR_KINDS: frozenset[str] = frozenset(
+    {"quota_exhausted", "rate_limit", "auth_error", "invalid_model_prefix", "model_unavailable"}
+)
 
 _ERROR_CLASSIFIERS: tuple[tuple[str, tuple[str, ...]], ...] = (
     (
@@ -316,39 +323,44 @@ class LocalHealthChecker:
         session_id: str | None = None
         lease = None
         start = self._monotonic()
+        use_initial_prompt = descriptor.harness in _INITIAL_PROMPT_HARNESSES
+        effective_launch = (
+            dataclasses.replace(launch, task_prompt=prompt) if use_initial_prompt else launch
+        )
         try:
-            plan = self._driver.resolve_launch(launch)
-            if launch.cwd:
+            plan = self._driver.resolve_launch(effective_launch)
+            if effective_launch.cwd:
                 lease = self._driver.setup_trust(
-                    run_id=launch.run_id,
-                    agent_id=launch.agent_id,
-                    workspace_path=launch.cwd,
+                    run_id=effective_launch.run_id,
+                    agent_id=effective_launch.agent_id,
+                    workspace_path=effective_launch.cwd,
                 )
             session_id = port.spawn(plan.spawn_spec)
             turn_before = port.status(session_id).turn
-            receipt = port.send(session_id, prompt, wait_until_idle=True, timeout_s=timeout)
-            if not receipt.delivered:
-                latency = round(self._monotonic() - start, 3)
-                output = ""
-                last_status: SessionStatus | None = None
-                with contextlib.suppress(Exception):
-                    output = port.read(session_id, tail_lines=200)
-                with contextlib.suppress(Exception):
-                    last_status = port.status(session_id)
-                error_kind, detail = classify_probe_error(
-                    output,
-                    last_status,
-                    expected="",
-                    timed_out=False,
-                    timeout_s=timeout,
-                )
-                return ProbeOutcome(
-                    attempted=True,
-                    responded=False,
-                    latency_s=latency,
-                    detail=detail if error_kind != "probe_failed" else "not delivered",
-                    error_kind=error_kind,
-                )
+            if not use_initial_prompt:
+                receipt = port.send(session_id, prompt, wait_until_idle=True, timeout_s=timeout)
+                if not receipt.delivered:
+                    latency = round(self._monotonic() - start, 3)
+                    output = ""
+                    last_status: SessionStatus | None = None
+                    with contextlib.suppress(Exception):
+                        output = port.read(session_id, tail_lines=200)
+                    with contextlib.suppress(Exception):
+                        last_status = port.status(session_id)
+                    error_kind, detail = classify_probe_error(
+                        output,
+                        last_status,
+                        expected="",
+                        timed_out=False,
+                        timeout_s=timeout,
+                    )
+                    return ProbeOutcome(
+                        attempted=True,
+                        responded=False,
+                        latency_s=latency,
+                        detail=detail if error_kind != "probe_failed" else "not delivered",
+                        error_kind=error_kind,
+                    )
             wall_deadline = time.monotonic() + timeout
             deadline = start + timeout
             output = port.read(session_id, tail_lines=200)
@@ -373,6 +385,10 @@ class LocalHealthChecker:
                     output = port.read(session_id, tail_lines=200)
                     responded = expected in output
                     break
+                if use_initial_prompt and output:
+                    early_kind, _ = classify_probe_error(output, st)
+                    if early_kind in _FAST_FAIL_ERROR_KINDS:
+                        break
                 remaining = min(deadline - self._monotonic(), wall_deadline - time.monotonic())
                 if remaining <= 0:
                     timed_out = True
