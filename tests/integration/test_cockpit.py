@@ -28,9 +28,15 @@ class _RecordingClient(SwarmClient):
 
     calls: list[str]
 
-    def call(self, method: str, params: Mapping[str, Any] | None = None) -> Any:
+    def call(
+        self,
+        method: str,
+        params: Mapping[str, Any] | None = None,
+        *,
+        timeout: float | None = None,
+    ) -> Any:
         self.calls.append(method)
-        return super().call(method, params)
+        return super().call(method, params, timeout=timeout)
 
 
 @pytest.fixture

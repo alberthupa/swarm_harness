@@ -58,6 +58,7 @@ def gateway_methods() -> frozenset[str]:
         "pack.list",
         "pack.add",
         "surface.doctor",
+        "agents.probe",
         "telemetry.status",
         "telemetry.configure",
         "telemetry.flush",

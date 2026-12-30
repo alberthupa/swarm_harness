@@ -39,14 +39,17 @@ RUN_SNAPSHOT_TOOL = "run_snapshot"
 RUN_EVENTS_TAIL_TOOL = "run_events_tail"
 SCOREBOARD_STATUS_TOOL = "scoreboard_status"
 APPROVALS_LIST_TOOL = "approvals_list"
+AGENTS_PROBE_TOOL = "agents_probe"
 
 INSTRUCTIONS = (
     "You are the Swarm Harness Front Agent (authenticated strictly as `operator`). "
-    "Use read-only tools (`ledger_advise`, `ledger_query`, `run_plan`, `runs_list`, "
-    "`run_snapshot`, `run_events_tail`, `scoreboard_status`, `approvals_list`) to inspect "
-    "history and live runs. Every mutating primitive tool and `run_create_preview` only "
-    "PREVIEWS commands (validated, not executed) and returns a preview_id. Show the preview "
-    f"to the user and call {CONFIRM_TOOL} with that preview_id only once they agree. "
+    "Use read-only tools (`ledger_advise`, `ledger_query`, `run_plan`, `agents_probe`, "
+    "`runs_list`, `run_snapshot`, `run_events_tail`, `scoreboard_status`, `approvals_list`) "
+    "to inspect history, verify agent responsiveness before launch, and monitor live runs. "
+    "Every mutating primitive tool and `run_create_preview` only PREVIEWS commands (validated, "
+    "not executed) and returns a preview_id. Call `agents_probe` with the `preview_id` (or "
+    "proposed `agents`) before asking to confirm, show the preview to the user, and call "
+    f"{CONFIRM_TOOL} with that preview_id only once they agree. "
     f"{TRANSLATE_TOOL} turns a plain-language request into previewed primitives."
 )
 
@@ -216,6 +219,40 @@ def _concierge_tools() -> list[dict[str, Any]]:
             },
             "annotations": _READONLY_ANNOTATIONS,
         },
+        {
+            "name": AGENTS_PROBE_TOOL,
+            "title": "Probe agent readiness",
+            "description": (
+                "Non-blocking parallel pre-flight probe checking every distinct "
+                "(harness, model, effort) pairing for binary availability, valid provider prefix, "
+                "auth/quota health, and response latency [read-only]"
+            ),
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "agents": {
+                        "type": "array",
+                        "items": {"type": "object"},
+                        "description": "Proposed agent specs [{agent_id, harness, model, effort}]",
+                    },
+                    "preview_id": {
+                        "type": "string",
+                        "description": (
+                            "Preview ID returned by run_create_preview or config_propose"
+                        ),
+                    },
+                    "run_id": {
+                        "type": "string",
+                        "description": "Existing run ID whose roster should be probed",
+                    },
+                    "working_dir": {"type": "string"},
+                    "live": {"type": "boolean"},
+                    "timeout_s": {"type": "number"},
+                },
+                "additionalProperties": False,
+            },
+            "annotations": _READONLY_ANNOTATIONS,
+        },
     ]
 
 
@@ -354,6 +391,8 @@ class OperatorMcpServer:
             snap = self.client.snapshot(run_id)
             pending = snap["projections"]["run_state"].get("pending_approvals") or {}
             return _text({"run_id": run_id, "pending_approvals": pending, "count": len(pending)})
+        if name == AGENTS_PROBE_TOOL:
+            return self._probe_agents(arguments)
 
         # -- preview & confirmation tools --------------------------------------------------
         if name == RUN_CREATE_PREVIEW_TOOL:
@@ -396,6 +435,55 @@ class OperatorMcpServer:
             str(arguments.get("run_id", "")), call.rationale or primitive, [call]
         )
         return _text(preview.to_dict(), error=not preview.executable)
+
+    def _probe_agents(self, arguments: Mapping[str, Any]) -> dict[str, Any]:
+        agents_arg = arguments.get("agents")
+        preview_id = arguments.get("preview_id")
+        run_id = arguments.get("run_id")
+        working_dir = (
+            str(arguments["working_dir"])
+            if arguments.get("working_dir") not in (None, "")
+            else None
+        )
+        live = bool(arguments.get("live", True))
+        timeout_s = float(arguments.get("timeout_s", 30.0))
+
+        resolved_agents: list[Mapping[str, Any]] | None = None
+        if agents_arg is not None:
+            if not isinstance(agents_arg, list) or not agents_arg:
+                return _text("'agents' must be a non-empty list", error=True)
+            resolved_agents = [dict(a) for a in agents_arg if isinstance(a, Mapping)]
+        elif preview_id not in (None, ""):
+            preview = self.agent.get(str(preview_id))
+            if preview is None:
+                return _text(f"unknown preview '{preview_id}'", error=True)
+            extracted: list[Mapping[str, Any]] = []
+            for item in preview.items:
+                if working_dir is None:
+                    wd = item.call.params.get("working_dir")
+                    if wd not in (None, ""):
+                        working_dir = str(wd)
+                raw = item.call.params.get("agents")
+                if isinstance(raw, list):
+                    extracted = [dict(a) for a in raw if isinstance(a, Mapping)]
+                elif isinstance(item.call.params.get("harness"), str) and item.call.params.get(
+                    "harness"
+                ):
+                    extracted.append(dict(item.call.params))
+            if not extracted:
+                return _text(f"preview '{preview_id}' contains no agent specs to probe", error=True)
+            resolved_agents = extracted
+        elif run_id in (None, ""):
+            return _text("agents_probe requires 'agents', 'preview_id', or 'run_id'", error=True)
+
+        result = self.client.probe_agents(
+            agents=resolved_agents,
+            run_id=(str(run_id) if resolved_agents is None and run_id not in (None, "") else None),
+            working_dir=working_dir,
+            live=live,
+            timeout_s=timeout_s,
+        )
+        return _text(result, error=False)
 
     def _preview_run_create(self, arguments: Mapping[str, Any]) -> dict[str, Any]:
         aim = str(arguments["aim"]).strip()
@@ -507,6 +595,7 @@ def main(argv: list[str] | None = None) -> int:  # pragma: no cover - process en
 
 
 __all__ = [
+    "AGENTS_PROBE_TOOL",
     "APPROVALS_LIST_TOOL",
     "CONFIRM_TOOL",
     "LEDGER_ADVISE_TOOL",

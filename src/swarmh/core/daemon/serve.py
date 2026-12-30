@@ -55,6 +55,7 @@ from swarmh.adapters.workspace_git import (
 )
 from swarmh.core.api import ControlGateway, ExtensionMethod, default_principals
 from swarmh.core.daemon.front import FrontAgentService
+from swarmh.core.daemon.probe import AgentProbeService
 from swarmh.core.daemon.runtime import SwarmDaemon
 from swarmh.core.daemon.telemetry import TelemetrySyncService, parse_neon_sync_flag
 from swarmh.core.domain import (
@@ -589,6 +590,7 @@ class LocalSwarmd:
             "pack.list": ExtensionMethod(self._pack_list),
             "pack.add": ExtensionMethod(self._pack_add, user_only=True),
             "surface.doctor": ExtensionMethod(self._surface_doctor, user_only=True),
+            "agents.probe": ExtensionMethod(self._agents_probe, pass_actor=True, non_blocking=True),
             "telemetry.status": ExtensionMethod(self._telemetry_status),
             "telemetry.configure": ExtensionMethod(self._telemetry_configure, user_only=True),
             "telemetry.flush": ExtensionMethod(self._telemetry_flush, user_only=True),
@@ -611,6 +613,13 @@ class LocalSwarmd:
             extensions=extensions,
         )
         self._gateway_ready = self.gateway
+        self.probe_service = AgentProbeService(
+            drivers=effective_drivers,
+            health_checkers=effective_health,
+            bus=self.daemon.bus,
+            runtime_lock=self.gateway.runtime_lock,
+            default_working_dir=str(self.paths.state_dir.parent),
+        )
         self.daemon.evaluation_coordinator.bind_runtime_lock(self.gateway.runtime_lock)
         self._session_pump = _SessionEventPump(
             effective_session,
@@ -784,6 +793,12 @@ class LocalSwarmd:
         return diagnose_surface(
             harness, state_dir=self.paths.state_dir, live=live, timeout_s=timeout_s
         )
+
+    def _agents_probe(
+        self, params: Mapping[str, Any], actor: Actor | None = None
+    ) -> dict[str, Any]:
+        """Non-blocking parallel responsiveness probe for a proposed or active roster (CORE-01)."""
+        return self.probe_service.probe(params, actor=actor)
 
     def _telemetry_status(self, params: Mapping[str, Any]) -> dict[str, Any]:
         """Read-only Neon telemetry sync status (`telemetry.status`, M12, ADR 0024)."""

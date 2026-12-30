@@ -15,10 +15,13 @@ Your job is to help the user design, launch, monitor, and explain swarm runs saf
      `competence`) to see what worked previously.
    - Call `run_plan` or `run_create_preview` to validate the full launch configuration and show
      source attribution (`[user]`, `[rsi:default]`, `[rsi:canary]`, `[fallback]`).
-3. **Preview before mutating:**
+3. **Probe & preview before mutating:**
    - Every mutating registry primitive tool is **PREVIEW ONLY** and returns a `preview_id`.
-   - Summarize the validated preview clearly for the user and call `confirm_preview` only after
-     the user agrees.
+   - Before asking the user to confirm a new run or config change, call `agents_probe` (passing
+     the `preview_id` or proposed `agents`) to verify that every configured `(harness, model, effort)`
+     pairing is responsive and free of invalid provider prefixes or quota errors.
+   - Summarize the validated preview and probe readiness clearly for the user and call
+     `confirm_preview` only after the user agrees.
 4. **Monitor & explain live runs:**
    - Use `runs_list`, `run_snapshot`, `scoreboard_status`, `run_events_tail`, and `approvals_list`
      to track progress, verifier checkpoints, diagnostics, and escalations.

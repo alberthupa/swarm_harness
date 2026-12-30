@@ -28,9 +28,136 @@ from swarmh.core.domain import (
     ProbeOutcome,
     SessionPort,
     SessionState,
+    SessionStatus,
 )
 
 PREFLIGHT_LABEL = "swarm.preflight"
+
+_ERROR_CLASSIFIERS: tuple[tuple[str, tuple[str, ...]], ...] = (
+    (
+        "quota_exhausted",
+        (
+            "quota_exhausted",
+            "quota exceeded",
+            "insufficient_quota",
+            "usage limit",
+            "out of credits",
+            "credit balance",
+            "spending limit",
+            "limit reached",
+            "billing hard limit",
+            "exhausted your capacity",
+            "plan limit",
+        ),
+    ),
+    (
+        "rate_limit",
+        (
+            "rate_limit",
+            "rate limit",
+            "too many requests",
+            "http 429",
+            "status 429",
+            "error 429",
+            "429 ",
+        ),
+    ),
+    (
+        "auth_error",
+        (
+            "unauthorized",
+            "authentication failed",
+            "not authenticated",
+            "invalid api key",
+            "incorrect api key",
+            "missing api key",
+            "api key not found",
+            "login required",
+            "please log in",
+            "sign in",
+            "http 401",
+            "status 401",
+            "http 403",
+            "status 403",
+            "forbidden",
+        ),
+    ),
+    (
+        "invalid_model_prefix",
+        (
+            "provider not found",
+            "unknown provider",
+            "invalid provider",
+            "unsupported provider",
+            "provider/model",
+            "model must include provider",
+        ),
+    ),
+    (
+        "model_unavailable",
+        (
+            "model_unavailable",
+            "model_not_found",
+            "model not found",
+            "not a valid model",
+            "does not exist or you do not have access",
+            "model does not exist",
+            "unsupported model",
+            "unknown model",
+            "no endpoints found for",
+            "http 404",
+            "status 404",
+        ),
+    ),
+)
+
+
+def _matching_snippet(text: str, needle: str, *, max_len: int = 180) -> str:
+    """Return the first line containing `needle`, normalized and truncated."""
+    low_needle = needle.lower()
+    for raw_line in text.splitlines():
+        line = " ".join(raw_line.split())
+        if line and low_needle in line.lower():
+            return line[:max_len]
+    collapsed = " ".join(text.split())
+    return collapsed[:max_len]
+
+
+def classify_probe_error(
+    output: str,
+    status: SessionStatus | None = None,
+    *,
+    expected: str = "",
+    timed_out: bool = False,
+    timeout_s: float | None = None,
+) -> tuple[str, str]:
+    """Classify an unsuccessful probe into `(error_kind, concise_detail)`."""
+    status_parts = [
+        p
+        for p in (
+            status.reason if status is not None else None,
+            status.message if status is not None else None,
+            status.blocked_kind if status is not None else None,
+        )
+        if p
+    ]
+    combined = "\n".join([*status_parts, output or ""])
+    low = combined.lower()
+    for kind, needles in _ERROR_CLASSIFIERS:
+        for needle in needles:
+            if needle in low:
+                snippet = _matching_snippet(combined, needle)
+                return kind, snippet or kind
+    if status is not None and status.state is SessionState.BLOCKED and status.blocked_kind:
+        kind = "auth_error" if "auth" in status.blocked_kind.lower() else "probe_failed"
+        detail = status.message or f"session blocked ({status.blocked_kind})"
+        return kind, detail[:180]
+    if timed_out:
+        suffix = f" after {timeout_s:.1f}s" if timeout_s is not None else ""
+        return "timeout", f"probe timed out{suffix}"
+    if expected:
+        return "probe_failed", f"expected '{expected}' not in output"
+    return "probe_failed", "probe did not receive expected response"
 
 
 def directory_fingerprint(working_dir: str | None) -> str:
@@ -115,7 +242,22 @@ class LocalHealthChecker:
         )
 
         resolved_model = plan.resolved_settings.resolved_model
-        if descriptor.models and resolved_model not in descriptor.models:
+        if descriptor.harness == "opencode" and resolved_model != "default":
+            provider_part, sep, model_part = resolved_model.partition("/")
+            if not sep or not provider_part.strip() or not model_part.strip():
+                items.append(
+                    HealthCheckItem(
+                        "model_prefix",
+                        CheckStatus.FAIL,
+                        f"opencode model '{resolved_model}' must use '<provider>/<model>' "
+                        "format (e.g. 'openrouter/...')",
+                    )
+                )
+        if (
+            descriptor.models
+            and resolved_model not in descriptor.models
+            and descriptor.provider != "multi"
+        ):
             items.append(
                 HealthCheckItem(
                     "model",
@@ -187,18 +329,38 @@ class LocalHealthChecker:
             receipt = port.send(session_id, prompt, wait_until_idle=True, timeout_s=timeout)
             if not receipt.delivered:
                 latency = round(self._monotonic() - start, 3)
+                output = ""
+                last_status: SessionStatus | None = None
+                with contextlib.suppress(Exception):
+                    output = port.read(session_id, tail_lines=200)
+                with contextlib.suppress(Exception):
+                    last_status = port.status(session_id)
+                error_kind, detail = classify_probe_error(
+                    output,
+                    last_status,
+                    expected="",
+                    timed_out=False,
+                    timeout_s=timeout,
+                )
                 return ProbeOutcome(
-                    attempted=True, responded=False, latency_s=latency, detail="not delivered"
+                    attempted=True,
+                    responded=False,
+                    latency_s=latency,
+                    detail=detail if error_kind != "probe_failed" else "not delivered",
+                    error_kind=error_kind,
                 )
             wall_deadline = time.monotonic() + timeout
             deadline = start + timeout
             output = port.read(session_id, tail_lines=200)
             responded = expected in output
             saw_working = False
+            timed_out = False
+            last_status = None
             while (
                 not responded and self._monotonic() < deadline and time.monotonic() < wall_deadline
             ):
                 st = port.status(session_id)
+                last_status = st
                 if st.state is SessionState.WORKING:
                     saw_working = True
                 elif (
@@ -213,23 +375,49 @@ class LocalHealthChecker:
                     break
                 remaining = min(deadline - self._monotonic(), wall_deadline - time.monotonic())
                 if remaining <= 0:
+                    timed_out = True
                     break
                 time.sleep(min(0.2, max(0.01, remaining)))
                 output = port.read(session_id, tail_lines=200)
                 responded = expected in output
+            else:
+                if not responded:
+                    timed_out = True
             latency = round(self._monotonic() - start, 3)
+            if responded:
+                return ProbeOutcome(
+                    attempted=True,
+                    responded=True,
+                    latency_s=latency,
+                    detail="ok",
+                )
+            error_kind, detail = classify_probe_error(
+                output,
+                last_status,
+                expected=expected,
+                timed_out=timed_out,
+                timeout_s=timeout,
+            )
             return ProbeOutcome(
                 attempted=True,
-                responded=responded,
+                responded=False,
                 latency_s=latency,
-                detail="ok" if responded else f"expected '{expected}' not in output",
+                detail=detail,
+                error_kind=error_kind,
             )
         except Exception as exc:
+            exc_text = f"{type(exc).__name__}: {exc}"
+            error_kind, classified = classify_probe_error(
+                exc_text,
+                timed_out=isinstance(exc, TimeoutError) or "timeout" in exc_text.lower(),
+                timeout_s=timeout,
+            )
             return ProbeOutcome(
                 attempted=True,
                 responded=False,
                 latency_s=round(self._monotonic() - start, 3),
-                detail=f"{type(exc).__name__}: {exc}",
+                detail=classified if error_kind != "probe_failed" else exc_text,
+                error_kind=error_kind,
             )
         finally:
             if session_id is not None:
@@ -245,7 +433,11 @@ class LocalHealthChecker:
         hard_fail = any(i.status is CheckStatus.FAIL for i in items)
         probe: ProbeOutcome | None = None
         if launch is not None and not hard_fail:
-            if self._probe_enabled and self._driver.capability_descriptor().health.preflight_probe:
+            if not request.live:
+                probe = ProbeOutcome(attempted=False, detail="static check only")
+            elif (
+                self._probe_enabled and self._driver.capability_descriptor().health.preflight_probe
+            ):
                 probe = self._run_probe(request, launch)
             else:
                 probe = ProbeOutcome(attempted=False, detail="probe disabled")
@@ -257,4 +449,9 @@ class LocalHealthChecker:
         )
 
 
-__all__ = ["PREFLIGHT_LABEL", "LocalHealthChecker", "directory_fingerprint"]
+__all__ = [
+    "PREFLIGHT_LABEL",
+    "LocalHealthChecker",
+    "classify_probe_error",
+    "directory_fingerprint",
+]
