@@ -31,6 +31,7 @@ validation, authority, and the event log live.
 
 from __future__ import annotations
 
+import concurrent.futures
 import contextlib
 import enum
 import itertools
@@ -81,10 +82,13 @@ class ExtensionMethod:
 
     Extensions never reach the bus write path: they serve derived stores such as the run
     ledger (ADR 0020). `user_only` methods (exports, rebuilds) are refused for other actors.
+    `non_blocking=True` methods execute outside `ControlGateway._runtime_lock` and on a
+    bounded async worker pool so long read-only probes never stall concurrent RPCs on the
+    same or other connections.
     A `ValueError`/`KeyError` from the handler becomes `INVALID_PARAMS`.
     """
 
-    __slots__ = ("handler", "pass_actor", "user_only")
+    __slots__ = ("handler", "non_blocking", "pass_actor", "user_only")
 
     def __init__(
         self,
@@ -92,10 +96,12 @@ class ExtensionMethod:
         *,
         user_only: bool = False,
         pass_actor: bool = False,
+        non_blocking: bool = False,
     ) -> None:
         self.handler = handler
         self.user_only = user_only
         self.pass_actor = pass_actor
+        self.non_blocking = non_blocking
 
 
 _DEFAULT_READ_LIMIT = 1000
@@ -193,6 +199,10 @@ class GatewayConnection:
         if not isinstance(params, Mapping):
             self.push(error_response(msg_id, INVALID_PARAMS, "params must be an object"))
             return
+        async_ext = self._gateway.non_blocking_extension(method)
+        if async_ext is not None:
+            self._handle_non_blocking(msg_id, method, async_ext, dict(params))
+            return
         try:
             result, after = self._gateway.call(self, method, params)
         except _MethodError as exc:
@@ -207,6 +217,51 @@ class GatewayConnection:
             self.push(result_response(msg_id, result))
         if after is not None:
             after()
+
+    def _handle_non_blocking(
+        self,
+        msg_id: Any,
+        method: str,
+        ext: ExtensionMethod,
+        params: dict[str, Any],
+    ) -> None:
+        actor = self.actor
+        if actor is None:
+            if msg_id is not None:
+                self.push(
+                    error_response(msg_id, UNAUTHENTICATED, "call session.hello with a token first")
+                )
+            return
+        if ext.user_only and actor.kind is not ActorKind.USER:
+            if msg_id is not None:
+                self.push(
+                    error_response(msg_id, UNAUTHENTICATED, f"only the user may call '{method}'")
+                )
+            return
+
+        def _worker() -> None:
+            try:
+                result = self._gateway.invoke_non_blocking_extension(
+                    self, method, ext, params, actor=actor
+                )
+            except _MethodError as exc:
+                if msg_id is not None:
+                    self.push(error_response(msg_id, exc.code, exc.message, exc.data))
+                return
+            except Exception as exc:  # a bug must not kill the connection
+                if msg_id is not None:
+                    self.push(
+                        error_response(msg_id, INTERNAL_ERROR, f"{type(exc).__name__}: {exc}")
+                    )
+                return
+            if msg_id is not None:
+                self.push(result_response(msg_id, result))
+
+        try:
+            self._gateway.submit_non_blocking(_worker)
+        except RuntimeError:
+            if msg_id is not None:
+                self.push(error_response(msg_id, INTERNAL_ERROR, "gateway is shutting down"))
 
     def close(self) -> None:
         self.closed = True
@@ -240,6 +295,9 @@ class ControlGateway:
         self._unsubscribe_bus = bus.subscribe(self._on_event)
         self._mcp = McpMapping(bus.registry)
         self._scrubbers: dict[RunId, ReplayScrubber] = {}
+        self._async_pool = concurrent.futures.ThreadPoolExecutor(
+            max_workers=8, thread_name_prefix="swarmhd-ext"
+        )
 
     @property
     def bus(self) -> CommandBus:
@@ -256,6 +314,34 @@ class ControlGateway:
 
     def close(self) -> None:
         self._unsubscribe_bus()
+        self._async_pool.shutdown(wait=False, cancel_futures=True)
+
+    def non_blocking_extension(self, method: str) -> ExtensionMethod | None:
+        ext = self._extensions.get(method)
+        return ext if ext is not None and ext.non_blocking else None
+
+    def submit_non_blocking(self, fn: Callable[[], None]) -> None:
+        self._async_pool.submit(fn)
+
+    def invoke_non_blocking_extension(
+        self,
+        conn: GatewayConnection,
+        method: str,
+        ext: ExtensionMethod,
+        params: Mapping[str, Any],
+        *,
+        actor: Actor | None = None,
+    ) -> Any:
+        effective_actor = actor if actor is not None else conn.actor
+        if effective_actor is None:
+            raise _MethodError(UNAUTHENTICATED, "call session.hello with a token first")
+        if ext.user_only and effective_actor.kind is not ActorKind.USER:
+            raise _MethodError(UNAUTHENTICATED, f"only the user may call '{method}'")
+        try:
+            raw = ext.handler(params, effective_actor) if ext.pass_actor else ext.handler(params)
+            return to_jsonable(raw)
+        except (ValueError, KeyError, TypeError) as exc:
+            raise _MethodError(INVALID_PARAMS, str(exc), {"error": type(exc).__name__}) from exc
 
     def connect(self, send: Send) -> GatewayConnection:
         conn = GatewayConnection(self, send)
@@ -282,6 +368,9 @@ class ControlGateway:
         self, conn: GatewayConnection, method: str, params: Mapping[str, Any]
     ) -> tuple[Any, Callable[[], None] | None]:
         """Run one method; returns (result, optional post-reply action)."""
+        ext = self.non_blocking_extension(method)
+        if ext is not None:
+            return self.invoke_non_blocking_extension(conn, method, ext, params), None
         with self._runtime_lock:
             return self._call_locked(conn, method, params)
 

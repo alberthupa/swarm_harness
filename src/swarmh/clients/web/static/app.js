@@ -2169,34 +2169,76 @@
 
   let planTimer = null;
   let planGen = 0;
-  function schedulePlan() {
-    clearTimeout(planTimer);
-    planTimer = setTimeout(() => previewPlan().catch(() => {}), PLAN_DEBOUNCE_MS);
+  let lastPlan = null;
+  let probeGen = 0;
+  const launchProbe = { sig: "", pending: false, results: new Map(), summary: null, error: null };
+
+  function probeRosterSignature(plan) {
+    const cfg = dict(plan && plan.config);
+    const wd = (plan && plan.working_dir) || $("l-cwd").value.trim() || "";
+    const agents = list(cfg.agents).map((a) => ({
+      agent_id: a.agent_id || "",
+      harness: a.harness || "",
+      model: a.model || "",
+      effort: a.effort || "",
+    }));
+    return JSON.stringify({ wd, agents });
   }
 
-  // The resolved launch, as swarmhd would receive it: what the buttons below will submit.
-  async function previewPlan() {
-    if (view.screen !== "launch" || !rpc.ready) return;
-    const gen = ++planGen;
-    let plan;
-    try {
-      plan = await rpc.call("run.plan", planRequest(launchRunId()));
-    } catch (err) {
-      if (gen !== planGen) return;
-      if ($("l-lead").value && /lead\/orchestrator/i.test(String(err.message || err))) {
-        $("l-lead").value = "";
-        return previewPlan();
-      }
-      $("l-error").textContent = err.message || String(err);
-      $("l-preview").classList.add("stale");
+  function renderProbeSummary(currentSig) {
+    const elSummary = $("l-probe-summary");
+    if (!elSummary) return;
+    if (launchProbe.pending) {
+      elSummary.textContent = "Probing agents…";
       return;
     }
-    if (gen !== planGen) return;
-    $("l-error").textContent = "";
-    $("l-preview").classList.remove("stale");
-    $("l-bypass").checked = bypassOverride ?? Boolean(plan.bypass_permissions);
-    $("l-permission").disabled = $("l-bypass").checked;
+    if (launchProbe.error) {
+      elSummary.textContent = `Probe error: ${launchProbe.error}`;
+      return;
+    }
+    if (!launchProbe.summary) {
+      elSummary.textContent = "";
+      return;
+    }
+    const s = launchProbe.summary;
+    const stale = currentSig && launchProbe.sig !== currentSig ? " (stale)" : "";
+    const parts = [];
+    if (s.ready) parts.push(`${s.ready} ready`);
+    if (s.degraded) parts.push(`${s.degraded} degraded`);
+    if (s.unreachable) parts.push(`${s.unreachable} unreachable`);
+    elSummary.textContent = `${parts.join(" · ") || "probed"}${stale}`;
+  }
+
+  function probeStatusCell(agentId, currentSig) {
+    if (launchProbe.pending && launchProbe.sig === currentSig) {
+      return el("span", { class: "probe-cell" },
+        el("span", { class: "dot dot-info" }), "probing…");
+    }
+    const res = launchProbe.results.get(agentId);
+    if (!res) return el("span", { class: "muted small" }, "not probed");
+    const stale = launchProbe.sig !== currentSig;
+    const dotCls = res.verdict === "ready" ? "dot-on" : res.verdict === "degraded" ? "dot-wait" : "dot-off";
+    const latency = typeof res.latency_ms === "number" ? ` ${res.latency_ms}ms` : "";
+    const tip = [
+      res.resolved_model ? `model: ${res.resolved_model}` : "",
+      res.error_kind ? `error: ${res.error_kind}` : "",
+      res.detail || "",
+    ].filter(Boolean).join(" — ");
+    const detailText = res.verdict !== "ready"
+      ? [res.error_kind ? `[${res.error_kind}]` : "", res.detail || ""].filter(Boolean).join(" ")
+      : "";
+    return el("div", { class: stale ? "probe-wrap probe-stale" : "probe-wrap", title: tip },
+      el("span", { class: "probe-cell" },
+        el("span", { class: `dot ${dotCls}` }),
+        el("span", { class: "mono small" }, `${res.verdict}${latency}${stale ? " · stale" : ""}`)),
+      detailText ? el("div", { class: "probe-detail muted small" }, detailText) : null);
+  }
+
+  function renderLaunchPreview(plan) {
+    if (!plan) return;
     const cfg = plan.config;
+    const currentSig = probeRosterSignature(plan);
+    renderProbeSummary(currentSig);
     const resolvedLead = plan.lead ?? null;
     syncLeadSelector(cfg, resolvedLead);
     if (!$("l-decision").value.trim()) $("l-decision").placeholder = cfg.decision;
@@ -2234,11 +2276,12 @@
       topoSummary ? el("div", { class: "topo-summary" }, topoSummary) : null,
       table(
         showParentCol
-          ? ["agent", "harness", "model", "effort", "role", "parent"]
-          : ["agent", "harness", "model", "effort", "role"],
+          ? ["agent", "harness", "model", "effort", "role", "parent", "readiness"]
+          : ["agent", "harness", "model", "effort", "role", "readiness"],
         cfg.agents.map((a) => {
           const base = [authorTag(a.agent_id, "swarm_agent"), a.harness ?? "", a.model ?? "", a.effort ?? "", a.role ?? ""];
           if (showParentCol) base.push(parentsMap[a.agent_id] ?? "(root)");
+          base.push(probeStatusCell(a.agent_id, currentSig));
           return base;
         })
       ),
@@ -2249,6 +2292,84 @@
           list(r.actions).map((a) => el("div", { class: "mono small" }, actionText(a))),
         ]), "rules")) : null,
       fold("launch:config", "full configuration (config.propose parameters)", () => jsonBlock(cfg, 1)));
+  }
+
+  async function probeLaunchAgents() {
+    if (!rpc.ready) return;
+    if (!lastPlan) await previewPlan();
+    if (!lastPlan || !list(dict(lastPlan.config).agents).length) return;
+    const plan = lastPlan;
+    const sig = probeRosterSignature(plan);
+    const gen = ++probeGen;
+    const btn = $("l-probe");
+    launchProbe.sig = sig;
+    launchProbe.pending = true;
+    launchProbe.error = null;
+    if (btn) btn.disabled = true;
+    renderLaunchPreview(plan);
+    try {
+      const wd = plan.working_dir || $("l-cwd").value.trim() || undefined;
+      const params = {
+        agents: list(plan.config.agents),
+        live: true,
+        timeout_s: 30,
+      };
+      if (wd) params.working_dir = wd;
+      const res = await rpc.call("agents.probe", params, 45000);
+      if (gen !== probeGen) return;
+      launchProbe.results = new Map();
+      for (const item of list(res.agents)) {
+        launchProbe.results.set(String(item.agent_id), item);
+      }
+      launchProbe.summary = dict(res.summary);
+      launchProbe.pending = false;
+      renderLaunchPreview(lastPlan);
+      toast(
+        res.ok
+          ? `All ${res.summary.total} agent(s) ready (${res.wall_ms}ms)`
+          : `${res.summary.unreachable} agent(s) unreachable — inspect readiness column`,
+        res.ok ? "ok" : "bad",
+      );
+    } catch (err) {
+      if (gen !== probeGen) return;
+      launchProbe.pending = false;
+      launchProbe.error = err.message || String(err);
+      renderLaunchPreview(lastPlan);
+      toast(`Agent probe failed: ${launchProbe.error}`, "bad");
+    } finally {
+      if (gen === probeGen && btn) btn.disabled = false;
+    }
+  }
+
+  function schedulePlan() {
+    clearTimeout(planTimer);
+    planTimer = setTimeout(() => previewPlan().catch(() => {}), PLAN_DEBOUNCE_MS);
+  }
+
+  // The resolved launch, as swarmhd would receive it: what the buttons below will submit.
+  async function previewPlan() {
+    if (view.screen !== "launch" || !rpc.ready) return;
+    const gen = ++planGen;
+    let plan;
+    try {
+      plan = await rpc.call("run.plan", planRequest(launchRunId()));
+    } catch (err) {
+      if (gen !== planGen) return;
+      if ($("l-lead").value && /lead\/orchestrator/i.test(String(err.message || err))) {
+        $("l-lead").value = "";
+        return previewPlan();
+      }
+      $("l-error").textContent = err.message || String(err);
+      $("l-preview").classList.add("stale");
+      return;
+    }
+    if (gen !== planGen) return;
+    $("l-error").textContent = "";
+    $("l-preview").classList.remove("stale");
+    $("l-bypass").checked = bypassOverride ?? Boolean(plan.bypass_permissions);
+    $("l-permission").disabled = $("l-bypass").checked;
+    lastPlan = plan;
+    renderLaunchPreview(plan);
   }
 
   function launchStep(text, tone = "") {
@@ -2341,6 +2462,7 @@
   $("l-draft").addEventListener("click", () => {
     if ($("launch-form").reportValidity()) runLaunch(false);
   });
+  $("l-probe").addEventListener("click", () => probeLaunchAgents());
   $("l-bypass").addEventListener("change", () => {
     bypassOverride = $("l-bypass").checked;
     $("l-permission").disabled = $("l-bypass").checked;

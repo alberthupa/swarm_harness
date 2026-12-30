@@ -62,25 +62,31 @@ class ProbeOutcome:
     latency_s: float | None = None
     detail: str = ""
     cost_usd: float = 0.0
+    error_kind: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
-        return {
+        out: dict[str, Any] = {
             "attempted": self.attempted,
             "responded": self.responded,
             "latency_s": self.latency_s,
             "detail": self.detail,
             "cost_usd": round(float(self.cost_usd), 10),
         }
+        if self.error_kind is not None:
+            out["error_kind"] = self.error_kind
+        return out
 
     @classmethod
     def from_dict(cls, data: Mapping[str, Any]) -> ProbeOutcome:
         latency = data.get("latency_s")
+        raw_kind = data.get("error_kind")
         return cls(
             attempted=bool(data.get("attempted", False)),
             responded=bool(data.get("responded", False)),
             latency_s=float(latency) if latency is not None else None,
             detail=str(data.get("detail", "")),
             cost_usd=float(data.get("cost_usd", 0.0)),
+            error_kind=str(raw_kind) if raw_kind is not None else None,
         )
 
 
@@ -96,6 +102,7 @@ class PreflightRequest:
     effort: str | None = None
     options: Mapping[str, Any] = field(default_factory=lambda: MappingProxyType({}))
     probe_timeout_s: float | None = None
+    live: bool = True
 
     def __post_init__(self) -> None:
         if not isinstance(self.options, MappingProxyType):

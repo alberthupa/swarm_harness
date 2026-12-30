@@ -213,6 +213,7 @@ def test_mcp_operator_previews_then_confirms(
         "run_events_tail",
         "scoreboard_status",
         "approvals_list",
+        "agents_probe",
     }
     assert concierge_tools <= set(tools)
     primitive_tools = {t["title"] for n, t in tools.items() if n not in concierge_tools}

@@ -537,18 +537,39 @@ def build_parser(surface: RegistrySurface | None = None) -> argparse.ArgumentPar
     pack_add = pack_sub.add_parser("add", help="install a tool pack from a local dir or git URL")
     pack_add.add_argument("source", help="local pack directory or git URL")
     pack_add.add_argument("--id", dest="pack_id", help="override the pack id")
-    doctor = sub.add_parser("doctor", help="probe a harness's MCP/guidance surface")
-    doctor.add_argument(
+    doctor = sub.add_parser(
+        "doctor",
+        help="probe a harness's MCP/guidance surface or pre-flight an agent roster",
+    )
+    doctor_target = doctor.add_mutually_exclusive_group(required=True)
+    doctor_target.add_argument(
         "--surface",
-        required=True,
         dest="doctor_surface",
         metavar="HARNESS",
-        help="harness to probe (codex, agy, claude, opencode, pi)",
+        help="harness to probe for MCP/guidance surface (codex, agy, claude, opencode, pi)",
+    )
+    doctor_target.add_argument(
+        "--roster",
+        dest="doctor_roster",
+        metavar="CONFIG_FILE",
+        help="swarm.json / swarm.yaml config file whose agent pairings to probe in parallel",
+    )
+    doctor_target.add_argument(
+        "--run",
+        dest="doctor_run",
+        metavar="RUN_ID",
+        help="probe the configured or active agents of an existing run",
+    )
+    doctor.add_argument(
+        "--working-dir",
+        dest="doctor_working_dir",
+        default=None,
+        help="working directory override for --roster / --run probes",
     )
     doctor.add_argument(
         "--no-live",
         action="store_true",
-        help="only verify rendering + binary presence without spawning the harness",
+        help="only verify static checks / rendering without spawning live probe sessions",
     )
     doctor.add_argument("--timeout", type=float, default=35.0, help="live probe timeout in seconds")
 
@@ -986,27 +1007,83 @@ def format_table(columns: list[str], rows: list[dict[str, Any]], *, width: int =
 
 
 def _doctor(client: SwarmClient, args: argparse.Namespace, out: TextIO) -> int:
-    res = client.call(
-        "surface.doctor",
-        {
-            "harness": args.doctor_surface,
-            "live": not bool(args.no_live),
-            "timeout_s": float(args.timeout),
-        },
-    )
-    status = "OK" if res.get("ok") else "FAIL"
-    lines = [
-        f"surface doctor [{res.get('harness')}]: {status} (tier={res.get('tier')}, "
-        f"mcp_rendered={res.get('mcp_rendered')}, binary_found={res.get('binary_found')})"
-    ]
-    if res.get("live_checked"):
-        lines.append(
-            f"  live probe: initialize={res.get('probe_initialized')} "
-            f"tools/list={res.get('probe_listed')} tools/call={res.get('probe_called')}"
+    if args.doctor_surface:
+        res = client.call(
+            "surface.doctor",
+            {
+                "harness": args.doctor_surface,
+                "live": not bool(args.no_live),
+                "timeout_s": float(args.timeout),
+            },
+            timeout=max(30.0, float(args.timeout) + 15.0),
         )
-    for note in res.get("notes") or ():
-        lines.append(f"  note: {note}")
-    _emit(out, args, res, "\n".join(lines))
+        status = "OK" if res.get("ok") else "FAIL"
+        lines = [
+            f"surface doctor [{res.get('harness')}]: {status} (tier={res.get('tier')}, "
+            f"mcp_rendered={res.get('mcp_rendered')}, binary_found={res.get('binary_found')})"
+        ]
+        if res.get("live_checked"):
+            lines.append(
+                f"  live probe: initialize={res.get('probe_initialized')} "
+                f"tools/list={res.get('probe_listed')} tools/call={res.get('probe_called')}"
+            )
+        for note in res.get("notes") or ():
+            lines.append(f"  note: {note}")
+        _emit(out, args, res, "\n".join(lines))
+        return EXIT_OK if res.get("ok") else EXIT_REJECTED
+
+    live = not bool(args.no_live)
+    timeout_s = float(args.timeout)
+    working_dir = str(Path(args.doctor_working_dir).resolve()) if args.doctor_working_dir else None
+    if args.doctor_roster:
+        try:
+            raw_cfg = load_config_file(Path(args.doctor_roster))
+            resolved = resolve_start_config(file_config=raw_cfg)
+        except (OSError, RunConfigError) as exc:
+            raise CliError(f"failed to load roster config '{args.doctor_roster}': {exc}") from exc
+        if working_dir is None and raw_cfg.get("working_dir"):
+            working_dir = str(Path(str(raw_cfg["working_dir"])).resolve())
+        res = client.probe_agents(
+            agents=resolved.agents,
+            working_dir=working_dir,
+            live=live,
+            timeout_s=timeout_s,
+        )
+    else:
+        res = client.probe_agents(
+            run_id=str(args.doctor_run),
+            working_dir=working_dir,
+            live=live,
+            timeout_s=timeout_s,
+        )
+
+    summary = res.get("summary") or {}
+    status = "OK" if res.get("ok") else "FAIL"
+    header = (
+        f"agents probe: {status} "
+        f"(ready={summary.get('ready', 0)} degraded={summary.get('degraded', 0)} "
+        f"unreachable={summary.get('unreachable', 0)} "
+        f"unique={summary.get('unique_pairings', 0)} wall={res.get('wall_ms', 0)}ms)"
+    )
+    rows = [
+        {
+            "agent": str(a.get("agent_id", "")),
+            "harness": str(a.get("harness", "")),
+            "model": str(a.get("resolved_model") or a.get("requested_model") or ""),
+            "effort": str(a.get("resolved_effort") or a.get("requested_effort") or "-"),
+            "verdict": str(a.get("verdict", "")),
+            "latency": f"{a.get('latency_ms', 0)}ms",
+            "detail": (
+                f"[{a['error_kind']}] {a.get('detail', '')}"
+                if a.get("error_kind")
+                else str(a.get("detail") or "")
+            ),
+        }
+        for a in (res.get("agents") or ())
+    ]
+    cols = ["agent", "harness", "model", "effort", "verdict", "latency", "detail"]
+    body = header + ("\n" + format_table(cols, rows) if rows else "")
+    _emit(out, args, res, body)
     return EXIT_OK if res.get("ok") else EXIT_REJECTED
 
 

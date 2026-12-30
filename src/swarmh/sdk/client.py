@@ -177,7 +177,13 @@ class SwarmClient:
 
     # -- raw calls ----------------------------------------------------------------------------
 
-    def call(self, method: str, params: Mapping[str, Any] | None = None) -> Any:
+    def call(
+        self,
+        method: str,
+        params: Mapping[str, Any] | None = None,
+        *,
+        timeout: float | None = None,
+    ) -> Any:
         msg_id = next(self._ids)
         waiter: queue.Queue[dict[str, Any]] = queue.Queue(maxsize=1)
         with self._lock:
@@ -192,8 +198,9 @@ class SwarmClient:
             with self._lock:
                 self._pending.pop(msg_id, None)
             raise ConnectionClosedError(str(exc)) from exc
+        effective_timeout = self._timeout if timeout is None else float(timeout)
         try:
-            reply = waiter.get(timeout=self._timeout)
+            reply = waiter.get(timeout=effective_timeout)
         except queue.Empty as exc:
             with self._lock:
                 self._pending.pop(msg_id, None)
@@ -269,6 +276,29 @@ class SwarmClient:
     def plan_start(self, **params: Any) -> dict[str, Any]:
         """The launch `swarmh start` would submit for these settings (resolved by swarmhd)."""
         return dict(self.call("run.plan", params))
+
+    def probe_agents(
+        self,
+        *,
+        agents: Sequence[Mapping[str, Any]] | None = None,
+        run_id: str | None = None,
+        working_dir: str | None = None,
+        live: bool = True,
+        timeout_s: float = 30.0,
+        degraded_latency_ms: int | None = None,
+    ) -> dict[str, Any]:
+        """Non-blocking pre-run responsiveness & quota probe for agent pairings."""
+        params: dict[str, Any] = {"live": bool(live), "timeout_s": float(timeout_s)}
+        if agents is not None:
+            params["agents"] = [dict(a) for a in agents]
+        if run_id is not None:
+            params["run_id"] = run_id
+        if working_dir is not None:
+            params["working_dir"] = working_dir
+        if degraded_latency_ms is not None:
+            params["degraded_latency_ms"] = int(degraded_latency_ms)
+        call_timeout = max(self._timeout, float(timeout_s) + 15.0)
+        return dict(self.call("agents.probe", params, timeout=call_timeout))
 
     def telemetry_status(self) -> dict[str, Any]:
         """Current Neon telemetry sync status (read-only, secrets never returned)."""

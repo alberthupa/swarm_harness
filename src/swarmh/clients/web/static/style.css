@@ -389,3 +389,10 @@ dialog h2 { font-size: 16px; margin-bottom: 6px; }
 .front-keys #front-kbd-hint { margin-left: auto; }
 .front-form { display: flex; gap: 6px; }
 .front-form input { flex: 1; }
+
+/* -- Pre-run agent probe greenlights (CORE-01) --------------------------------------------- */
+.probe-bar { margin-top: 0; align-items: center; }
+.probe-wrap { display: flex; flex-direction: column; gap: 2px; }
+.probe-cell { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.probe-detail { max-width: 280px; overflow-wrap: anywhere; line-height: 1.3; }
+.probe-stale { opacity: .65; }
