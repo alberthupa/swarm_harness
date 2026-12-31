@@ -1145,6 +1145,21 @@
               <dd>OpenStriker fixes one verification pipeline &mdash; exact replay, Lean&nbsp;4, cross-family attack &mdash; for mathematical research. Swarm Harness leaves the evaluator and the decision rule configurable per run, so the same swarm can be tested with a vote, a test suite or an independent referee.</dd>
             </dl>
           </li>
+
+          <li>
+            <div class="project-summary">
+              <h2>s&sup3;: Simple Scaling of Swarms</h2>
+              <p class="project-meta">Kunal Jha et al. &middot; <time datetime="2026-11-05">5 Nov 2026</time></p>
+              <p>s&sup3; trains agents with cooperative multi-agent RL to decide for themselves how long to work alone and when to share findings or read teammates&rsquo; messages, with no predefined roles. Swarms run with twice the agents seen in training solved over 25&times; more coordination problems than the strongest baseline, and communicating agents cut repeated work by nearly 50%.</p>
+              <a href="https://arxiv.org/abs/2611.08615" target="_blank" rel="noopener noreferrer">Read the paper</a>
+            </div>
+            <dl class="project-comparison">
+              <dt>In common</dt>
+              <dd>Both ask whether a swarm&rsquo;s organisation should be designed up front or emerge from the work, and both measure what coordination costs.</dd>
+              <dt>Key difference</dt>
+              <dd>s&sup3; learns when to share inside a trained policy for one model family. Swarm Harness exposes topology, interaction and decision protocols as configuration, so the same agents can be compared under several organisations without retraining.</dd>
+            </dl>
+          </li>
         </ul>
       </section>
 
