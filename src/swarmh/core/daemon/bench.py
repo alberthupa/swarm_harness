@@ -600,6 +600,8 @@ def _run_single_anchor_trial(
         workspace=workspace,
         monitor_staleness=False,
         async_evaluations=False,
+        # Prevent in-process anchor trial agents from auto-spawning orphan swarmhd in /tmp.
+        spawn_env_provider=lambda _rid, _aid: {"SWARMH_NO_AUTOSTART": "1"},
     )
     run_id = RunId(f"{'holdout_' if task.quarantined else 'anchor_'}{task.task_id}_s{seed}_{arm}")
     seq_n = 0
@@ -710,6 +712,7 @@ def _run_single_anchor_trial(
             prompt = (
                 f"Task ({task.task_id}): {task.aim}\n"
                 f"Work strictly inside {tree_path}. Do NOT modify eval/ or tests/. "
+                "Do NOT run the `swarmh` CLI (the harness evaluates your worktree automatically). "
                 "Verify your fix locally before finishing."
             )
             _send("agent.send", {"agent_id": "worker_1", "text": prompt})

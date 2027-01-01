@@ -484,6 +484,30 @@ class KernelScheduler:
             clock.advance(delta)
         return self.tick()
 
+    def wake(self) -> None:
+        """Wake any thread sleeping in `wait_until_due_or_wakeup` / `wait_and_tick`."""
+        self._wakeup.set()
+
+    def wait_until_due_or_wakeup(self, *, max_wait_seconds: float | None = None) -> None:
+        """Sleep with zero polling until next timer, `max_wait_seconds`, or `wake()`."""
+        with self._lock:
+            self._prune_inactive_heap_top_locked()
+            deadline = self._heap[0][0] if self._heap else None
+            # Clear while holding _lock so a concurrent schedule_timer()/wake() cannot be missed.
+            self._wakeup.clear()
+        wait_s = None if deadline is None else max(0.0, deadline - self._bus.clock.monotonic())
+        if wait_s is not None and wait_s <= 0:
+            return
+        if wait_s is None:
+            timeout = max_wait_seconds
+        elif max_wait_seconds is None:
+            timeout = wait_s
+        else:
+            timeout = min(wait_s, max_wait_seconds)
+        if timeout is not None and timeout <= 0:
+            return
+        self._wakeup.wait(timeout=timeout)
+
     def wait_and_tick(self, *, max_wait_seconds: float | None = None) -> tuple[CommandReply, ...]:
         """Sleep efficiently until next timer or wakeup event (zero busy-wait), then tick."""
         self._wakeup.clear()

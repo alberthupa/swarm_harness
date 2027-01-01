@@ -408,6 +408,8 @@ class MetaSwarmProposer:
                 workspace=workspace,
                 monitor_staleness=False,
                 async_evaluations=False,
+                # Prevent in-process proposer agents from auto-spawning orphan swarmhd in /tmp.
+                spawn_env_provider=lambda _rid, _aid: {"SWARMH_NO_AUTOSTART": "1"},
             )
             cmd_n = 0
 
@@ -543,6 +545,8 @@ class MetaSwarmProposer:
                         f"You are an RSI Meta-Swarm Proposer for category '{category}'.\n"
                         f"Work strictly inside {tpath} and write a valid 6-layer SwarmGenome "
                         "manifest to `genome.json`.\n"
+                        "Do NOT run the `swarmh` CLI (the harness commits and evaluates your "
+                        "worktree automatically in-process).\n"
                         "IMPORTANT: You MUST change `genome_id` to a new unique ID (e.g. "
                         f"`genome:mut_{uuid.uuid4().hex[:8]}`), set `parent_genome_id` to "
                         f"`{base_genome.genome_id}`, and modify at least one layer to address "

@@ -18,6 +18,7 @@ import re
 import signal
 import sys
 import threading
+import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from importlib import resources
@@ -28,7 +29,10 @@ from typing import Any
 from swarmh.adapters.control_socket import (
     UnixSocketServer,
     binary_on_path,
+    prune_stale_daemon_records,
     read_or_create_token,
+    register_daemon_record,
+    unregister_daemon_record,
 )
 from swarmh.adapters.control_websocket import LoopbackWebServer
 from swarmh.adapters.evaluator_deterministic import DeterministicVerifierAdapter
@@ -83,10 +87,12 @@ from swarmh.core.domain import (
     WorkspacePort,
 )
 from swarmh.sdk.paths import (
+    DAEMONS_DIR_NAME,
     LEDGER_FILENAME,
     SOCKET_FILENAME,
     USER_ENV_FILENAME,
     WEB_INFO_FILENAME,
+    daemon_registry_path,
     resolve_learning_home,
     resolve_user_config_path,
     resolve_user_env_path,
@@ -102,6 +108,9 @@ _USER_ONLY_LEDGER_METHODS = frozenset({"ledger.export", "ledger.rebuild", "ledge
 USER_TOKEN = "user.token"
 OPERATOR_TOKEN = "operator.token"
 _TICK_SECONDS = 0.25
+_ACTIVE_RUN_STATUSES: frozenset[str] = frozenset(
+    {"running", "evaluating", "deciding", "awaiting_approval"}
+)
 _KNOWN_HARNESSES: tuple[str, ...] = ("codex", "claude", "agy", "opencode", "pi")
 _SAFE_TOKEN_RE = re.compile(r"[^A-Za-z0-9._-]+")
 
@@ -158,6 +167,14 @@ class DaemonPaths:
     @property
     def workspaces(self) -> Path:
         return self.state_dir / "workspaces"
+
+    @property
+    def daemons(self) -> Path:
+        return self.resolved_learning_home / DAEMONS_DIR_NAME
+
+    @property
+    def daemon_registry_file(self) -> Path:
+        return daemon_registry_path(self.state_dir, self.daemons)
 
     @property
     def ledger(self) -> Path:
@@ -427,6 +444,7 @@ class LocalSwarmd:
         genome_store: GenomeStorePort | None = None,
         trace_sink_factory: Callable[[str, NeonConfig], TraceSinkPort] | None = None,
         neon_database_url: str | None = None,
+        idle_timeout: float | None = None,
     ) -> None:
         self.paths = DaemonPaths(
             Path(state_dir).resolve(),
@@ -602,6 +620,11 @@ class LocalSwarmd:
             "front.read": ExtensionMethod(self._front_read),
             "front.stop": ExtensionMethod(self._front_stop, user_only=True),
         }
+        self._idle_timeout: float | None = (
+            float(idle_timeout) if idle_timeout is not None and float(idle_timeout) > 0 else None
+        )
+        self._last_activity_monotonic = time.monotonic()
+        self._activity_lock = threading.Lock()
         self.gateway = ControlGateway(
             self.daemon.bus,
             principals={
@@ -610,6 +633,7 @@ class LocalSwarmd:
                 **dict(extra_principals or {}),
             },
             on_shutdown=self.stop,
+            on_activity=self._on_gateway_activity,
             extensions=extensions,
         )
         self._gateway_ready = self.gateway
@@ -936,7 +960,14 @@ class LocalSwarmd:
         if self._session_pump is not None:
             self._session_pump.ensure_run(run_id)
 
+    def _on_gateway_activity(self) -> None:
+        with self._activity_lock:
+            self._last_activity_monotonic = time.monotonic()
+        self.daemon.scheduler.wake()
+
     def _on_bus_event(self, event: Event) -> None:
+        with self._activity_lock:
+            self._last_activity_monotonic = time.monotonic()
         if event.type == "run.terminated" and self._session_pump is not None:
             self._session_pump.stop_run(event.run_id)
 
@@ -953,18 +984,72 @@ class LocalSwarmd:
                 if self._session_pump is not None:
                     self._session_pump.ensure_run(run_id)
 
+    def _has_active_runs(self) -> bool:
+        with self.gateway.runtime_lock:
+            for run_id in self.daemon.bus.event_log.run_ids():
+                status = self.daemon.bus.state_store.projections(run_id).run_state.status
+                if status in _ACTIVE_RUN_STATUSES:
+                    return True
+        return False
+
+    def _is_idle_now(self) -> bool:
+        if self.gateway.active_connection_count() > 0:
+            return False
+        if self.front.is_running():
+            return False
+        return not self._has_active_runs()
+
+    def _last_activity_ts(self) -> float:
+        with self._activity_lock:
+            local_ts = self._last_activity_monotonic
+        return max(local_ts, self.gateway.last_activity_monotonic())
+
+    def _seconds_until_idle_shutdown(self) -> float | None:
+        if self._idle_timeout is None:
+            return None
+        if not self._is_idle_now():
+            return None
+        elapsed = time.monotonic() - self._last_activity_ts()
+        return max(0.0, self._idle_timeout - elapsed)
+
+    def _register_daemon(self) -> None:
+        prune_stale_daemon_records(self.paths.daemons)
+        register_daemon_record(
+            self.paths.daemon_registry_file,
+            {
+                "pid": os.getpid(),
+                "state_dir": str(self.paths.state_dir),
+                "socket": str(self.paths.socket),
+                "web_url": self.web.url if self.web is not None else None,
+                "started_at_ms": int(time.time() * 1000),
+                "idle_timeout": self._idle_timeout,
+            },
+        )
+
+    def _unregister_daemon(self) -> None:
+        unregister_daemon_record(self.paths.daemon_registry_file, pid=os.getpid())
+
     def start(self) -> LocalSwarmd:
         self.server.start()
         if self.web is not None:
             self.web.start()
+        self._register_daemon()
         return self
 
     def run_until_stopped(self) -> None:
-        """Fire due kernel timers (approval timeouts, health watches, interaction clocks)."""
+        """Fire due kernel timers with zero idle polling (and honor optional idle_timeout)."""
         scheduler = self.daemon.scheduler
         while not self._stop.is_set():
-            wait = scheduler.seconds_until_next_timer()
-            self._stop.wait(_TICK_SECONDS if wait is None else min(wait, _TICK_SECONDS))
+            idle_wait = self._seconds_until_idle_shutdown()
+            if idle_wait is not None and idle_wait <= 0.0:
+                if self.telemetry.enabled:
+                    with contextlib.suppress(Exception):
+                        self.telemetry.flush()
+                self.stop()
+                break
+            scheduler.wait_until_due_or_wakeup(max_wait_seconds=idle_wait)
+            if self._stop.is_set():
+                break
             with self.gateway.runtime_lock:
                 try:
                     scheduler.tick()
@@ -977,9 +1062,12 @@ class LocalSwarmd:
 
     def stop(self) -> None:
         self._stop.set()
+        self.daemon.scheduler.wake()
 
     def close(self) -> None:
         self._stop.set()
+        self.daemon.scheduler.wake()
+        self._unregister_daemon()
         self._unsubscribe_pump()
         if self._session_pump is not None:
             self._session_pump.close()
@@ -1026,6 +1114,12 @@ def main(argv: list[str] | None = None) -> int:
         default=_env_port(os.environ.get("SWARMH_WEB_PORT")),
         help="also serve the web cockpit + WebSocket API on 127.0.0.1:PORT (0 = any free port)",
     )
+    parser.add_argument(
+        "--idle-timeout",
+        type=float,
+        default=_env_float(os.environ.get("SWARMH_IDLE_TIMEOUT_SECONDS")),
+        help="exit cleanly after N idle seconds with 0 active runs/clients/front (0 disables)",
+    )
     args = parser.parse_args(argv)
 
     swarmhd = LocalSwarmd(
@@ -1036,6 +1130,7 @@ def main(argv: list[str] | None = None) -> int:
         require_preflight=args.require_preflight,
         web_port=args.web_port,
         neon_sync=parse_neon_sync_flag(args.neon_sync),
+        idle_timeout=args.idle_timeout,
     )
 
     def _graceful(_sig: int, _frame: FrameType | None) -> None:
@@ -1056,6 +1151,10 @@ def main(argv: list[str] | None = None) -> int:
 
 def _env_port(raw: str | None) -> int | None:
     return int(raw) if raw not in (None, "") else None
+
+
+def _env_float(raw: str | None) -> float | None:
+    return float(raw) if raw not in (None, "") else None
 
 
 __all__ = ["DaemonPaths", "LocalSwarmd", "ensure_tokens", "main", "web_static_dir"]
