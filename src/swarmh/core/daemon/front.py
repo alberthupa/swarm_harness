@@ -137,6 +137,18 @@ class FrontAgentService:
     def surface_dir(self) -> str:
         return self._surface_dir
 
+    def is_running(self) -> bool:
+        """Return True iff the Front Agent currently owns a live non-terminal session."""
+        with self._lock:
+            sid = self._session_id
+            if sid is None:
+                return False
+            try:
+                st = self._session_port.status(sid)
+            except Exception:
+                return False
+            return st.state not in _INACTIVE_SESSION_STATES
+
     def _front_env(self) -> dict[str, str]:
         """Strictly operator-scoped environment (`operator.token`, never `user.token`)."""
         bin_dir = str(Path(sys.executable).parent)

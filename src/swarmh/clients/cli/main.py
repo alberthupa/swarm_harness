@@ -45,6 +45,7 @@ from swarmh.clients.launcher import (
 )
 from swarmh.sdk import RpcError, SwarmClient, resolve_learning_home
 from swarmh.sdk.client import ConnectionClosedError
+from swarmh.sdk.paths import resolve_daemons_dir
 from swarmh.sdk.surface import (
     ParamSurface,
     PrimitiveSurface,
@@ -60,6 +61,15 @@ EXIT_REJECTED = 1
 EXIT_ERROR = 2
 EXIT_PENDING = 3
 _STOP_WAIT_SECONDS = 10.0
+#: Default idle auto-shutdown timeout (seconds) for CLI-autostarted daemons (Option A).
+DEFAULT_AUTOSTART_IDLE_TIMEOUT_SECONDS = 1800.0
+#: Read-only commands that must not create a brand-new `.swarmh` dir / daemon in empty dirs.
+_READ_ONLY_NO_CREATE_COMMANDS: frozenset[str] = frozenset(
+    {"runs", "snapshot", "events", "approvals", "replay"}
+)
+_ACTIVE_RUN_STATUSES: frozenset[str] = frozenset(
+    {"running", "evaluating", "deciding", "awaiting_approval"}
+)
 #: Where swarmhd publishes its loopback web endpoint (written by the web adapter, ADR 0021).
 WEB_INFO_NAME = "web.json"
 
@@ -330,7 +340,10 @@ def build_parser(surface: RegistrySurface | None = None) -> argparse.ArgumentPar
     )
     parser.add_argument("--json", action="store_true", help="print raw JSON replies")
     parser.add_argument(
-        "--no-autostart", action="store_true", help="fail instead of starting swarmhd"
+        "--no-autostart",
+        action="store_true",
+        default=_env_flag(os.environ.get("SWARMH_NO_AUTOSTART")),
+        help="fail instead of starting swarmhd (also env SWARMH_NO_AUTOSTART=1)",
     )
     parser.add_argument("--session", default=os.environ.get("SWARMH_SESSION", "hc"))
     sub = parser.add_subparsers(dest="command", metavar="COMMAND")
@@ -446,8 +459,8 @@ def build_parser(surface: RegistrySurface | None = None) -> argparse.ArgumentPar
     )
     web.add_argument("--run", help="open the cockpit attached to this run")
     web.add_argument("--no-open", action="store_true", help="print the URL only")
-    daemon = sub.add_parser("daemon", help="start or inspect swarmhd")
-    daemon.add_argument("action", choices=("start", "status", "stop"))
+    daemon = sub.add_parser("daemon", help="start, inspect, list, or stop swarmhd")
+    daemon.add_argument("action", choices=("start", "status", "stop", "list"))
     daemon.add_argument("--foreground", action="store_true")
     daemon.add_argument(
         "--web-port",
@@ -459,6 +472,24 @@ def build_parser(surface: RegistrySurface | None = None) -> argparse.ArgumentPar
         choices=("on", "off"),
         default=None,
         help="override cloud Neon telemetry sync ('on' or 'off')",
+    )
+    daemon.add_argument(
+        "--idle-timeout",
+        type=float,
+        default=None,
+        help="with start: exit cleanly after N idle seconds (0 disables; default: persistent)",
+    )
+    daemon.add_argument(
+        "--all",
+        dest="all_daemons",
+        action="store_true",
+        help="with stop: shut down every live registered swarmhd across all directories",
+    )
+    daemon.add_argument(
+        "--idle",
+        dest="idle_only",
+        action="store_true",
+        help="with stop --all: only stop daemons with 0 active runs",
     )
     telemetry = sub.add_parser(
         "telemetry",
@@ -603,6 +634,25 @@ def envelope_from_args(args: argparse.Namespace, surface: RegistrySurface) -> di
 # -- connection --------------------------------------------------------------------------------
 
 
+def _env_flag(raw: str | None) -> bool:
+    if raw is None:
+        return False
+    return raw.strip().lower() in {"1", "true", "yes", "on"}
+
+
+def _is_read_only_no_create(args: argparse.Namespace) -> bool:
+    cmd = getattr(args, "command", None)
+    if cmd in _READ_ONLY_NO_CREATE_COMMANDS:
+        return True
+    if cmd == "telemetry" and getattr(args, "action", None) == "status":
+        return True
+    if cmd == "front" and bool(getattr(args, "front_status", False)):
+        return True
+    return bool(
+        cmd == "ledger" and getattr(args, "action", None) in {"status", *LEDGER_TABLE_ACTIONS}
+    )
+
+
 def _paths(state_dir: str) -> tuple[Path, Path]:
     root = Path(state_dir).resolve()
     return root / "swarmhd.sock", root / "tokens"
@@ -635,6 +685,7 @@ def start_daemon(
     web_port: int | None = None,
     learning_home: str | None = None,
     neon_sync: str | None = None,
+    idle_timeout: float | None = None,
 ) -> int:
     """Start swarmhd as its own process (the CLI never embeds the core: arch §15)."""
     if foreground:
@@ -644,6 +695,7 @@ def start_daemon(
             web_port=web_port,
             learning_home=learning_home,
             neon_sync=neon_sync,
+            idle_timeout=idle_timeout,
         )
     sock, _ = _paths(state_dir)
     spawn_swarmd(
@@ -652,6 +704,7 @@ def start_daemon(
         web_port=web_port,
         learning_home=learning_home,
         neon_sync=neon_sync,
+        idle_timeout=idle_timeout,
     )
     deadline = time.monotonic() + 15
     while time.monotonic() < deadline:
@@ -663,13 +716,20 @@ def start_daemon(
 
 def connect(args: argparse.Namespace) -> SwarmClient:
     sock, tokens = _paths(args.state_dir)
+    root = Path(args.state_dir).resolve()
     if not _socket_alive(sock):
         if args.no_autostart:
             raise CliError(f"swarmhd is not running on {sock} (try `swarmh daemon start`)")
+        if _is_read_only_no_create(args) and not root.exists():
+            raise CliError(
+                f"no swarmh state directory at {root} and swarmhd is not running "
+                "(pass --state-dir / SWARMH_STATE_DIR, or run `swarmh daemon start`)"
+            )
         start_daemon(
             args.state_dir,
             args.session,
             learning_home=getattr(args, "learning_home", None),
+            idle_timeout=DEFAULT_AUTOSTART_IDLE_TIMEOUT_SECONDS,
         )
     token_path = tokens / args.token
     try:
@@ -1376,7 +1436,129 @@ def _events(client: SwarmClient, args: argparse.Namespace, out: TextIO) -> int:
         return EXIT_OK
 
 
+def _pid_alive(pid: int) -> bool:
+    if pid <= 0:
+        return False
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    except OSError:
+        return False
+    return True
+
+
+def _probe_registered_daemon(record: Mapping[str, Any]) -> dict[str, Any] | None:
+    pid = int(record.get("pid") or 0)
+    state_dir = str(record.get("state_dir") or "")
+    sock = Path(str(record.get("socket") or (Path(state_dir) / "swarmhd.sock")))
+    if not _pid_alive(pid) or not _socket_alive(sock):
+        return None
+    active_runs: int | None = None
+    token_path = Path(state_dir) / "tokens" / "user.token"
+    if token_path.is_file():
+        with contextlib.suppress(Exception):
+            token = token_path.read_text(encoding="utf-8").strip()
+            with SwarmClient.connect_unix(str(sock), token=token) as client:
+                runs = client.runs()
+                active_runs = sum(
+                    1 for r in runs if str(r.get("status") or "") in _ACTIVE_RUN_STATUSES
+                )
+    return {
+        "pid": pid,
+        "state_dir": state_dir,
+        "socket": str(sock),
+        "web_url": record.get("web_url"),
+        "started_at_ms": record.get("started_at_ms"),
+        "idle_timeout": record.get("idle_timeout"),
+        "active_runs": active_runs,
+    }
+
+
+def _list_registered_daemons(learning_home: str | None = None) -> list[dict[str, Any]]:
+    reg_dir = resolve_daemons_dir(learning_home)
+    if not reg_dir.is_dir():
+        return []
+    live: list[dict[str, Any]] = []
+    for entry in sorted(reg_dir.glob("*.json")):
+        try:
+            raw = json.loads(entry.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if not isinstance(raw, dict):
+            continue
+        probed = _probe_registered_daemon(raw)
+        if probed is None:
+            continue
+        live.append(probed)
+    return live
+
+
+def _stop_daemon_at(state_dir: str, token_name: str = "user.token") -> bool:
+    sock, tokens = _paths(state_dir)
+    if not _socket_alive(sock):
+        return False
+    token_path = tokens / token_name
+    try:
+        token = token_path.read_text(encoding="utf-8").strip()
+    except OSError as exc:
+        raise CliError(f"cannot read token {token_path}: {exc}") from exc
+    with (
+        SwarmClient.connect_unix(str(sock), token=token) as client,
+        contextlib.suppress(ConnectionClosedError),
+    ):
+        client.call("daemon.shutdown")
+    deadline = time.monotonic() + _STOP_WAIT_SECONDS
+    while _socket_alive(sock):
+        if time.monotonic() >= deadline:
+            raise CliError(f"swarmhd accepted shutdown but is still serving on {sock}")
+        time.sleep(0.05)
+    return True
+
+
 def _daemon(args: argparse.Namespace, out: TextIO) -> int:
+    if args.action == "list":
+        daemons = _list_registered_daemons(getattr(args, "learning_home", None))
+        if args.json:
+            _emit(out, args, daemons, "")
+            return EXIT_OK
+        if not daemons:
+            out.write("(no running swarmhd daemons registered)\n")
+            return EXIT_OK
+        lines = [f"{'PID':<8} {'ACTIVE':<7} {'IDLE_S':<8} {'STATE_DIR'}"]
+        for d in daemons:
+            active_s = "?" if d["active_runs"] is None else str(d["active_runs"])
+            idle_s = "-" if not d["idle_timeout"] else str(int(d["idle_timeout"]))
+            lines.append(f"{d['pid']:<8} {active_s:<7} {idle_s:<8} {d['state_dir']}")
+        out.write("\n".join(lines) + "\n")
+        return EXIT_OK
+
+    if args.action == "stop" and getattr(args, "all_daemons", False):
+        idle_only = bool(getattr(args, "idle_only", False))
+        daemons = _list_registered_daemons(getattr(args, "learning_home", None))
+        stopped: list[dict[str, Any]] = []
+        skipped: list[dict[str, Any]] = []
+        for d in daemons:
+            if idle_only and (d["active_runs"] is None or d["active_runs"] > 0):
+                skipped.append(d)
+                continue
+            if _stop_daemon_at(d["state_dir"]):
+                stopped.append(d)
+        payload = {"stopped": stopped, "skipped": skipped}
+        if args.json:
+            _emit(out, args, payload, "")
+            return EXIT_OK
+        if not stopped and not skipped:
+            out.write("no running swarmhd daemons registered\n")
+            return EXIT_OK
+        for d in stopped:
+            out.write(f"stopped swarmhd pid={d['pid']} ({d['state_dir']})\n")
+        for d in skipped:
+            out.write(f"skipped active swarmhd pid={d['pid']} ({d['state_dir']})\n")
+        return EXIT_OK
+
     sock, _ = _paths(args.state_dir)
     alive = _socket_alive(sock)
     if args.action == "status":
@@ -1406,6 +1588,7 @@ def _daemon(args: argparse.Namespace, out: TextIO) -> int:
         web_port=args.web_port,
         learning_home=getattr(args, "learning_home", None),
         neon_sync=getattr(args, "neon_sync", None),
+        idle_timeout=getattr(args, "idle_timeout", None),
     )
     if not args.foreground:
         out.write(f"swarmhd started ({sock})\n")
@@ -1448,6 +1631,7 @@ def _web(args: argparse.Namespace, out: TextIO) -> int:
             args.session,
             web_port=args.port,
             learning_home=getattr(args, "learning_home", None),
+            idle_timeout=DEFAULT_AUTOSTART_IDLE_TIMEOUT_SECONDS,
         )
         started = True
     info = web_endpoint(args.state_dir, wait=10.0 if started else 0.0)

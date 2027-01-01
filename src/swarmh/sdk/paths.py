@@ -13,6 +13,7 @@ Resolution order:
 
 from __future__ import annotations
 
+import hashlib
 import os
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -20,6 +21,7 @@ from pathlib import Path
 
 DEFAULT_STATE_DIR_NAME = ".swarmh"
 APP_DIR_NAME = "swarmh"
+DAEMONS_DIR_NAME = "daemons"
 LEDGER_FILENAME = "ledger.db"
 USER_CONFIG_FILENAME = "config.json"
 USER_ENV_FILENAME = ".env"
@@ -73,6 +75,24 @@ def resolve_learning_home(
         return (Path(xdg_data).expanduser() / APP_DIR_NAME).resolve()
     base_home = home if home is not None else Path.home()
     return (base_home / ".local" / "share" / APP_DIR_NAME).resolve()
+
+
+def resolve_daemons_dir(
+    explicit_learning_home: str | Path | None = None,
+    *,
+    env: Mapping[str, str] | None = None,
+    home: Path | None = None,
+) -> Path:
+    """Resolve the global registry directory of running `swarmhd` instances."""
+    return resolve_learning_home(explicit_learning_home, env=env, home=home) / DAEMONS_DIR_NAME
+
+
+def daemon_registry_path(state_dir: str | Path, daemons_dir: Path) -> Path:
+    """Deterministic registry file path for one `swarmhd` state directory."""
+    key = hashlib.sha256(str(Path(state_dir).expanduser().resolve()).encode("utf-8")).hexdigest()[
+        :16
+    ]
+    return daemons_dir / f"{key}.json"
 
 
 def resolve_config_home(
@@ -181,6 +201,10 @@ class SwarmPaths:
     # -- global learning home (~/.local/share/swarmh) --------------------------------------
 
     @property
+    def daemons(self) -> Path:
+        return self.learning_home / DAEMONS_DIR_NAME
+
+    @property
     def ledger(self) -> Path:
         return self.learning_home / LEDGER_FILENAME
 
@@ -207,6 +231,7 @@ class SwarmPaths:
 
 __all__ = [
     "APP_DIR_NAME",
+    "DAEMONS_DIR_NAME",
     "DEFAULT_STATE_DIR_NAME",
     "LEDGER_FILENAME",
     "SOCKET_FILENAME",
@@ -214,7 +239,9 @@ __all__ = [
     "USER_ENV_FILENAME",
     "WEB_INFO_FILENAME",
     "SwarmPaths",
+    "daemon_registry_path",
     "resolve_config_home",
+    "resolve_daemons_dir",
     "resolve_learning_home",
     "resolve_state_dir",
     "resolve_user_config_path",

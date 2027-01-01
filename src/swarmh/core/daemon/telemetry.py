@@ -46,6 +46,7 @@ from swarmh.core.kernel import CommandBus
 
 _MAX_BACKOFF_SECONDS = 60.0
 _INITIAL_BACKOFF_SECONDS = 1.0
+_IDLE_RESCAN_SECONDS = 60.0
 _STREAM_RUN_EVENTS = "run_events"
 _STREAM_RUN_SUMMARY = "run_summary"
 _STREAM_RSI_GENOME = "rsi_genome"
@@ -139,6 +140,8 @@ class TelemetrySyncService:
         self._wakeup = threading.Event()
         self._closed = threading.Event()
         self._worker: threading.Thread | None = None
+        self._dirty = True
+        self._last_drain_truncated = False
 
         self._config = self._load_config_safe()
         self._sink: TraceSinkPort | None = None
@@ -207,12 +210,14 @@ class TelemetrySyncService:
         del event
         if not self.enabled:
             return
+        with self._lock:
+            self._dirty = True
         self._wakeup.set()
 
     def _worker_loop(self) -> None:
         while not self._closed.is_set():
             if not self.enabled:
-                self._wakeup.wait(timeout=0.5)
+                self._wakeup.wait(timeout=5.0)
                 self._wakeup.clear()
                 continue
             now = time.monotonic()
@@ -223,9 +228,25 @@ class TelemetrySyncService:
                 self._wakeup.wait(timeout=min(wait_for, interval))
                 self._wakeup.clear()
                 continue
-            self._drain_once(force=False)
-            self._wakeup.wait(timeout=interval)
+            with self._lock:
+                self._dirty = False
             self._wakeup.clear()
+            result = self._drain_once(force=False)
+            if self._closed.is_set():
+                break
+            with self._lock:
+                retry_wait = max(0.0, self._next_retry_monotonic - time.monotonic())
+                dirty = self._dirty
+                truncated = self._last_drain_truncated
+                interval = self._config.flush_interval_seconds
+            if result.error is not None and retry_wait > 0:
+                self._wakeup.wait(timeout=min(retry_wait, interval))
+            elif truncated or dirty:
+                self._wakeup.wait(timeout=interval)
+            else:
+                # Caught up cleanly: avoid periodic O(N) rescans; wake immediately on new bus
+                # events or perform a low-frequency sweep for external ledger.db writers.
+                self._wakeup.wait(timeout=max(interval, _IDLE_RESCAN_SECONDS))
 
     def _get_or_create_sink(self, url: str) -> TraceSinkPort:
         with self._lock:
@@ -247,8 +268,9 @@ class TelemetrySyncService:
 
     def _load_events_after(self, run_id: RunId, after_seq: int) -> Sequence[Event]:
         if self._storage is not None:
-            events = self._storage.load_events(run_id)
-            return tuple(ev for ev in events if ev.seq > after_seq)
+            if self._storage.last_seq(run_id) <= after_seq:
+                return ()
+            return tuple(self._storage.load_events(run_id, after_seq=after_seq))
         return tuple(self._bus.event_log.events(run_id, after_seq=after_seq))
 
     def _record_error(self, message: str, *, url: str | None) -> str:
@@ -279,6 +301,7 @@ class TelemetrySyncService:
             runs_pushed = 0
             genomes_pushed = 0
             verdicts_pushed = 0
+            truncated = False
             try:
                 sink = self._get_or_create_sink(url)
                 sink_id = sink.sink_id
@@ -313,6 +336,8 @@ class TelemetrySyncService:
                         events_pushed += pushed
                         idx += batch_size
                         if not force:
+                            if idx < len(pending):
+                                truncated = True
                             break
 
                 # 2. Stream 5D run summaries from ledger.
@@ -403,6 +428,7 @@ class TelemetrySyncService:
                 self._synced_runs += runs_pushed
                 self._synced_genomes += genomes_pushed
                 self._synced_verdicts += verdicts_pushed
+                self._last_drain_truncated = truncated
                 if events_pushed or runs_pushed or genomes_pushed or verdicts_pushed or force:
                     self._last_sync_at_ms = _now_ms()
                 self._last_error = None
@@ -504,9 +530,17 @@ class TelemetrySyncService:
                 self._backoff_seconds = 0.0
                 self._next_retry_monotonic = 0.0
             else:
+                self._dirty = True
                 self._ensure_worker_started()
                 self._wakeup.set()
         return self.status()
+
+    def has_pending_work(self) -> bool:
+        """Return True iff telemetry sync is enabled and at least one run has unsynced events."""
+        with self._lock:
+            if not self.enabled:
+                return False
+            return self._pending_runs_count() > 0
 
     def flush(self) -> dict[str, Any]:
         result = self._drain_once(force=True)

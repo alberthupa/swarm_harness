@@ -36,6 +36,7 @@ import contextlib
 import enum
 import itertools
 import threading
+import time
 from collections.abc import Callable, Mapping
 from typing import Any
 
@@ -278,6 +279,7 @@ class ControlGateway:
         principals: Mapping[str, Actor],
         runtime_lock: threading.RLock | None = None,
         on_shutdown: Callable[[], None] | None = None,
+        on_activity: Callable[[], None] | None = None,
         extensions: Mapping[str, ExtensionMethod] | None = None,
     ) -> None:
         self._bus = bus
@@ -287,7 +289,9 @@ class ControlGateway:
         # under this lock, which the daemon's timer loop also holds while it ticks.
         self._runtime_lock = runtime_lock if runtime_lock is not None else threading.RLock()
         self._on_shutdown = on_shutdown
+        self._on_activity = on_activity
         self._lock = threading.Lock()
+        self._last_activity_monotonic = time.monotonic()
         self._sub_ids = itertools.count(1)
         self._tool_meter_seq = itertools.count(1)
         self._subs_by_run: dict[RunId, dict[str, _Subscription]] = {}
@@ -332,6 +336,7 @@ class ControlGateway:
         *,
         actor: Actor | None = None,
     ) -> Any:
+        self._touch_activity()
         effective_actor = actor if actor is not None else conn.actor
         if effective_actor is None:
             raise _MethodError(UNAUTHENTICATED, "call session.hello with a token first")
@@ -343,18 +348,36 @@ class ControlGateway:
         except (ValueError, KeyError, TypeError) as exc:
             raise _MethodError(INVALID_PARAMS, str(exc), {"error": type(exc).__name__}) from exc
 
+    def _touch_activity(self, *, notify: bool = False) -> None:
+        with self._lock:
+            self._last_activity_monotonic = time.monotonic()
+        if notify and self._on_activity is not None:
+            self._on_activity()
+
+    def active_connection_count(self) -> int:
+        with self._lock:
+            return len(self._connections)
+
+    def last_activity_monotonic(self) -> float:
+        with self._lock:
+            return self._last_activity_monotonic
+
     def connect(self, send: Send) -> GatewayConnection:
         conn = GatewayConnection(self, send)
         with self._lock:
             self._connections.add(conn)
+            self._last_activity_monotonic = time.monotonic()
         return conn
 
     def drop_connection(self, conn: GatewayConnection) -> None:
         with self._lock:
             self._connections.discard(conn)
+            self._last_activity_monotonic = time.monotonic()
             for sub in conn.subscriptions.values():
                 self._subs_by_run.get(sub.run_id, {}).pop(sub.sub_id, None)
             conn.subscriptions.clear()
+        if self._on_activity is not None:
+            self._on_activity()
 
     def _on_event(self, event: Event) -> None:
         with self._lock:
@@ -368,6 +391,7 @@ class ControlGateway:
         self, conn: GatewayConnection, method: str, params: Mapping[str, Any]
     ) -> tuple[Any, Callable[[], None] | None]:
         """Run one method; returns (result, optional post-reply action)."""
+        self._touch_activity()
         ext = self.non_blocking_extension(method)
         if ext is not None:
             return self.invoke_non_blocking_extension(conn, method, ext, params), None

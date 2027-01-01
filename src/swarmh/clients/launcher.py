@@ -26,6 +26,7 @@ def swarmd_command(
     web_port: int | None = None,
     learning_home: str | Path | None = None,
     neon_sync: str | None = None,
+    idle_timeout: float | None = None,
 ) -> list[str]:
     argv = [
         sys.executable,
@@ -42,6 +43,8 @@ def swarmd_command(
         argv += ["--neon-sync", neon_sync.strip()]
     if web_port is not None:
         argv += ["--web-port", str(web_port)]
+    if idle_timeout is not None and float(idle_timeout) > 0:
+        argv += ["--idle-timeout", str(float(idle_timeout))]
     return argv
 
 
@@ -52,6 +55,7 @@ def run_swarmd_foreground(
     web_port: int | None = None,
     learning_home: str | Path | None = None,
     neon_sync: str | None = None,
+    idle_timeout: float | None = None,
 ) -> int:
     return subprocess.call(
         swarmd_command(
@@ -60,6 +64,7 @@ def run_swarmd_foreground(
             web_port=web_port,
             learning_home=learning_home,
             neon_sync=neon_sync,
+            idle_timeout=idle_timeout,
         )
     )
 
@@ -71,6 +76,7 @@ def spawn_swarmd(
     web_port: int | None = None,
     learning_home: str | Path | None = None,
     neon_sync: str | None = None,
+    idle_timeout: float | None = None,
 ) -> None:
     """Start swarmhd detached (own session, no inherited stdio)."""
     subprocess.Popen(
@@ -80,6 +86,7 @@ def spawn_swarmd(
             web_port=web_port,
             learning_home=learning_home,
             neon_sync=neon_sync,
+            idle_timeout=idle_timeout,
         ),
         stdin=subprocess.DEVNULL,
         stdout=subprocess.DEVNULL,
